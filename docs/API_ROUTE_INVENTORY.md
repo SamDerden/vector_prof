@@ -33,7 +33,7 @@
 
 ## Маршруты main
 
-Число пар метод+путь считается по экспортам handlers и проверяется `scripts/check-api-route-inventory.mjs`. На этом коммите проверка находит 37 пар. Успешный статус — в колонке STATUS. Ошибки — в разделах ниже.
+Число пар метод+путь считается по экспортам handlers и проверяется `scripts/check-api-route-inventory.mjs`. На этом коммите проверка находит 39 пар. Успешный статус — в колонке STATUS. Ошибки — в разделах ниже.
 
 | METHOD | PATH | AUTH | REQUEST | RESPONSE | STATUS | SOURCE FILE | FRONTEND USAGE |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -51,6 +51,8 @@
 | GET | `/api/professions` | нет | — | `{ data, count, source }`; `id` — UUID из PostgreSQL, если строка найдена | 200 | `backend/app/api/professions/route.ts` | вызова из `app/` и `lib/` нет; `e2e/account.spec.ts` |
 | GET | `/api/professions/:id` | нет | path: `prof_###` или UUID | `{ data }` | 200 | `backend/app/api/professions/[id]/route.ts` | вызова из `app/` и `lib/` нет |
 | GET | `/api/trials` | нет | query `region` (по умолчанию Екатеринбург), `limit` 1–100 (по умолчанию 20) | `{ data, count }`; при недоступной БД — срез freeze и `source` | 200 | `backend/app/api/trials/route.ts` | вызова из `app/` и `lib/` нет |
+| GET | `/api/self-guided-steps` | нет | query `professionId` (`prof_###`) и `grade` (`5`–`11`, `5-8` или `9-11`) необязательны | `{ data, count, source: "freeze" }` | 200 | `backend/app/api/self-guided-steps/route.ts` | `lib/self-guided-steps.ts` |
+| GET | `/api/self-guided-steps/:stepId` | нет | path `step_###`; те же query | `{ data, source: "freeze" }` | 200 | `backend/app/api/self-guided-steps/[stepId]/route.ts` | `lib/self-guided-steps.ts` |
 | GET | `/api/education-route` | `X-Session-ID`; proof при флаге | query `professionKey` обязателен | маршрут | 200 | `backend/app/api/education-route/route.ts` | `lib/education-route.ts`, `lib/route-actions.ts` |
 | PUT | `/api/education-route` | `X-Session-ID`; proof при флаге | JSON: `professionKey`, `completed`, `saved`, `version` | маршрут | 201 или 200 | `backend/app/api/education-route/route.ts` | `lib/education-route.ts` |
 | GET | `/api/reflection` | `X-Session-ID`; proof при флаге | — | `{ data, count }` | 200 | `backend/app/api/reflection/route.ts` | вызова из `app/` и `lib/` нет |
@@ -95,6 +97,8 @@
 | `GET /api/professions` | нет | нет | нет | да, необязательно: ошибка БД не скрывает freeze | нет | нет |
 | `GET /api/professions/:id` | нет | нет | нет | да для UUID и для подстановки `id`; карточка freeze живёт и без БД | нет | нет |
 | `GET /api/trials` | нет | нет | нет | да; при ошибке — freeze | нет | нет |
+| `GET /api/self-guided-steps` | нет | нет | нет | нет, чтение freeze с диска | нет | нет |
+| `GET /api/self-guided-steps/:stepId` | нет | нет | нет | нет, чтение freeze с диска | нет | нет |
 | `GET /api/education-route` | да | да, если флаг | нет | да | нет | нет |
 | `PUT /api/education-route` | да | да, если флаг | нет | да | нет | нет |
 | `GET /api/reflection` | да | да, если флаг | нет | да | нет | нет |
@@ -297,7 +301,7 @@
 }
 ```
 
-`completed` — целые 0–4, без повторов, не больше 5. `saved` — до 40 id вида `prog_###`, `trial_###`, UUID или `program:` плюс такой id. `version: null` создаёт маршрут и отвечает `201`. Совпадающая версия обновляет и отвечает `200`, версия в ответе на 1 больше. Чужая версия: `409` `Education route version conflict`, в `details.route` текущая запись. Ответ:
+`completed` — целые 0–4, без повторов, не больше 5. `saved` — до 40 id вида `prog_###`, `trial_###`, `step_###`, UUID или `program:` плюс такой id. `version: null` создаёт маршрут и отвечает `201`. Совпадающая версия обновляет и отвечает `200`, версия в ответе на 1 больше. Чужая версия: `409` `Education route version conflict`, в `details.route` текущая запись. Ответ:
 
 ```json
 {
@@ -311,6 +315,61 @@
 ```
 
 `route_id` есть, когда строка прочитана из PostgreSQL.
+
+`step_###` сохраняется только вместе с `professionKey` той профессии, к которой шаг привязан в `profession_first_steps`. Неизвестный шаг: `422` `unknown_step`. Шаг другой профессии: `422` `step_profession_mismatch`. `professionKey` `none` или UUID: `422` `step_requires_profession`. Повтор того же id в одном массиве: `422` `Validation failed`. В `saved_ids` записывается id шага, не текст задания. Класс выбирается при чтении каталога и сохранённую строку не переписывает. CSRF аккаунта на этом PUT нет: владение проверяется заголовком `X-Session-ID` и proof, если флаг включён. Чужая сессия свою строку не заменяет.
+
+Пример для `prof_005` / `step_001`:
+
+```json
+{
+  "professionKey": "prof_005",
+  "completed": [0],
+  "saved": ["trial_011", "step_001"],
+  "version": null
+}
+```
+
+Повторное чтение возвращает тот же `saved`. `trial_011` остаётся каталожной пробой и не превращается в самостоятельный шаг.
+
+### Самостоятельные профпробы
+
+`GET /api/self-guided-steps` и `GET /api/self-guided-steps/:stepId` читают freeze: 42 записи `self_guided_steps`, каждая связана ровно с одной профессией через `profession_first_steps`. Это не 184 каталожные пробы и не ответ `GET /api/trials`. Сессия не нужна. PostgreSQL и AI-шлюз не вызываются.
+
+Без `grade` элемент содержит оба текста, `grade_5_8_task` и `grade_9_11_task`, и не выбирает один. `grade` 5, 6, 7, 8 или `5-8` оставляет поле `task` из `grade_5_8_task` и не отдаёт текст 9–11. `grade` 9, 10, 11 или `9-11` оставляет только `grade_9_11_task`. Класс 1–4: `400` `grade_not_supported`, без текстов заданий. Нечисловой класс: `400` `invalid_grade`. Неизвестный формат профессии: `400` `invalid_profession_id`. Профессии нет в freeze: `404` `profession_not_found`. Профессия есть, шага нет: `200` и `count: 0`. Неизвестный `step_###`: `404` `step_not_found`. Иной id: `400` `invalid_step_id`.
+
+`related_existing_trial_id` — смежная каталожная проба. Её не кладут в `saved` вместо `step_id`. У `step_037` и `step_038` это поле `null`, связь в freeze записана как «нет подходящей связи». `verified_educational_resource_url` тоже бывает `null`: у `step_001` ссылка есть, у `step_002` её нет.
+
+Запрос для 5–8:
+
+`GET /api/self-guided-steps?professionId=prof_005&grade=6`
+
+```json
+{
+  "data": [
+    {
+      "step_id": "step_001",
+      "title": "Виртуальная электрическая цепь",
+      "profession_id": "prof_005",
+      "profession_name": "Электромонтер",
+      "grade_band": "5-8",
+      "task": "Собери в симуляторе батарейку, лампу и выключатель.",
+      "result_artifact": "Скриншот схемы и вывод",
+      "materials": "Симулятор PhET",
+      "safety_rule": "Только виртуальная цепь, не работать с розетками",
+      "content_origin": "авторский учебный сценарий; не реальное мероприятие",
+      "verified_educational_resource_url": "https://phet.colorado.edu/sims/html/circuit-construction-kit-dc/1.2.0/circuit-construction-kit-dc_ru.html",
+      "related_existing_trial_id": "trial_011",
+      "existing_trial_connection": "смежная/ознакомительная; не новая связь trial_profession"
+    }
+  ],
+  "count": 1,
+  "source": "freeze"
+}
+```
+
+Для 9–11 тот же шаг вызывается как `GET /api/self-guided-steps/step_001?grade=10`. Тогда `task` равен «Сравни две виртуальные схемы: последовательную и параллельную; объясни отличие.», а текст для 5–8 в ответ не входит.
+
+Клиент: `lib/self-guided-steps.ts`, `selfGuidedStepsPath` и `fetchSelfGuidedSteps`. Сохранение — существующий `persistEducationRoute`: в `saved` добавляется `step_001`, `professionKey` остаётся `prof_005`. Экраны `app/` карточки шага пока не рисуют.
 
 ### Отзыв, PDF, мастерская
 
@@ -364,7 +423,7 @@
 
 ## Запланированные маршруты, которых в коде нет
 
-Отдельного HTTP-маршрута самостоятельных проб (`self_guided_steps`) в `backend/app/api` нет. Шаги лежат в данных freeze и в ответ `GET /api/trials` или `GET /api/professions/:id` не подставляются.
+Самостоятельные пробы читаются через `GET /api/self-guided-steps` и `GET /api/self-guided-steps/:stepId`. В ответ `GET /api/trials` и `GET /api/professions/:id` они не подставляются.
 
 Других путей, которые frontend `main` вызывает, а handler не экспортирует, нет.
 
