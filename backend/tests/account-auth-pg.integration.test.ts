@@ -104,7 +104,8 @@ test("one auth code is claimed once on isolated PostgreSQL", { skip: listening ?
     const priorPool = new pg.Pool({ ...connection, database: priorName, max: 1 });
     try {
       const priorApplied = await applyNamed(priorPool, priorFiles);
-      assert.equal(priorApplied.length, 13);
+      assert.equal(priorApplied.length, allFiles.length - 1);
+      assert.ok(priorApplied.includes("015_account_deletion.sql"));
       assert.ok(priorApplied.includes("013_pm_features.sql"));
       assert.equal(priorApplied.includes("014_login_codes.sql"), false);
       const before = await priorPool.query(
@@ -152,7 +153,7 @@ test("one auth code is claimed once on isolated PostgreSQL", { skip: listening ?
     assert.equal(created.rows[0].usr, STAND_USER);
     assert.notEqual(Number(created.rows[0].port), 5433);
     const applied = await applyStandMigrations(tempPool);
-    assert.equal(applied.length, 14);
+    assert.equal(applied.length, allFiles.length);
     assert.ok(applied.includes("013_pm_features.sql"));
     assert.ok(applied.includes("014_login_codes.sql"));
 

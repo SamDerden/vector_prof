@@ -295,8 +295,53 @@ export const pgAccountStore: AccountStore = {
     return result.rows.map(sessionFrom);
   },
   async deleteAccount(id) {
-    await query("UPDATE sessions SET account_id = NULL WHERE account_id = $1", [id]);
-    await query("DELETE FROM accounts WHERE id = $1", [id]);
+    // Owned navigator sessions are removed, not unlinked. A null account_id
+    // stays anonymous. Catalog tables are not part of this statement list.
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      try {
+        const account = await client.query<{ email: string }>(
+          "SELECT email FROM accounts WHERE id = $1 FOR UPDATE",
+          [id]
+        );
+        const email = account.rows[0]?.email;
+        if (!email) {
+          await client.query("COMMIT");
+          return;
+        }
+        await client.query(
+          `UPDATE generation_jobs
+              SET recommendation_id = NULL
+            WHERE session_id IN (SELECT id FROM sessions WHERE account_id = $1)`,
+          [id]
+        );
+        await client.query(
+          `UPDATE recommendations
+              SET generation_job_id = NULL
+            WHERE session_id IN (SELECT id FROM sessions WHERE account_id = $1)`,
+          [id]
+        );
+        await client.query(
+          `DELETE FROM audit_events
+            WHERE session_id IN (SELECT id FROM sessions WHERE account_id = $1)`,
+          [id]
+        );
+        await client.query("DELETE FROM sessions WHERE account_id = $1", [id]);
+        await client.query(
+          "DELETE FROM auth_challenges WHERE account_id = $1 OR email = $2",
+          [id, email]
+        );
+        await client.query("DELETE FROM auth_sessions WHERE account_id = $1", [id]);
+        await client.query("DELETE FROM accounts WHERE id = $1", [id]);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    } finally {
+      client.release();
+    }
   },
 };
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 
 import { NextRequest } from "next/server";
@@ -559,4 +560,138 @@ test("one code can be confirmed only once under concurrent requests", async () =
   assert.equal((await api.login(request("http://localhost/api/auth/login", {
     body: { email: resetEmail, password: replacement },
   }))).status, 200);
+});
+
+test("delete account removes owned data and leaves everyone else", async () => {
+  const store = createMemoryAccountStore();
+  const clock = { now: new Date("2026-11-29T10:00:00.000Z") };
+  const sent: string[] = [];
+  const api = createAccountApi({
+    store,
+    env: { ...env, AUTH_ACCOUNT_DELETION_ENABLED: "true" },
+    now: () => clock.now,
+    deliver: async (_email, _purpose, code) => {
+      sent.push(code);
+    },
+  });
+  async function activate(email: string) {
+    assert.equal((await api.register(request("http://localhost/api/auth/register", {
+      body: { email, password: PASSWORD },
+    }))).status, 202);
+    assert.equal((await api.verify(request("http://localhost/api/auth/verify", {
+      body: { email, code: sent.at(-1) },
+    }))).status, 200);
+  }
+  const ownerEmail = "owner-delete@example.test";
+  const otherEmail = "other-keep@example.test";
+  await activate(ownerEmail);
+  await activate(otherEmail);
+  const owner = await store.findAccountByEmail(ownerEmail);
+  const other = await store.findAccountByEmail(otherEmail);
+  assert.ok(owner && other);
+  const ownerSession = "11111111-1111-4111-8111-111111111111";
+  const anonymousSession = "22222222-2222-4222-8222-222222222222";
+  const otherSession = "33333333-3333-4333-8333-333333333333";
+  store.seedNavigatorSession(navigatorSession(ownerSession, "own", owner.id));
+  store.seedNavigatorSession(navigatorSession(anonymousSession, "own", null));
+  store.seedNavigatorSession(navigatorSession(otherSession, "own", other.id));
+  await store.insertChallenge({
+    id: "44444444-4444-4444-8444-444444444444",
+    accountId: null,
+    email: ownerEmail,
+    purpose: "login",
+    codeHash: "owner-code",
+    expiresAt: "2026-11-29T12:00:00.000Z",
+    attempts: 0,
+    consumedAt: null,
+  });
+  await store.insertChallenge({
+    id: "55555555-5555-4555-8555-555555555555",
+    accountId: other.id,
+    email: otherEmail,
+    purpose: "reset",
+    codeHash: "other-code",
+    expiresAt: "2026-11-29T12:00:00.000Z",
+    attempts: 0,
+    consumedAt: null,
+  });
+
+  const ownerLogin = await api.login(request("http://localhost/api/auth/login", {
+    body: { email: ownerEmail, password: PASSWORD },
+  }));
+  assert.equal(ownerLogin.status, 200);
+  const ownerCookie = cookieHeader(ownerLogin);
+  const csrf = ownerLogin.headers.getSetCookie().find((cookie) => cookie.startsWith("vector_csrf="))!.split(";")[0].split("=")[1];
+  const otherLogin = await api.login(request("http://localhost/api/auth/login", {
+    body: { email: otherEmail, password: PASSWORD },
+  }));
+  assert.equal(otherLogin.status, 200);
+  const otherCookie = cookieHeader(otherLogin);
+
+  const missingCsrf = await api.remove(request("http://localhost/api/account", {
+    method: "DELETE",
+    cookie: ownerCookie,
+    body: { password: PASSWORD },
+  }));
+  assert.equal(missingCsrf.status, 403);
+  assert.equal((await missingCsrf.json() as { error: string }).error, "csrf_token_invalid");
+  assert.equal((await store.findNavigatorSession(ownerSession))?.accountId, owner.id);
+
+  const wrongPassword = await api.remove(request("http://localhost/api/account", {
+    method: "DELETE",
+    cookie: ownerCookie,
+    headers: { "x-csrf-token": csrf },
+    body: { password: "wrong-password-value" },
+  }));
+  const wrongBody = await wrongPassword.json() as { error: string };
+  assert.equal(wrongPassword.status, 401);
+  assert.equal(wrongBody.error, "invalid_credentials");
+  assert.equal(JSON.stringify(wrongBody).includes(ownerEmail), false);
+  assert.ok(await store.findAccountByEmail(ownerEmail));
+
+  const deleted = await api.remove(request("http://localhost/api/account", {
+    method: "DELETE",
+    cookie: ownerCookie,
+    headers: { "x-csrf-token": csrf },
+    body: { password: PASSWORD, accountId: other.id },
+  }));
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { status: "deleted" });
+  assert.equal(await store.findAccountByEmail(ownerEmail), null);
+  assert.equal(await store.findNavigatorSession(ownerSession), null);
+  assert.equal((await store.findNavigatorSession(anonymousSession))?.accountId, null);
+  assert.equal((await store.findNavigatorSession(otherSession))?.accountId, other.id);
+  assert.equal(await store.latestChallenge(ownerEmail, "login"), null);
+  assert.equal(await store.latestChallenge(ownerEmail, "verify"), null);
+  assert.equal((await store.latestChallenge(otherEmail, "reset"))?.codeHash, "other-code");
+  const otherStill = await api.overview(request("http://localhost/api/account", { cookie: otherCookie }));
+  assert.equal(otherStill.status, 200);
+  const cabinet = await otherStill.json() as { user: { email: string }; sessions: Array<{ sessionId: string }> };
+  assert.equal(cabinet.user.email, otherEmail);
+  assert.deepEqual(cabinet.sessions.map((session) => session.sessionId), [otherSession]);
+
+  const again = await api.remove(request("http://localhost/api/account", {
+    method: "DELETE",
+    cookie: ownerCookie,
+    headers: { "x-csrf-token": csrf },
+    body: { password: PASSWORD },
+  }));
+  const againBody = await again.json() as { error: string };
+  assert.equal(again.status, 401);
+  assert.equal(againBody.error, "not_authenticated");
+  assert.equal(JSON.stringify(againBody).includes(ownerEmail), false);
+  const relogin = await api.login(request("http://localhost/api/auth/login", {
+    body: { email: ownerEmail, password: PASSWORD },
+  }));
+  assert.equal(relogin.status, 401);
+  assert.equal(JSON.stringify(await relogin.json()).includes(ownerEmail), false);
+});
+
+test("postgres account deletion deletes owned sessions instead of unlinking them", () => {
+  const source = fs.readFileSync(new URL("../lib/auth/account-store-pg.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /SET account_id = NULL/);
+  assert.match(source, /DELETE FROM sessions WHERE account_id = \$1/);
+  assert.match(source, /DELETE FROM auth_challenges WHERE account_id = \$1 OR email = \$2/);
+  assert.match(source, /DELETE FROM audit_events/);
+  assert.match(source, /DELETE FROM accounts WHERE id = \$1/);
 });

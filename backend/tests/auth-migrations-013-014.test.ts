@@ -12,8 +12,10 @@ function read(name: string) {
 
 test("PM migration 013 stays in place and login codes are migration 014", () => {
   const files = fs.readdirSync(migrations).filter((file) => file.endsWith(".sql")).sort();
+  assert.equal(files.length, 15);
   assert.equal(files[12], "013_pm_features.sql");
   assert.equal(files[13], "014_login_codes.sql");
+  assert.equal(files[14], "015_account_deletion.sql");
   assert.equal(files.filter((file) => file.startsWith("013_")).length, 1);
 
   const pm = read("013_pm_features.sql");
@@ -26,4 +28,9 @@ test("PM migration 013 stays in place and login codes are migration 014", () => 
   assert.match(login, /DROP CONSTRAINT IF EXISTS auth_challenges_purpose_check/);
   assert.match(login, /purpose IN \('verify', 'reset', 'login'\)/);
   assert.doesNotMatch(login.replace(/--.*$/gm, ""), /^\s*(DROP TABLE|DELETE FROM|TRUNCATE|UPDATE)\b/im);
+
+  const deletion = read("015_account_deletion.sql");
+  assert.match(deletion, /FOREIGN KEY \(account_id\) REFERENCES accounts\(id\) ON DELETE CASCADE/);
+  assert.match(accounts, /account_id UUID REFERENCES accounts\(id\) ON DELETE SET NULL/);
+  assert.doesNotMatch(deletion.replace(/--.*$/gm, ""), /^\s*(DROP TABLE|DELETE FROM|TRUNCATE|UPDATE)\b/im);
 });
