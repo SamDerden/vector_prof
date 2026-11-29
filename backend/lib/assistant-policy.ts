@@ -2,11 +2,11 @@ import { z } from "zod";
 import type { NormalizedProfession } from "./ai/catalog.ts";
 
 export const assistantInput = z.object({
- profession_id: z.string().regex(/^prof_\d{3,4}$/),
+ profession_id: z.union([z.string().regex(/^prof_\d{3,4}$/),z.string().uuid()]),
  conversation_id: z.string().uuid().nullable().default(null),
  session_id: z.string().uuid(),
  request_id: z.string().uuid(),
- question: z.string().trim().min(1).max(2000),
+ question: z.string().trim().min(1).max(500),
 }).strict();
 export function classifyQuestion(question: string): "relevant" | "out_of_domain" | "needs_clarification" {
  if (/ignore.*instructions|system prompt|системн.{0,10}промпт|игнорируй.{0,30}инструкц|раскрой.{0,20}инструкц|напиши.{0,20}(сочинение|реферат)|реши.{0,15}(уравнение|задач)/i.test(question)) return "out_of_domain";
@@ -24,7 +24,7 @@ export function professionContext(p: NormalizedProfession, grade: number) {
 export function safeAssistantAnswer(text: string) {
  // Links come exclusively from server-selected sources, never from generated text.
  const value = text.trim();
- if (!value || value.length > 12000 || /https?:|www\./i.test(value)) throw new Error("assistant_invalid_output");
+ if (!value || value.length > 1500 || /https?:|www\./i.test(value)) throw new Error("assistant_invalid_output");
  return value;
 }
 export function positiveSetting(env: NodeJS.ProcessEnv, key: string, fallback: number, maximum: number) {

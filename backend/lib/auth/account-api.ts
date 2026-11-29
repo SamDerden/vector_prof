@@ -17,7 +17,7 @@ function scryptKey(password: string, salt: Buffer, keylen: number, params: { N: 
 const AUTH_COOKIE = "vector_auth_session";
 const CSRF_COOKIE = "vector_csrf";
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
-const CODE_MS = 15 * 60 * 1000;
+const CODE_MS = 10 * 60 * 1000;
 const MAX_CODE_ATTEMPTS = 5;
 
 export type AccountRecord = {
@@ -258,7 +258,7 @@ function validEmail(email: string) {
 }
 
 function validPassword(password: unknown): password is string {
-  return typeof password === "string" && password.length >= 12 && password.length <= 128;
+  return typeof password === "string" && password.length >= 8 && password.length <= 128;
 }
 
 function userView(account: AccountRecord) {

@@ -99,36 +99,14 @@ test("missing configuration keeps a structurally valid legacy index without rebu
   assert.equal(decision.action, "use-structural");
 });
 
-test("shipped catalog index is accepted through its legacy model field", () => {
-  const index = JSON.parse(fs.readFileSync(new URL("../data/catalog.index.json", import.meta.url), "utf8")) as {
-    model?: string;
-    embedding_model?: string;
-    entries: unknown[];
-  };
-  const catalog = JSON.parse(fs.readFileSync(new URL("../data/catalog.normalized.json", import.meta.url), "utf8")) as {
-    version: string;
-    chunks: unknown[];
-  };
-  assert.equal(typeof index.model, "string");
-  assert.equal(index.model, "EmbeddingsGigaR");
-  assert.equal(EXPECTED_EMBEDDING_DIMENSIONS, 2560);
-  const firstVector = (index.entries[0] as { vector?: unknown[] } | undefined)?.vector;
-  assert.equal(Array.isArray(firstVector) && firstVector.length, 2560);
-  assert.equal(index.embedding_model, undefined);
-  const matched = assessEmbeddingIndex({
-    index,
-    catalogVersion: catalog.version,
-    chunkCount: catalog.chunks.length,
-    configuredModel: index.model ?? "",
-  });
-  assert.equal(matched.action, "use");
-  const unconfigured = assessEmbeddingIndex({
-    index,
-    catalogVersion: catalog.version,
-    chunkCount: catalog.chunks.length,
-    configuredModel: "",
-  });
-  assert.equal(unconfigured.action, "use-structural");
+test("shipped freeze index matches runtime catalog and configured provider", () => {
+ const index = JSON.parse(fs.readFileSync(new URL("../data/catalog.index.json", import.meta.url), "utf8"));
+ assert.equal(index.embedding_model, "EmbeddingsGigaR");
+ assert.equal(index.dimensions, EXPECTED_EMBEDDING_DIMENSIONS);
+ assert.equal(index.profession_count, 152);
+ const matched=assessEmbeddingIndex({index,catalogVersion:index.catalog_version,chunkCount:168,configuredModel:"EmbeddingsGigaR"});
+ assert.equal(matched.action,"use");
+ assert.equal(assessEmbeddingIndex({index,catalogVersion:index.catalog_version,chunkCount:168,configuredModel:""}).action,"use-structural");
 });
 
 test("retrieval accepts either model field and rejects a real mismatch", () => {

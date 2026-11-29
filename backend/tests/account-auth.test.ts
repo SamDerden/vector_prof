@@ -314,7 +314,7 @@ test("a verification code locks after five misses, expires, and resend is limite
   }));
   assert.equal(previous.status, 400);
   assert.equal((await previous.json() as { error: string }).error, "invalid_code");
-  clock.now = new Date(clock.now.getTime() + 15 * 60 * 1000);
+  clock.now = new Date(clock.now.getTime() + 10 * 60 * 1000);
   const expired = await api.verify(request("http://localhost/api/auth/verify", {
     body: { email, code: freshCode },
   }));
@@ -450,7 +450,7 @@ test("email login code opens a session without revealing whether the address exi
   }));
   assert.equal(foreign.status, 400);
   assert.equal((await foreign.json() as { error: string }).error, "invalid_code");
-  clock.now = new Date(clock.now.getTime() + 15 * 60 * 1000);
+  clock.now = new Date(clock.now.getTime() + 10 * 60 * 1000);
   const expired = await api.confirmLoginCode(request("http://localhost/api/auth/login/code/verify", {
     body: { email, code: codeB },
   }));
@@ -559,4 +559,13 @@ test("one code can be confirmed only once under concurrent requests", async () =
   assert.equal((await api.login(request("http://localhost/api/auth/login", {
     body: { email: resetEmail, password: replacement },
   }))).status, 200);
+});
+
+test('registration boundary: 7 characters rejected, 8 accepted; code works before ten minutes', async()=>{
+ const store=createMemoryAccountStore();const clock={now:new Date('2026-11-29T10:00:00Z')};const codes:string[]=[];
+ const api=createAccountApi({store,env,now:()=>clock.now,deliver:async(_email,_purpose,code)=>{codes.push(code);}});
+ assert.equal((await api.register(request('http://localhost/api/auth/register',{body:{email:'boundary@example.test',password:'1234567'}}))).status,400);
+ assert.equal((await api.register(request('http://localhost/api/auth/register',{body:{email:'boundary@example.test',password:'12345678'}}))).status,202);
+ clock.now=new Date(clock.now.getTime()+10*60*1000-1);
+ assert.equal((await api.verify(request('http://localhost/api/auth/verify',{body:{email:'boundary@example.test',code:codes[0]}}))).status,200);
 });

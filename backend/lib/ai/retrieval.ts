@@ -1,20 +1,45 @@
 // lib/ai/retrieval.ts
+import { readEmbeddingBatch } from "./embedding-response";
 import fs from "node:fs/promises";
 import { validateFreezeEmbeddingIndex, type FreezeEmbeddingIndex } from "./freeze-embedding";
-import type { Dossier } from "./dossier";
+import { careerAnswers, type Dossier } from "./dossier";
+import { isInformativeChoice, signalType } from "./signals";
 import ragConfig from "@/config/rag.config.json" with { type: "json" };
 import axios from "axios";
 import { embeddingVectorsUsable, readRecordedEmbeddingModel } from "./index-contract";
 import { gatewayEndpoint, readEmbeddingsGateway } from "./gateway-env";
 import { cosineSimilarity, lexicalSimilarity, selectRetrievalMode } from "./retrieval-mode";
+import {
+  assertEmbeddingQueryModeSupported,
+  formatEmbeddingQuery,
+  readEmbeddingQueryMode,
+} from "./embedding-query";
+import { assertNoMockEmbeddingsInProduction, isMockEmbeddingsEnabled } from "./runtime-guards";
+import { buildLexicalIndex } from "./lexical-index";
+import { countMetric, logEvent } from "../observe";
 
 // ---------- Типы ----------
+export type ProfessionEvidence = {
+  answerRef: string;
+  queryGroup: string;
+  signalType: ReturnType<typeof signalType>;
+  similarity: number;
+  retrievalMode: RetrievalResult["mode"];
+};
+
 export interface RetrievalResult {
+  professionEvidence?: Record<string, ProfessionEvidence[]>;
+  embeddingDurationMs?: number | null;
   industryIds: string[];
   professionIds: string[];
   // Маппинг: ID результата -> массив refs (A1, A2...), которые его вытянули
   evidence: Record<string, string[]>;
   professionScores: Record<string, number>;
+  // Лучшее сырое сходство до RRF: RRF теряет величину сигнала, поэтому
+  // именно оно решает ничьи между профессиями с одинаковым рангом.
+  professionRawScores: Record<string, number>;
+  // Группы запросов, которые вытянули профессию: нужны для разбора перекосов.
+  professionSources: Record<string, string[]>;
   industryScores: Record<string, number>;
   coverageGap: boolean;
   uncoveredAnswerRefs: string[];
@@ -39,6 +64,17 @@ interface CatalogIndex {
   entries: IndexEntry[];
   model?: unknown;
   embedding_model?: unknown;
+}
+
+let sharedIndex: {key:string; value:Promise<CatalogIndex>} | undefined;
+async function readCatalogIndex():Promise<CatalogIndex> {
+ const file=`${process.cwd()}/data/catalog.index.json`;
+ const stat=await fs.stat(file);
+ const key=`${file}:${stat.mtimeMs}:${stat.size}`;
+ if(sharedIndex?.key===key)return sharedIndex.value;
+ const value=fs.readFile(file,'utf8').then(text=>JSON.parse(text) as CatalogIndex);
+ sharedIndex={key,value};
+ try{return await value;}catch(error){if(sharedIndex?.key===key)sharedIndex=undefined;throw error;}
 }
 
 interface NormalizedCatalogSnapshot {
@@ -85,23 +121,7 @@ async function getEmbeddings(
       }
     );
 
-    const data = response.data?.data;
-    if (!Array.isArray(data) || data.length !== texts.length) {
-      throw new Error(`Embedding API вернул ${data?.length ?? 0} векторов вместо ${texts.length}`);
-    }
-    const expectedDimensions = indexEntries[0]?.vector.length;
-    return data.map((item: { embedding?: unknown }, index: number) => {
-      const embedding = item?.embedding;
-      if (
-        !Array.isArray(embedding) ||
-        embedding.length === 0 ||
-        (expectedDimensions !== undefined && embedding.length !== expectedDimensions) ||
-        !embedding.every((value) => typeof value === "number" && Number.isFinite(value))
-      ) {
-        throw new Error(`Embedding API вернул некорректный вектор для запроса ${index + 1}`);
-      }
-      return embedding as number[];
-    });
+    return readEmbeddingBatch(response.data, settings.model, texts.length, indexEntries[0].vector.length);
   } catch (error: unknown) {
     if (axios.isAxiosError(error) && error.response) {
       throw new Error(`Embedding API error: ${error.response.status}`);
@@ -111,11 +131,11 @@ async function getEmbeddings(
 }
 
 // RRF из задания
-export function rrf(lists: string[][], k = ragConfig.rrf_k): Map<string, number> {
+export function rrf(lists: string[][], k = ragConfig.rrf_k, weights: number[] = []): Map<string, number> {
   const scores = new Map<string, number>();
-  for (const list of lists) {
+  for (const [index, list] of lists.entries()) {
     list.forEach((id, rank) => {
-      scores.set(id, (scores.get(id) ?? 0) + 1 / (k + rank + 1));
+      scores.set(id, (scores.get(id) ?? 0) + (weights[index] ?? 1) / (k + rank + 1));
     });
   }
   return scores;
@@ -158,7 +178,6 @@ function hasCatalogTerm(text: string, catalogText: string): boolean {
 
 interface QueryGroup {
   groupName: string;
-  text: string;
   parts: string[];
   refs: string[];
 }
@@ -176,18 +195,17 @@ export function buildQueries(dossier: Dossier): QueryGroup[] {
   const direction: string[] = [];
   const directionRefs: string[] = [];
 
-  for (const ans of dossier.answers) {
-    const qId = `${ans.questionId} ${ans.question}`.toLowerCase();
-    const selectedText = `${ans.question}: ${ans.selected.join(", ")}`;
+  for (const ans of careerAnswers(dossier)) {
+    const type = ans.signalType ?? signalType(ans.questionId);
+    const selectedText = ans.selected.filter(isInformativeChoice).join(", ");
+    if (!selectedText) continue;
     generalTexts.push(selectedText);
     generalRefs.push(ans.ref);
 
-    if (
-      /subject|profile|events|decision|readiness|предмет|профил|мероприяти|решени|готовност/.test(qId)
-    ) {
+    if (type === "education_context") {
       subjects.push(selectedText);
       subjectsRefs.push(ans.ref);
-    } else if (/future_direction|direction|направлени/.test(qId)) {
+    } else if (type === "interest") {
       direction.push(selectedText);
       directionRefs.push(ans.ref);
     } else {
@@ -199,7 +217,6 @@ export function buildQueries(dossier: Dossier): QueryGroup[] {
   if (subjects.length > 0) {
     groups.push({
       groupName: "subjects",
-      text: `Предметы и профиль: ${subjects.join("; ")}`,
       parts: subjects,
       refs: subjectsRefs,
     });
@@ -207,7 +224,6 @@ export function buildQueries(dossier: Dossier): QueryGroup[] {
   if (situations.length > 0) {
     groups.push({
       groupName: "situations",
-      text: `Ситуативные выборы: ${situations.join("; ")}`,
       parts: situations,
       refs: situationsRefs,
     });
@@ -215,7 +231,6 @@ export function buildQueries(dossier: Dossier): QueryGroup[] {
   if (direction.length > 0) {
     groups.push({
       groupName: "direction",
-      text: `Направление: ${direction.join("; ")}`,
       parts: direction,
       refs: directionRefs,
     });
@@ -225,7 +240,6 @@ export function buildQueries(dossier: Dossier): QueryGroup[] {
   if (generalTexts.length > 0) {
     groups.push({
       groupName: "general",
-      text: `Общий профиль: ${generalTexts.join("; ")}`,
       parts: generalTexts,
       refs: generalRefs,
     });
@@ -238,7 +252,7 @@ export function buildQueries(dossier: Dossier): QueryGroup[] {
 
 export async function retrieve(
   dossier: Dossier,
-  options: { deadlineAt?: number } = {}
+  options: { deadlineAt?: number; auditAggregation?: "mean2" | "dedup" } = {}
 ): Promise<RetrievalResult> {
   const queries = buildQueries(dossier);
   if (queries.length === 0) {
@@ -247,6 +261,8 @@ export async function retrieve(
       professionIds: [],
       evidence: {},
       professionScores: {},
+      professionRawScores: {},
+      professionSources: {},
       industryScores: {},
       coverageGap: false,
       uncoveredAnswerRefs: [],
@@ -262,9 +278,9 @@ export async function retrieve(
 
   // 1. Загружаем индекс
   let index: CatalogIndex;
-  try { index = JSON.parse(await fs.readFile("data/catalog.index.json", "utf8")); }
+  try { index = await readCatalogIndex(); }
   catch { index = {catalog_version:"",entries:[]}; }
-  if(!Array.isArray(index.entries)) index={catalog_version:"",entries:[]};
+  if(!Array.isArray(index?.entries)) index={catalog_version:"",entries:[]};
   const { loadRuntimeCatalog } = await import("../runtime-catalog.ts");
   const runtimeCatalog = loadRuntimeCatalog();
   const catalog = runtimeCatalog.catalog as NormalizedCatalogSnapshot;
@@ -279,7 +295,7 @@ export async function retrieve(
     recordedModel: recorded.conflict ? null : recorded.model,
     configuredModel,
     allowMock: process.env.USE_MOCK_EMBEDDINGS === "true",
-    vectors: index.entries.map((entry) => entry.vector),
+    vectors: indexIsCurrent ? index.entries.map((entry) => entry.vector) : [],
   });
   const entries = indexIsCurrent
     ? index.entries
@@ -307,10 +323,27 @@ export async function retrieve(
   const evidenceMap = new Map<string, Set<string>>(); // ID -> Set of refs
   const warnings = new Set<string>();
   const uncoveredAnswerRefs = new Set<string>();
-  const isMock = process.env.USE_MOCK_EMBEDDINGS === "true";
+  assertNoMockEmbeddingsInProduction();
+  const isMock = isMockEmbeddingsEnabled();
   let semanticAvailable = vectorsUsable && isMock;
   let queryVectors: number[][] = [];
-  const allQueryTexts = queries.map((query) => query.text);
+  let embeddingDurationMs: number | null = null;
+  // Embed each answer on its own. A group text concatenates up to twenty
+  // answers and turns into a generic "school" description that every education
+  // profession matches; per-answer vectors keep the specific signal and let a
+  // hypothesis cite the answer that actually matched.
+  const queryOffsets = queries.map((_, index) =>
+    queries.slice(0, index).reduce((sum, query) => sum + query.parts.length, 0)
+  );
+  const allQueryTexts = queries.flatMap((query) => query.parts);
+  // Инструкция живёт только в тексте для embedding API. Исходные ответы
+  // остаются нетронутыми: по ним считаются lexical, evidence refs и покрытие.
+  const queryMode = readEmbeddingQueryMode();
+  assertEmbeddingQueryModeSupported(queryMode, configuredModel ?? "");
+  if (queryMode !== "plain" && isMock) {
+    throw new Error("EMBEDDING_QUERY_MODE не применяется к тестовым (mock) эмбеддингам");
+  }
+  const embeddingQueryTexts = allQueryTexts.map((text) => formatEmbeddingQuery(text, queryMode));
   if (!indexIsCurrent) warnings.add("catalog_index_stale_lexical_fallback");
   else if (recorded.conflict && process.env.USE_MOCK_EMBEDDINGS !== "true") warnings.add("catalog_index_model_conflict_lexical_fallback");
   else if (!vectorsUsable) warnings.add("catalog_index_model_unverified_lexical_fallback");
@@ -333,11 +366,13 @@ export async function retrieve(
       warnings.add("embedding_deadline_exceeded_lexical_fallback");
     } else {
       try {
+        const embeddingStartedAt = Date.now();
         queryVectors = await getEmbeddings(
-          allQueryTexts,
+          embeddingQueryTexts,
           entries,
           Math.min(ragConfig.embedding_timeout_ms, remaining)
         );
+        embeddingDurationMs = Date.now() - embeddingStartedAt;
         semanticAvailable = true;
       } catch (error) {
         warnings.add("embedding_unavailable_lexical_fallback");
@@ -349,57 +384,111 @@ export async function retrieve(
     }
   }
 
+  const answerByRef = new Map(dossier.answers.map((answer) => [answer.ref, answer]));
+  const professionEvidence: NonNullable<RetrievalResult["professionEvidence"]> = {};
+  const lexicalProfessionScores = new Map<string, number>();
+  const rawScoreById = new Map<string, number>();
+  const sourcesById = new Map<string, Set<string>>();
+  const addEvidence = (id: string, refs: string[]) => {
+    if (!evidenceMap.has(id)) evidenceMap.set(id, new Set());
+    refs.forEach((ref) => evidenceMap.get(id)!.add(ref));
+  };
+
+  const useWeightedLexical = !semanticAvailable && queries.some((query) => query.groupName === "direction");
+  const lexical = useWeightedLexical
+    ? buildLexicalIndex(entries.map((entry) => {
+        const profession = runtimeCatalog.catalog.professions.find(
+          (item) => item.profession_id === entry.metadata.profession_id
+        );
+        return {
+          id: entry.chunkId,
+          text: entry.metadata.text_preview ?? "",
+          primaryText: profession && entry.type === "profession_core"
+            ? `${profession.name}. ${profession.what_kid_does}`
+            : undefined,
+        };
+      }))
+    : null;
   for (const [queryIndex, query] of queries.entries()) {
-    const qVector = semanticAvailable ? queryVectors[queryIndex] : undefined;
-    const minimumScore = qVector
+    const qVectors = semanticAvailable
+      ? queryVectors.slice(queryOffsets[queryIndex], queryOffsets[queryIndex] + query.parts.length)
+      : undefined;
+    const lexicalScores = lexical ? query.parts.map(lexical) : [];
+    const minimumScore = qVectors
       ? ragConfig.min_similarity
       : ragConfig.lexical_min_similarity;
-    const scoreEntry = (entry: IndexEntry) =>
-      qVector
-        ? cosineSimilarity(qVector, entry.vector)
-        : Math.max(
-            ...query.parts.map((part) =>
-              lexicalSimilarity(part, entry.metadata.text_preview ?? "")
-            )
-          );
+    const scoreEntry = (entry: IndexEntry): { score: number; partIndex: number; similarity: number } => {
+      let score = 0;
+      let partIndex = -1;
+      let second = 0;
+      query.parts.forEach((part, index) => {
+        const value = qVectors
+          ? cosineSimilarity(qVectors[index] ?? [], entry.vector)
+          : lexicalScores[index]?.(entry.chunkId) ?? lexicalSimilarity(part, entry.metadata.text_preview ?? "");
+        if (value > score) {
+          second = score;
+          score = value;
+          partIndex = index;
+        } else {
+          second = Math.max(second, value);
+        }
+      });
+      return { score: options.auditAggregation === "mean2" && query.parts.length > 1 ? (score + second) / 2 : score, partIndex, similarity: score };
+    };
+    // Cite only the answer that actually matched.
+    const refsFor = (partIndex: number) =>
+      partIndex >= 0 && query.refs[partIndex] ? [query.refs[partIndex]] : query.refs;
 
     // Ищем отрасли
     const industryScores = industryEntries.map((e) => ({
       id: e.metadata.industry_id!,
-      score: scoreEntry(e),
+      ...scoreEntry(e),
     }))
     .filter((x) => x.score >= minimumScore)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
     .slice(0, ragConfig.top_k_industries);
 
     industryLists.push(industryScores.map((x) => x.id));
 
-    // Запоминаем evidence для отраслей
-    for (const item of industryScores) {
-      if (!evidenceMap.has(item.id)) evidenceMap.set(item.id, new Set());
-      query.refs.forEach((r) => evidenceMap.get(item.id)!.add(r));
-    }
+    for (const item of industryScores) addEvidence(item.id, refsFor(item.partIndex));
 
     // Ищем профессии
-    const professionScoreById = new Map<string, number>();
+    const professionBestById = new Map<string, { score: number; partIndex: number; similarity: number }>();
     for (const entry of professionEntries) {
       const id = entry.metadata.profession_id;
       if (!id) continue;
-      const score = scoreEntry(entry);
-      professionScoreById.set(id, Math.max(professionScoreById.get(id) ?? -1, score));
+      const scored = scoreEntry(entry);
+      const current = professionBestById.get(id);
+      if (!current || scored.score > current.score) professionBestById.set(id, scored);
     }
-    const professionScores = [...professionScoreById.entries()]
-      .map(([id, score]) => ({ id, score }))
+    const professionScores = [...professionBestById.entries()]
+      .map(([id, scored]) => ({ id, ...scored }))
       .filter((item) => item.score >= minimumScore)
-      .sort((a, b) => b.score - a.score)
+      .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
       .slice(0, ragConfig.top_k_professions);
 
     professionLists.push(professionScores.map((x) => x.id));
 
-    // Запоминаем evidence для профессий
     for (const item of professionScores) {
-      if (!evidenceMap.has(item.id)) evidenceMap.set(item.id, new Set());
-      query.refs.forEach((r) => evidenceMap.get(item.id)!.add(r));
+      if (lexical && query.groupName !== "general") {
+        const weight = query.groupName === "direction" ? 2 : 1;
+        lexicalProfessionScores.set(item.id, (lexicalProfessionScores.get(item.id) ?? 0) + weight * item.score);
+      }
+      rawScoreById.set(item.id, Math.max(rawScoreById.get(item.id) ?? 0, item.score));
+      const sources = sourcesById.get(item.id) ?? new Set<string>();
+      sources.add(query.groupName);
+      sourcesById.set(item.id, sources);
+      const [ref] = refsFor(item.partIndex);
+      const answer = answerByRef.get(ref);
+      if (answer) {
+        addEvidence(item.id, [ref]);
+        (professionEvidence[item.id] ??= []).push({
+          answerRef: ref, queryGroup: query.groupName,
+          signalType: answer.signalType ?? signalType(answer.questionId),
+          similarity: item.similarity,
+          retrievalMode: qVectors ? isMock ? "mock" : "semantic" : "lexical",
+        });
+      }
     }
 
     if (dossier.student.tier !== "1-4" && query.groupName === "direction") {
@@ -417,16 +506,36 @@ export async function retrieve(
     }
   }
 
-  // 4. Слияние RRF
-  const industryRrf = rrf(industryLists);
-  const professionRrf = rrf(professionLists);
+  // Merge group ranks or use the accumulated lexical scores for professions.
+  const weights = lexical ? queries.map((query) => {
+    if (query.groupName === "direction") return 2;
+    // General repeats the same answers. Keep it as a backstop without letting
+    // it double the vote of a general-purpose situational answer.
+    return query.groupName === "general" ? 0.5 : 1;
+  }) : [];
+  const industryRrf = rrf(industryLists, ragConfig.rrf_k, weights);
+  const professionRanking = lexical ? lexicalProfessionScores : rrf(professionLists);
+  if (!lexical && options.auditAggregation === "dedup") {
+    const general = queries.findIndex((query) => query.groupName === "general");
+    professionLists[general]?.forEach((id, rank) => {
+      const evidence = professionEvidence[id] ?? [];
+      const repeated = evidence.find((entry) => entry.queryGroup === "general")?.answerRef;
+      if (evidence.some((entry) => entry.queryGroup !== "general" && entry.answerRef === repeated)) {
+        professionRanking.set(id, (professionRanking.get(id) ?? 0) - 1 / (ragConfig.rrf_k + rank + 1));
+      }
+    });
+  }
 
-  // Сортируем по RRF-скору
+  // Raw similarity breaks ties in the combined score.
   const sortedIndustries = [...industryRrf.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([id]) => id);
-  const sortedProfessions = [...professionRrf.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  const sortedProfessions = [...professionRanking.entries()]
+    .sort((a, b) =>
+      b[1] - a[1] ||
+      (rawScoreById.get(b[0]) ?? 0) - (rawScoreById.get(a[0]) ?? 0) ||
+      a[0].localeCompare(b[0])
+    )
     .map(([id]) => id);
 
   // 5. Формируем evidence (массив refs)
@@ -442,11 +551,34 @@ export async function retrieve(
     semanticAvailable,
   });
   console.log("[RAG E2E] retrieval mode:", mode, "professions:", sortedProfessions.length, "warnings:", [...warnings].join(","));
+  countMetric(`retrieval_mode_${mode}`);
+  if (!semanticAvailable && vectorsUsable) countMetric("retrieval_semantic_fallback");
+  logEvent("semantic_retrieval_completed", {
+    catalogVersion: catalog.version,
+    catalogOrigin: runtimeCatalog.origin,
+    professionCount: entries.filter((entry) => entry.type === "profession_core").length,
+    indexEntryCount: index.entries.length,
+    indexCurrent: indexIsCurrent,
+    embeddingModel: configuredModel,
+    embeddingDimensions: entries[0]?.vector.length ?? null,
+    embeddingQueryMode: queryMode,
+    embeddingStatus: semanticAvailable ? "success" : "fallback",
+    retrievalMode: mode,
+    candidateCount: sortedProfessions.length,
+    embeddingDurationMs,
+    warnings: [...warnings],
+  });
   return {
     industryIds: sortedIndustries,
     professionIds: sortedProfessions,
+    professionEvidence,
+    embeddingDurationMs,
     evidence,
-    professionScores: Object.fromEntries(professionRrf),
+    professionScores: Object.fromEntries(professionRanking),
+    professionRawScores: Object.fromEntries(rawScoreById),
+    professionSources: Object.fromEntries(
+      [...sourcesById.entries()].map(([id, sources]) => [id, [...sources]])
+    ),
     industryScores: Object.fromEntries(industryRrf),
     coverageGap: uncoveredAnswerRefs.size > 0,
     uncoveredAnswerRefs: [...uncoveredAnswerRefs],

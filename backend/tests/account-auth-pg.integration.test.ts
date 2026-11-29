@@ -102,10 +102,12 @@ test("one auth code is claimed once on isolated PostgreSQL", { skip: listening ?
     const priorFiles = allFiles.filter((file) => file !== "014_login_codes.sql");
     await admin.query(`CREATE DATABASE ${priorName} OWNER ${STAND_USER}`);
     const priorPool = new pg.Pool({ ...connection, database: priorName, max: 1 });
+    priorPool.on("error", () => {});
     try {
       const priorApplied = await applyNamed(priorPool, priorFiles);
-      assert.equal(priorApplied.length, 13);
+      assert.equal(priorApplied.length, 14);
       assert.ok(priorApplied.includes("013_pm_features.sql"));
+      assert.ok(priorApplied.includes("015_assistant_ownership_usage.sql"));
       assert.equal(priorApplied.includes("014_login_codes.sql"), false);
       const before = await priorPool.query(
         `SELECT pg_get_constraintdef(oid) AS def,
@@ -128,6 +130,7 @@ test("one auth code is claimed once on isolated PostgreSQL", { skip: listening ?
     await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", [priorName]);
     await admin.query(`CREATE DATABASE ${cloneName} WITH TEMPLATE ${priorName} OWNER ${STAND_USER}`);
     const clonePool = new pg.Pool({ ...connection, database: cloneName, max: 1 });
+    clonePool.on("error", () => {});
     try {
       const upgraded = await applyNamed(clonePool, ["014_login_codes.sql"]);
       assert.deepEqual(upgraded, ["014_login_codes.sql"]);
@@ -147,14 +150,16 @@ test("one auth code is claimed once on isolated PostgreSQL", { skip: listening ?
 
     await admin.query(`CREATE DATABASE ${dbName} OWNER ${STAND_USER}`);
     tempPool = new pg.Pool({ ...connection, database: dbName, max: 4 });
+    tempPool.on("error", () => {});
     const created = await tempPool.query("SELECT current_database() AS db, current_user AS usr, inet_server_port() AS port");
     assert.equal(created.rows[0].db, dbName);
     assert.equal(created.rows[0].usr, STAND_USER);
     assert.notEqual(Number(created.rows[0].port), 5433);
     const applied = await applyStandMigrations(tempPool);
-    assert.equal(applied.length, 14);
+    assert.equal(applied.length, 15);
     assert.ok(applied.includes("013_pm_features.sql"));
     assert.ok(applied.includes("014_login_codes.sql"));
+    assert.ok(applied.includes("015_assistant_ownership_usage.sql"));
 
     process.env.DATABASE_URL = `postgresql://${STAND_USER}:${STAND_PASSWORD}@${STAND_HOST}:${STAND_PORT}/${dbName}`;
     process.env.NODE_ENV = "test";
@@ -166,6 +171,7 @@ test("one auth code is claimed once on isolated PostgreSQL", { skip: listening ?
     const { createAccountApi } = await import("../lib/auth/account-api.ts");
     const { pgAccountStore } = await import("../lib/auth/account-store-pg.ts");
     const { getPool } = await import("../lib/db.ts");
+    getPool().on("error", () => {});
     endAppPool = () => getPool().end();
     const warmed = [];
     for (let index = 0; index < 20; index += 1) warmed.push(await getPool().connect());
@@ -321,10 +327,12 @@ test("one auth code is claimed once on isolated PostgreSQL", { skip: listening ?
       sessionsAfterFreshCode: racedSessions,
     }));
   } finally {
+    for (const name of [dbName, cloneName, priorName]) {
+      await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", [name]);
+    }
     if (endAppPool) await endAppPool();
     if (tempPool) await tempPool.end();
     for (const name of [dbName, cloneName, priorName]) {
-      await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", [name]);
       await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     }
     await admin.end();

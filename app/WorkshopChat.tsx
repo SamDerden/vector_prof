@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ASSISTANT_CONVERSATIONS_PATH,
+  QUESTION_MAX,
+  workshopSource,
   checkQuestion,
   isConversationId,
   mockAnswer,
@@ -99,6 +101,7 @@ export default function WorkshopChat({
         const response = await fetch(`${ASSISTANT_CONVERSATIONS_PATH}?conversation_id=${encodeURIComponent(conversationId)}`, {
           credentials: "same-origin",
           cache: "no-store",
+          headers: {"X-Session-ID":sessionId},
         });
         if (!response.ok) return;
         const body = await response.json().catch(() => null);
@@ -117,7 +120,7 @@ export default function WorkshopChat({
             const sources = Array.isArray(row.sources)
               ? row.sources
                   .filter((item: unknown): item is { id: string; title: string } => Boolean(item && typeof item === "object" && "id" in item && "title" in item))
-                  .map((item: { id: string; title: string }) => ({ id: item.id, title: item.title }))
+                  .map((item: { id: string; title: string }) => workshopSource(item))
               : [];
             const at = typeof row.created_at === "string" ? new Date(row.created_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "";
             return [
@@ -135,6 +138,17 @@ export default function WorkshopChat({
       active = false;
     };
   }, [open, mode, conversationId, restored]);
+
+  useEffect(() => {
+    if (!open || !allowLive || conversationId || !sessionId || !professionId) return;
+    let active=true;
+    void fetch(ASSISTANT_CONVERSATIONS_PATH,{credentials:'same-origin',cache:'no-store',headers:{'X-Session-ID':sessionId}})
+      .then(r=>r.ok?r.json():null).then(body=>{
+       const found=body?.data?.find((row:{profession_id:string;id:string})=>row.profession_id===professionId);
+       if(active&&found){setConversationId(found.id);setMode('live');}
+      }).catch(()=>{});
+    return ()=>{active=false;};
+  },[open,allowLive,conversationId,sessionId,professionId]);
 
   useEffect(() => {
     if (open && typeof endRef.current?.scrollIntoView === "function") {
@@ -349,11 +363,11 @@ export default function WorkshopChat({
                       {message.sources!.map((source) => (
                         <a
                           key={source.id}
-                          href={`#profession-${encodeURIComponent(source.id)}`}
+                          href={source.url || `#profession-${encodeURIComponent(source.id)}`} rel={source.url?"noopener noreferrer":undefined} target={source.url?"_blank":undefined}
                           title="Открыть карточку профессии в каталоге"
                           onClick={(event) => event.preventDefault()}
                         >
-                          {source.title}
+                          {source.title}{source.url && ` · Внешний источник, не проверено · ${source.accessed_at?.slice(0,10)}`}
                         </a>
                       ))}
                     </div>
@@ -394,8 +408,8 @@ export default function WorkshopChat({
               aria-describedby={fieldError ? "workshop-field-error" : undefined}
             />
             <div className="workshop-form-row">
-              <small className={draft.trim().length > 2000 ? "workshop-counter over" : "workshop-counter"}>
-                {draft.trim().length} / 2000
+              <small className={draft.trim().length > QUESTION_MAX ? "workshop-counter over" : "workshop-counter"}>
+                {draft.trim().length} / {QUESTION_MAX}
               </small>
               <button type="submit" className="pill primary small" disabled={busy || draft.trim().length === 0}>
                 {busy ? "Отправляем…" : "Спросить →"}
