@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -10,11 +11,57 @@ import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
 
-import { applyStandMigrations, CLEAN_DATABASE, STAND_DATABASE, STAND_HOST, STAND_PASSWORD, STAND_PORT, STAND_USER } from "../scripts/generation-stand-lib.mjs";
+import { CLEAN_DATABASE, STAND_DATABASE, STAND_HOST, STAND_PASSWORD, STAND_PORT, STAND_USER } from "../scripts/generation-stand-lib.mjs";
 import { selfGuidedCatalog } from "../lib/self-guided-steps.ts";
 
 const require = createRequire(new URL("../package.json", import.meta.url));
 const pg = require("pg");
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(backendRoot, "..");
+
+async function applyMigrationsAfterBvb(pool: { connect: () => Promise<{ query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[]; rowCount?: number }>; release: () => void }> }) {
+  const client = await pool.connect();
+  try {
+    await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+      filename TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`);
+    const local = fs.readdirSync(path.join(backendRoot, "migrations")).filter((file) => file.endsWith(".sql")).sort();
+    assert.equal(local.includes("017_report_email.sql"), false);
+    assert.equal(local.includes("017_bvb_imports.sql"), false);
+    assert.ok(local.includes("018_report_email.sql"));
+    const bvbSql = execFileSync("git", ["show", "origin/feature/be-07-08-bvb-import:backend/migrations/017_bvb_imports.sql"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    const plan: Array<{ filename: string; sql: string }> = [];
+    for (const filename of local) {
+      if (filename === "018_report_email.sql") {
+        plan.push({ filename: "017_bvb_imports.sql", sql: bvbSql });
+      }
+      plan.push({ filename, sql: fs.readFileSync(path.join(backendRoot, "migrations", filename), "utf8") });
+    }
+    const applied: string[] = [];
+    for (const step of plan) {
+      await client.query("BEGIN");
+      try {
+        await client.query(step.sql);
+        await client.query("INSERT INTO schema_migrations(filename) VALUES ($1)", [step.filename]);
+        await client.query("COMMIT");
+        applied.push(step.filename);
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    }
+    assert.equal(applied.at(-3), "016_account_deletion.sql");
+    assert.equal(applied.at(-2), "017_bvb_imports.sql");
+    assert.equal(applied.at(-1), "018_report_email.sql");
+    return applied;
+  } finally {
+    client.release();
+  }
+}
 
 function probe() {
   return new Promise<boolean>((resolve) => {
@@ -67,6 +114,13 @@ test("report email uses a temporary database on the isolated stand", { skip: lis
     assert.equal(identity.rows[0].db, "postgres");
     assert.equal(identity.rows[0].usr, STAND_USER);
     assert.notEqual(Number(identity.rows[0].port), 5433);
+    const leftovers = await admin.query("SELECT datname FROM pg_database WHERE datname LIKE 'vector_prof_pdf_be1213_%'");
+    for (const row of leftovers.rows) {
+      const name = String(row.datname);
+      assert.match(name, /^vector_prof_pdf_be1213_\d+$/);
+      await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", [name]);
+      await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+    }
     await admin.query(`CREATE DATABASE ${dbName} OWNER ${STAND_USER}`);
     const setup = new pg.Pool({
       host: STAND_HOST,
@@ -77,8 +131,10 @@ test("report email uses a temporary database on the isolated stand", { skip: lis
       max: 4,
     });
     try {
-      const applied = await applyStandMigrations(setup);
-      assert.ok(applied.includes("017_report_email.sql"));
+      const applied = await applyMigrationsAfterBvb(setup);
+      assert.ok(applied.includes("018_report_email.sql"));
+      assert.equal(await setup.query("SELECT to_regclass('public.bvb_imports') AS name").then((result: { rows: Array<{ name: string }> }) => result.rows[0].name), "bvb_imports");
+      assert.equal(await setup.query("SELECT to_regclass('public.report_email_deliveries') AS name").then((result: { rows: Array<{ name: string }> }) => result.rows[0].name), "report_email_deliveries");
       const owner = randomUUID();
       const other = randomUUID();
       const ownerSession = randomUUID();
@@ -133,6 +189,11 @@ test("report email uses a temporary database on the isolated stand", { skip: lis
       );
       const routeId = String(route.rows[0].id);
       const foreignId = String(foreign.rows[0].id);
+      await setup.query(
+        `INSERT INTO bvb_imports (session_id, confirmed_grade, grade_provenance, extraction_status, profile)
+         VALUES ($1, 10, 'confirmed_by_user', 'parsed', $2::jsonb)`,
+        [ownerSession, JSON.stringify({ note: "bvb-only-marker-zz", source_result_url: "https://bvb.example/stored-import" })],
+      );
 
       process.env.DATABASE_URL = `postgresql://${STAND_USER}:${STAND_PASSWORD}@${STAND_HOST}:${STAND_PORT}/${dbName}`;
       process.env.PGSSL = "false";
@@ -172,6 +233,8 @@ test("report email uses a temporary database on the isolated stand", { skip: lis
       assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
       assert.equal(pdf.includes(ownerEmail), false);
       assert.equal(pdf.includes(Buffer.from("https://bvb.example/secret")), false);
+      assert.equal(pdf.includes(Buffer.from("bvb-only-marker-zz")), false);
+      assert.equal(pdf.includes(Buffer.from("https://bvb.example/stored-import")), false);
 
       const requestId = randomUUID();
       const sent = await post({ route_id: routeId, version: 1, request_id: requestId });
@@ -214,6 +277,7 @@ test("report email uses a temporary database on the isolated stand", { skip: lis
 
       await setup.query("DELETE FROM accounts WHERE id = $1", [owner]);
       assert.equal(Number((await setup.query("SELECT count(*) AS count FROM report_email_deliveries WHERE account_id = $1", [owner])).rows[0].count), 0);
+      assert.equal(Number((await setup.query("SELECT count(*) AS count FROM bvb_imports WHERE session_id = $1", [ownerSession])).rows[0].count), 0);
       assert.equal(Number((await setup.query("SELECT count(*) AS count FROM education_routes WHERE session_id = $1", [ownerSession])).rows[0].count), 0);
       assert.equal(Number((await setup.query("SELECT count(*) AS count FROM education_routes WHERE id = $1", [foreignId])).rows[0].count), 1);
       const afterDelete = await post({ route_id: routeId, request_id: randomUUID() });
