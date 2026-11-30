@@ -21,23 +21,24 @@ const TEMPLATE: Array<{ key: LearningProfileKey; x: number; y: number }> = [
 ];
 
 /**
- * Баллы профилей лежат на растровой диаграмме без текстового слоя.
- * Алгоритм меряет радиус синего полигона вдоль восьми осей виджета печати.
- * Ось, которую нельзя отделить от кружка с цифрой, остаётся пустой.
+ * Баллы профилей лежат в кружках растровой диаграммы: в текстовом слое PDF их нет.
+ * Сначала читается напечатанная цифра по координатам оси. Если цифра неоднозначна,
+ * остаётся замер радиуса, и только когда он сам не упирается в кружок.
+ * Ось без уверенного числа остаётся пустой.
  */
 export function readLearningProfiles(images: PdfImage[]): RadarRead {
   const chart = images.find((image) => image.width === WIDTH && image.height === HEIGHT && darkRatio(image) > 0.4);
   if (!chart) return { reliable: false, scores: {} };
-  const badges = findBadges(chart);
-  const aligned = alignBadges(badges);
-  if (!aligned) return { reliable: false, scores: {} };
+  const aligned = alignBadges(findBadges(chart));
   const scores: Partial<Record<LearningProfileKey, number>> = {};
   let reliable = true;
   for (const point of TEMPLATE) {
-    const target = { x: point.x + aligned.shiftX, y: point.y + aligned.shiftY };
-    const theta = Math.atan2(target.y - aligned.centerY, target.x - aligned.centerX);
-    const stop = aligned.matched.get(point.key) ?? target;
-    const measured = measureAxis(chart, aligned.centerX, aligned.centerY, theta, stop, aligned.orbit);
+    const printed = readPrintedScore(chart, point.x, point.y);
+    if (printed != null) {
+      scores[point.key] = printed;
+      continue;
+    }
+    const measured = aligned ? measureAligned(chart, aligned, point) : null;
     if (measured == null) {
       reliable = false;
       continue;
@@ -46,6 +47,202 @@ export function readLearningProfiles(images: PdfImage[]): RadarRead {
   }
   if (Object.keys(scores).length < RADAR_AXIS_ORDER.length) reliable = false;
   return { reliable, scores };
+}
+
+function measureAligned(
+  chart: PdfImage,
+  aligned: NonNullable<ReturnType<typeof alignBadges>>,
+  point: (typeof TEMPLATE)[number],
+): number | null {
+  const target = { x: point.x + aligned.shiftX, y: point.y + aligned.shiftY };
+  const theta = Math.atan2(target.y - aligned.centerY, target.x - aligned.centerX);
+  const stop = aligned.matched.get(point.key) ?? target;
+  return measureAxis(chart, aligned.centerX, aligned.centerY, theta, stop, aligned.orbit);
+}
+
+/** Усреднённый шрифт кружков виджета 624×560. Это форма цифры, не балл эталона. */
+const DIGIT_TEMPLATES: Array<{ digit: number; rows: string[] }> = [
+  { digit: 1, rows: ["..######", "########", "########", "....####", "....####", "....####", "....####", "....####", "....####", "....###."] },
+  { digit: 2, rows: [".######.", "########", "###..###", ".....###", "....###.", "...####.", "..####..", ".####...", "########", "#######."] },
+  { digit: 3, rows: [".######.", "#######.", "###..###", ".....##.", "...###..", "...####.", ".....###", "###..###", "#######.", ".#####.."] },
+  { digit: 4, rows: ["...####.", "...####.", "..#####.", ".######.", ".######.", "###.###.", "########", "########", "....####", "....###."] },
+  { digit: 5, rows: ["########", "#######.", "###.....", "######..", "#######.", ".##..###", ".....###", "###..###", "#######.", ".#####.."] },
+  { digit: 6, rows: ["..#####.", ".#######", "###..###", "######..", "#######.", "###..###", "###..###", "###..###", ".######.", "..####.."] },
+  { digit: 7, rows: ["########", "########", "....###.", "....###.", "...###..", "...###..", "..###...", "..###...", ".###....", ".###...."] },
+  { digit: 8, rows: ["..#####.", ".###.###", ".##..###", ".###.###", "..#####.", ".#######", "###..###", "###...##", ".######.", "..####.."] },
+  { digit: 9, rows: [".######.", ".#######", "###..###", "###..###", "####.###", ".#######", "...#..##", "###..###", ".######.", "..####.."] },
+];
+
+function readPrintedScore(chart: PdfImage, templateX: number, templateY: number): number | null {
+  const located = locateBadge(chart, templateX, templateY);
+  if (!located) return null;
+  const glyphs = badgeGlyphs(chart, located.cx, located.cy, located.kind);
+  const digits: number[] = [];
+  for (const glyph of glyphs) {
+    if (glyph.h <= 4 && glyph.w <= 4) continue;
+    if (glyph.h < 7) return null;
+    const digit = classifyDigit(glyph.rows);
+    if (digit == null) return null;
+    digits.push(digit);
+  }
+  if (digits.length === 1) return digits[0]! >= 1 && digits[0]! <= 10 ? digits[0]! : null;
+  if (digits.length !== 2) return null;
+  const value = Math.round((digits[0]! + digits[1]! / 10) * 10) / 10;
+  return value >= 1 && value <= 10 ? value : null;
+}
+
+function locateBadge(chart: PdfImage, templateX: number, templateY: number): { cx: number; cy: number; kind: "blue" | "gray" } | null {
+  let bestScore = -1;
+  let found: { cx: number; cy: number; kind: "blue" | "gray" } | null = null;
+  for (let dy = -8; dy <= 8; dy += 1) {
+    for (let dx = -8; dx <= 8; dx += 1) {
+      const cx = Math.round(templateX + dx);
+      const cy = Math.round(templateY + dy);
+      let blue = 0;
+      let light = 0;
+      for (let step = 0; step < 24; step += 1) {
+        const angle = (step / 24) * Math.PI * 2;
+        const pixel = at(chart, Math.round(cx + Math.cos(angle) * 14), Math.round(cy + Math.sin(angle) * 14));
+        if (!pixel) continue;
+        if (pixel[2] > 200 && pixel[0] < 180 && pixel[2] > pixel[0] + 35) blue += 1;
+        else if (luminance(pixel) > 190) light += 1;
+      }
+      const score = Math.max(blue, light);
+      if (score > bestScore) {
+        bestScore = score;
+        found = { cx, cy, kind: blue >= light && blue >= 12 ? "blue" : "gray" };
+      }
+    }
+  }
+  return bestScore >= 18 ? found : null;
+}
+
+function badgeGlyphs(chart: PdfImage, cx: number, cy: number, kind: "blue" | "gray"): Array<{ w: number; h: number; rows: string[] }> {
+  const radius = 13;
+  const ink: Array<{ x: number; y: number }> = [];
+  for (let y = -radius; y <= radius; y += 1) {
+    for (let x = -radius; x <= radius; x += 1) {
+      if (x * x + y * y > radius * radius) continue;
+      const pixel = at(chart, cx + x, cy + y);
+      if (!pixel) continue;
+      const on = kind === "blue" ? luminance(pixel) > 205 : luminance(pixel) < 175;
+      if (on) ink.push({ x, y });
+    }
+  }
+  const vx = TEMPLATE_CENTER.x - cx;
+  const vy = TEMPLATE_CENTER.y - cy;
+  const length = Math.hypot(vx, vy) || 1;
+  return connected(ink)
+    .filter((component) => component.length >= 6)
+    .filter((component) => {
+      const touchesRim = component.some((point) => Math.hypot(point.x, point.y) > 11.5);
+      if (!touchesRim) return true;
+      const inward = component.filter((point) => (point.x * vx + point.y * vy) / length > 8);
+      return inward.length < component.length * 0.7;
+    })
+    .sort((a, b) => Math.min(...a.map((point) => point.x)) - Math.min(...b.map((point) => point.x)))
+    .map(raster);
+}
+
+function classifyDigit(rows: string[]): number | null {
+  const grid = normalizeGlyph(rows);
+  const byDigit = new Map<number, number>();
+  for (const template of DIGIT_TEMPLATES) {
+    const score = dice(grid, template.rows.map((row) => [...row].map((cell) => (cell === "#" ? 1 : 0))));
+    byDigit.set(template.digit, Math.max(byDigit.get(template.digit) ?? 0, score));
+  }
+  const ranked = [...byDigit.entries()].sort((a, b) => b[1] - a[1]);
+  const best = ranked[0];
+  const second = ranked[1];
+  if (!best || !second) return null;
+  if (best[1] < 0.84 || best[1] - second[1] < 0.02) return null;
+  return best[0];
+}
+
+function normalizeGlyph(rows: string[], height = 10, width = 8): number[][] {
+  const sourceH = rows.length;
+  const sourceW = rows[0]?.length ?? 0;
+  const grid = Array.from({ length: height }, () => Array(width).fill(0));
+  if (!sourceH || !sourceW) return grid;
+  for (let gy = 0; gy < height; gy += 1) {
+    const y0 = (gy * sourceH) / height;
+    const y1 = ((gy + 1) * sourceH) / height;
+    for (let gx = 0; gx < width; gx += 1) {
+      const x0 = (gx * sourceW) / width;
+      const x1 = ((gx + 1) * sourceW) / width;
+      let on = 0;
+      let total = 0;
+      for (let y = Math.floor(y0); y < Math.ceil(y1); y += 1) {
+        for (let x = Math.floor(x0); x < Math.ceil(x1); x += 1) {
+          total += 1;
+          if (rows[Math.min(y, sourceH - 1)]?.[Math.min(x, sourceW - 1)] === "#") on += 1;
+        }
+      }
+      grid[gy]![gx] = on / total >= 0.35 ? 1 : 0;
+    }
+  }
+  return grid;
+}
+
+function dice(left: number[][], right: number[][]): number {
+  let intersection = 0;
+  let leftCount = 0;
+  let rightCount = 0;
+  for (let y = 0; y < left.length; y += 1) {
+    for (let x = 0; x < (left[0]?.length ?? 0); x += 1) {
+      const a = left[y]?.[x] ?? 0;
+      const b = right[y]?.[x] ?? 0;
+      leftCount += a;
+      rightCount += b;
+      if (a && b) intersection += 1;
+    }
+  }
+  return (2 * intersection) / (leftCount + rightCount || 1);
+}
+
+function connected(points: Array<{ x: number; y: number }>): Array<Array<{ x: number; y: number }>> {
+  const key = (point: { x: number; y: number }) => `${point.x},${point.y}`;
+  const present = new Set(points.map(key));
+  const seen = new Set<string>();
+  const groups: Array<Array<{ x: number; y: number }>> = [];
+  for (const point of points) {
+    if (seen.has(key(point))) continue;
+    const stack = [point];
+    seen.add(key(point));
+    const group: Array<{ x: number; y: number }> = [];
+    while (stack.length) {
+      const current = stack.pop()!;
+      group.push(current);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+        const next = { x: current.x + dx, y: current.y + dy };
+        const id = key(next);
+        if (!present.has(id) || seen.has(id)) continue;
+        seen.add(id);
+        stack.push(next);
+      }
+    }
+    groups.push(group);
+  }
+  return groups;
+}
+
+function raster(points: Array<{ x: number; y: number }>): { w: number; h: number; rows: string[] } {
+  const minX = Math.min(...points.map((point) => point.x));
+  const maxX = Math.max(...points.map((point) => point.x));
+  const minY = Math.min(...points.map((point) => point.y));
+  const maxY = Math.max(...points.map((point) => point.y));
+  const present = new Set(points.map((point) => `${point.x},${point.y}`));
+  const rows: string[] = [];
+  for (let y = minY; y <= maxY; y += 1) {
+    let row = "";
+    for (let x = minX; x <= maxX; x += 1) row += present.has(`${x},${y}`) ? "#" : ".";
+    rows.push(row);
+  }
+  return { w: maxX - minX + 1, h: maxY - minY + 1, rows };
+}
+
+function luminance(pixel: [number, number, number]): number {
+  return pixel[0] * 0.3 + pixel[1] * 0.59 + pixel[2] * 0.11;
 }
 
 function alignBadges(badges: Badge[]): {

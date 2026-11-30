@@ -11,21 +11,12 @@ const available = existsSync(goldenPath);
 
 /**
  * Расхождения, которые парсер обязан сохранить, а не подменить эталоном.
- * 7 класс: луч радара даёт 4.4 и 7.9, гуманитарная ось неоднозначна.
- * 10 класс: две оси не отделяются от десятой доли.
- * 11 класс: высокие баллы сливаются с кружком цифры, экономика неоднозначна.
+ * 10 класс, гуманитарный профиль: напечатанная восьмёрка слишком близка к шестёрке.
  * 8 класс: PDF и QA-03 говорят «универсальный класс», эталон написал recommended.
  * 11 класс: в PDF полные названия кружков, эталон — укороченный каталог.
  */
 const PROFILE_MEASURED: Record<number, Record<string, number | null>> = {
-  7: { information_technology: 4.4, humanities: null, defense_sports: 7.9 },
-  10: { humanities: null, arts_aesthetics: null },
-  11: {
-    information_technology: null,
-    economics: null,
-    technical: null,
-    physics_math: null,
-  },
+  10: { humanities: null },
 };
 
 const GRADE_11_EDUCATION = [
@@ -83,6 +74,9 @@ test("six redacted BvB PDFs match the golden numeric contract", { skip: availabl
       const got = parsed.learning_profiles[key as keyof typeof parsed.learning_profiles];
       assert.equal(got, key in overrides ? overrides[key] : want, `grade ${example.grade} ${key}`);
     }
+    const profileMissing = Object.values(parsed.learning_profiles).some((value) => value == null);
+    assert.equal(parsed.extraction_status, profileMissing ? "manual_review_required" : "parsed", `grade ${example.grade} extraction`);
+    if (example.grade === 10) assert.ok(parsed.missing_fields.includes("learning_profiles.humanities"));
     if (example.grade === 8) {
       assert.equal(parsed.profile_recommendation_status, "undifferentiated");
       assert.equal(expected.profile_recommendation_status, "recommended");

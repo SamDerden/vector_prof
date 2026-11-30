@@ -1,7 +1,8 @@
 -- BE-07/08. Импорт «Билет в будущее» хранится отдельно от анкеты diagnostics.
 -- PDF не сохраняется. Удаление сессии уносит импорт каскадом.
 -- Номер 017: в main уже есть 015_assistant_ownership_usage и 016_account_deletion.
--- Открытый PR #19 не изменяется.
+-- PR #19 влит: sessions.account_id ссылается на accounts ON DELETE CASCADE.
+-- Удаление аккаунта уносит сессию, а сессия — строки bvb_imports.
 
 CREATE TABLE IF NOT EXISTS bvb_imports (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

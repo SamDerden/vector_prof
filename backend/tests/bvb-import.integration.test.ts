@@ -84,6 +84,7 @@ test("bvb import is private to the session and does not replace a diagnostic", {
     page.drawText("Мои интересы", { font, x: 48, y: 760, size: 14 });
     page.drawText("Среды", { font, x: 48, y: 720, size: 14 });
     page.drawText("Твои интересы", { font, x: 48, y: 680, size: 14 });
+    page.drawText("Короткий файл без баллов, только для проверки хранения.", { font, x: 48, y: 640, size: 12 });
     const stored = await parseAndStoreImport(sql, {
       sessionId: owner,
       bytes: await doc.save(),
@@ -144,6 +145,39 @@ test("bvb import is private to the session and does not replace a diagnostic", {
     });
     assert.equal(gradeConflict.ok, false);
     if (!gradeConflict.ok) assert.equal(gradeConflict.code, "grade_conflict");
+
+    const account = "33333333-3333-4333-8333-333333333333";
+    await sql(
+      "INSERT INTO accounts (id, email, status) VALUES ($1, 'bvb-delete@example.test', 'active')",
+      [account],
+    );
+    await sql("UPDATE sessions SET account_id = $2 WHERE id = $1", [owner, account]);
+    const beforeDelete = await sql("SELECT count(*)::int AS total FROM bvb_imports WHERE session_id = $1", [owner]);
+    assert.ok((beforeDelete.rows[0]?.total ?? 0) >= 1);
+    const answersBefore = await sql(
+      `INSERT INTO bvb_import_clarification_answers (import_id, question_id, answer)
+       SELECT id, 'agent_q1_likes', '{"values":["tech"]}'::jsonb FROM bvb_imports WHERE session_id = $1
+       RETURNING id`,
+      [owner],
+    );
+    assert.ok((answersBefore.rowCount ?? 0) >= 1);
+    const sessionFk = await sql(
+      "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'sessions_account_id_fkey'",
+    );
+    assert.match(String(sessionFk.rows[0]?.def), /ON DELETE CASCADE/);
+    const importFk = await sql(
+      `SELECT pg_get_constraintdef(oid) AS def
+       FROM pg_constraint
+       WHERE conrelid = 'bvb_imports'::regclass AND contype = 'f'`,
+    );
+    assert.match(importFk.rows.map((row) => String(row.def)).join("\n"), /REFERENCES sessions\(id\) ON DELETE CASCADE/);
+    await sql("DELETE FROM accounts WHERE id = $1", [account]);
+    const importsLeft = await sql("SELECT count(*)::int AS total FROM bvb_imports");
+    const answersLeft = await sql("SELECT count(*)::int AS total FROM bvb_import_clarification_answers");
+    const sessionsLeft = await sql("SELECT count(*)::int AS total FROM sessions WHERE id = $1", [owner]);
+    assert.equal(importsLeft.rows[0]?.total, 0);
+    assert.equal(answersLeft.rows[0]?.total, 0);
+    assert.equal(sessionsLeft.rows[0]?.total, 0);
   } finally {
     if (pool) await pool.end();
     await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
