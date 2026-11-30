@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import net from "node:net";
+import path from "node:path";
+import test from "node:test";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+import { STAND_HOST, STAND_PASSWORD, STAND_PORT, STAND_USER } from "../scripts/generation-stand-lib.mjs";
+import { checkBvbClarifications } from "../lib/bvb/clarifications.ts";
+import { deleteOwnedImport, parseAndStoreImport, readOwnedImport, saveOwnedClarifications, type Sql } from "../lib/bvb/store.ts";
+
+const require = createRequire(new URL("../package.json", import.meta.url));
+const pg = require("pg");
+const stamp = Date.now();
+const dbName = `vector_prof_bvb_${stamp}`;
+const migrationDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../migrations");
+
+function probe() {
+  return new Promise<boolean>((resolve) => {
+    if (STAND_HOST !== "127.0.0.1" || STAND_PORT !== "55432") {
+      resolve(false);
+      return;
+    }
+    const socket = net.connect({ host: STAND_HOST, port: Number(STAND_PORT) });
+    const finish = (open: boolean) => {
+      socket.destroy();
+      resolve(open);
+    };
+    socket.setTimeout(1000, () => finish(false));
+    socket.on("connect", () => finish(true));
+    socket.on("error", () => finish(false));
+  });
+}
+
+const listening = await probe();
+const owner = "11111111-1111-4111-8111-111111111111";
+const stranger = "22222222-2222-4222-8222-222222222222";
+
+test("bvb import is private to the session and does not replace a diagnostic", { skip: listening ? false : "isolated PostgreSQL is not listening on 127.0.0.1:55432" }, async () => {
+  if (!/^vector_prof_bvb_[0-9]+$/.test(dbName)) throw new Error("Refusing to create a database outside the temporary namespace.");
+  const files = (await fs.readdir(migrationDir)).filter((file) => file.endsWith(".sql")).sort();
+  assert.equal(files.at(-1), "017_bvb_imports.sql");
+  assert.equal(files.includes("015_account_deletion.sql"), false);
+  const connection = { host: STAND_HOST, port: Number(STAND_PORT), user: STAND_USER, password: STAND_PASSWORD };
+  const admin = new pg.Client({ ...connection, database: "postgres" });
+  await admin.connect();
+  let pool: { query: Sql; end: () => Promise<void> } | null = null;
+  try {
+    const identity = await admin.query("SELECT inet_server_port() AS port, current_database() AS db");
+    assert.equal(identity.rows[0].db, "postgres");
+    assert.notEqual(Number(identity.rows[0].port), 5433);
+    await admin.query(`CREATE DATABASE ${dbName} OWNER ${STAND_USER}`);
+    pool = new pg.Pool({ ...connection, database: dbName, max: 1 });
+    const client = await (pool as unknown as { connect: () => Promise<{ query: Sql; release: () => void }> }).connect();
+    try {
+      await client.query("CREATE TABLE IF NOT EXISTS schema_migrations (filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+      for (const filename of files) {
+        const sql = await fs.readFile(path.join(migrationDir, filename), "utf8");
+        await client.query("BEGIN");
+        try {
+          await client.query(sql);
+          await client.query("INSERT INTO schema_migrations(filename) VALUES ($1)", [filename]);
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK");
+          throw error;
+        }
+      }
+    } finally {
+      client.release();
+    }
+    const sql: Sql = (text, params) => pool!.query(text, params);
+    await sql("INSERT INTO sessions (id, track_type) VALUES ($1, 'explore'), ($2, 'explore')", [owner, stranger]);
+    await sql("INSERT INTO diagnostics (session_id) VALUES ($1)", [owner]);
+    const before = await sql("SELECT count(*)::int AS total FROM diagnostics WHERE session_id = $1", [owner]);
+    const { PDFDocument } = await import("pdf-lib");
+    const fontkit = (await import("@pdf-lib/fontkit")).default;
+    const fontBytes = await fs.readFile(path.join(migrationDir, "../data/fonts/DejaVuSans.ttf"));
+    const doc = await PDFDocument.create();
+    doc.registerFontkit(fontkit);
+    const font = await doc.embedFont(fontBytes);
+    const page = doc.addPage();
+    page.drawText("Мои интересы", { font, x: 48, y: 760, size: 14 });
+    page.drawText("Среды", { font, x: 48, y: 720, size: 14 });
+    page.drawText("Твои интересы", { font, x: 48, y: 680, size: 14 });
+    const stored = await parseAndStoreImport(sql, {
+      sessionId: owner,
+      bytes: await doc.save(),
+      declaredType: "application/pdf",
+      grade: 8,
+      provenance: "confirmed_by_user",
+    });
+    assert.equal(stored.ok, true);
+    if (!stored.ok) return;
+    assert.equal(stored.document.extraction_status, "failed");
+    assert.equal(stored.profileReadiness, "needs_clarification");
+    const own = await readOwnedImport(sql, owner, stored.importId);
+    const foreign = await readOwnedImport(sql, stranger, stored.importId);
+    assert.ok(own);
+    assert.equal(foreign, null);
+    const five = checkBvbClarifications([
+      { questionId: "agent_q1_likes", answer: { values: ["tech"] } },
+      { questionId: "agent_q2_work_style", answer: "solo" },
+      { questionId: "agent_q3_tasks", answer: "analytical" },
+      { questionId: "agent_q4_experience", answer: { values: ["none"] } },
+      { questionId: "agent_q5_format", answer: "any" },
+    ]);
+    assert.equal(five.ok, false);
+    const six = checkBvbClarifications([
+      { questionId: "agent_q1_likes", answer: { values: ["tech"] } },
+      { questionId: "agent_q2_work_style", answer: "solo" },
+      { questionId: "agent_q3_tasks", answer: "analytical" },
+      { questionId: "agent_q4_experience", answer: { values: ["none"] } },
+      { questionId: "agent_q5_format", answer: "any" },
+      { questionId: "agent_q6_constraints", answer: { values: ["no_constraints"] } },
+    ]);
+    assert.equal(six.ok, true);
+    if (!six.ok) return;
+    assert.equal(await saveOwnedClarifications(sql, stranger, stored.importId, six.answers), false);
+    assert.equal(await saveOwnedClarifications(sql, owner, stored.importId, six.answers), true);
+    const again = await readOwnedImport(sql, owner, stored.importId);
+    assert.equal(again?.clarificationStatus, "completed");
+    assert.equal(again?.profileReadiness, "insufficient_data");
+    const repeated = await parseAndStoreImport(sql, {
+      sessionId: owner,
+      bytes: await doc.save(),
+      declaredType: "application/pdf",
+      grade: 8,
+      provenance: "confirmed_by_user",
+    });
+    assert.equal(repeated.ok, true);
+    if (repeated.ok) assert.notEqual(repeated.importId, stored.importId);
+    const after = await sql("SELECT count(*)::int AS total FROM diagnostics WHERE session_id = $1", [owner]);
+    assert.equal(after.rows[0]?.total, before.rows[0]?.total);
+    assert.equal(await deleteOwnedImport(sql, stranger, stored.importId), false);
+    assert.equal(await deleteOwnedImport(sql, owner, stored.importId), true);
+    const gradeConflict = await parseAndStoreImport(sql, {
+      sessionId: owner,
+      bytes: await doc.save(),
+      declaredType: "application/pdf",
+      grade: 9,
+      provenance: "confirmed_by_user",
+    });
+    assert.equal(gradeConflict.ok, false);
+    if (!gradeConflict.ok) assert.equal(gradeConflict.code, "grade_conflict");
+  } finally {
+    if (pool) await pool.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
+    await admin.end();
+  }
+});
