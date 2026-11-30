@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 
 import { useState } from "react";
 
@@ -53,8 +54,8 @@ const entries: Entry[] = [
 ];
 
 const ages = [
-  { label: "1–4 классы", title: "Пробую и открываю", desc: "Анкета-приключение со Снегурочкой и Лешим", grade: 1, min: 1, max: 4 },
-  { label: "5–8 классы", title: "Исследую и выбираю", desc: "Гипотезы, пробы и кружки региона", grade: 7, min: 5, max: 8 },
+  { label: "1–5 классы", title: "Пробую и открываю", desc: "Анкета-приключение со Снегурочкой и Лешим", grade: 1, min: 1, max: 5 },
+  { label: "6–8 классы", title: "Исследую и выбираю", desc: "Гипотезы, пробы и кружки региона", grade: 7, min: 6, max: 8 },
   { label: "9–11 классы", title: "Строю конкретный маршрут", desc: "Профиль профессии, обучение и план", grade: 10, min: 9, max: 11 },
 ];
 
@@ -86,7 +87,7 @@ export default function StartChoices({
             Выбери тот, который удобнее сейчас.
           </p>
         </div>
-        <img src="/assets/mascots/snegurochka/snegurochka_greet_left.png" alt="" />
+        <Image src="/assets/mascots/snegurochka/snegurochka_greet_left.png" alt="" width={1312} height={1199} sizes="(max-width: 700px) 40vw, 260px" />
       </header>
 
       <div className="start-entries" role="list">
@@ -186,7 +187,7 @@ export default function StartChoices({
           ))}
         </div>
         <small className="start-age-note">
-          Для 1–4 классов — короткая анкета-приключение; для 5–8 — исследование направлений; для 9–11 — конкретный маршрут с обучением.
+          Для 1–5 классов — короткая анкета-приключение; для 6–8 — исследование направлений; для 9–11 — конкретный маршрут с обучением.
         </small>
       </div>
 

@@ -15,10 +15,11 @@ function guardLocal(page: Page) {
 async function answerOwnJourney(page: Page, grade: number) {
   guardLocal(page);
   await page.goto("/");
-  const card = grade <= 4 ? /1–4 классы/ : grade <= 8 ? /5–8 классы/ : /9–11 классы/;
+  const card = grade <= 5 ? /1–5 классы/ : grade <= 8 ? /6–8 классы/ : /9–11 классы/;
   await page.getByRole("button", { name: card }).click();
   await page.locator("#grade").selectOption(String(grade));
-  if (grade > 4) await page.getByRole("button", { name: "Не знаю, с чего начать" }).click();
+  // Тиры SA-01 v1.1: выбор трека появляется с 6 класса (5 класс без профгипотез).
+  if (grade > 5) await page.getByRole("button", { name: "Не знаю, с чего начать" }).click();
   await page.getByRole("button", { name: "Продолжить" }).click();
   for (let step = 0; step < 40; step += 1) {
     const panel = page.locator(".diagnostic-panel");
@@ -45,7 +46,7 @@ async function answerOwnJourney(page: Page, grade: number) {
 }
 
 async function expectResult(page: Page, grade: number) {
-  if (grade <= 4) await expect(page.getByRole("heading", { name: "Тебе интересно многое!" })).toBeVisible({ timeout: 90_000 });
+  if (grade <= 5) await expect(page.getByRole("heading", { name: "Тебе интересно многое!" })).toBeVisible({ timeout: 90_000 });
   else await expect(page.getByRole("heading", { name: "Мой профиль интересов" })).toBeVisible({ timeout: 90_000 });
 }
 
@@ -92,7 +93,14 @@ test("grades 1–4 save a catalog result, reflection and cookie without a second
   expect(withCookie).toBe(200);
 });
 
-test("grades 5–8 recover a 202 result after reload without another generation", async ({ page }) => {
+test("grade 5 opens the younger result without profession hypotheses", async ({ page }) => {
+  await answerOwnJourney(page, 5);
+  await expectResult(page, 5);
+  await expect(page.locator(".primary-world")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Мои профессиональные гипотезы" })).toHaveCount(0);
+});
+
+test("grades 6–8 recover a 202 result after reload without another generation", async ({ page }) => {
   let generations = 0;
   const jobGate: { release: () => void } = { release() {} };
   const jobHeld = new Promise<void>((resolve) => {

@@ -1,0 +1,74 @@
+name: E2E (account + journey)
+
+# Сквозные тесты FE-03/04 (аккаунт) и сценариев диагностики: Playwright на изолированном стенде.
+# Стенд поднимается так же, как локально: Postgres на 55432 + миграции + сиды + dev-серверы.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'lib/**'
+      - 'e2e/**'
+      - 'backend/app/**'
+      - 'backend/lib/**'
+      - 'backend/migrations/**'
+      - 'playwright.config.ts'
+      - '.github/workflows/e2e.yml'
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: vector_prof_clean_20261125
+          POSTGRES_USER: generation_stand
+          POSTGRES_PASSWORD: generation_stand_local_only
+        ports:
+          - '55432:5432'
+        options: >-
+          --health-cmd "pg_isready -U generation_stand -d vector_prof_clean_20261125"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      GENERATION_STAND: isolated
+      GENERATION_STAND_DATABASE_URL: postgresql://generation_stand:generation_stand_local_only@127.0.0.1:55432/vector_prof_clean_20261125
+      DATABASE_URL: postgresql://generation_stand:generation_stand_local_only@127.0.0.1:55432/vector_prof_clean_20261125
+      SESSION_PROOF_ENFORCED: 'true'
+      SESSION_PROOF_SECRET: local-stand-e2e-proof-secret-32b
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install frontend
+        run: npm ci
+      - name: Install backend
+        run: npm ci --prefix backend
+
+      - name: Migrate and seed the isolated stand
+        working-directory: backend
+        run: |
+          npm run db:migrate
+          npm run db:seed
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright
+        run: npm run test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-logs
+          path: |
+            e2e/logs
+            test-results
+          if-no-files-found: ignore

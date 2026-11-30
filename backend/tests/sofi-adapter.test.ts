@@ -23,6 +23,8 @@ const professions = [
 
 test("tier follows age policy and does not invent grade 9", () => {
   assert.equal(tierForGrade(4), "1-4");
+  assert.equal(tierForGrade(5), "1-4");
+  assert.equal(tierForGrade(6), "5-8");
   assert.equal(tierForGrade(8), "5-8");
   assert.equal(tierForGrade(11), "9-11");
 

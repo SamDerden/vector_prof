@@ -33,8 +33,8 @@ export type AgeTier = "1-4" | "5-8" | "9-11";
 
 export function ageTierForGrade(grade: number | null): AgeTier | null {
   if (grade == null || !Number.isInteger(grade)) return null;
-  if (grade >= 1 && grade <= 4) return "1-4";
-  if (grade >= 5 && grade <= 8) return "5-8";
+  if (grade >= 1 && grade <= 5) return "1-4";
+  if (grade >= 6 && grade <= 8) return "5-8";
   if (grade >= 9 && grade <= 11) return "9-11";
   return null;
 }
