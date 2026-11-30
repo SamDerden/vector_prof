@@ -33,7 +33,7 @@
 
 ## Маршруты main
 
-Число пар метод+путь считается по экспортам handlers и проверяется `scripts/check-api-route-inventory.mjs`. На этом коммите проверка находит 37 пар. Успешный статус — в колонке STATUS. Ошибки — в разделах ниже.
+Число пар метод+путь считается по экспортам handlers и проверяется `scripts/check-api-route-inventory.mjs`. На этом коммите проверка находит 39 пар. Успешный статус — в колонке STATUS. Ошибки — в разделах ниже.
 
 | METHOD | PATH | AUTH | REQUEST | RESPONSE | STATUS | SOURCE FILE | FRONTEND USAGE |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -51,6 +51,8 @@
 | GET | `/api/professions` | нет | — | `{ data, count, source }`; `id` — UUID из PostgreSQL, если строка найдена | 200 | `backend/app/api/professions/route.ts` | вызова из `app/` и `lib/` нет; `e2e/account.spec.ts` |
 | GET | `/api/professions/:id` | нет | path: `prof_###` или UUID | `{ data }` | 200 | `backend/app/api/professions/[id]/route.ts` | вызова из `app/` и `lib/` нет |
 | GET | `/api/trials` | нет | query `region` (по умолчанию Екатеринбург), `limit` 1–100 (по умолчанию 20) | `{ data, count }`; при недоступной БД — срез freeze и `source` | 200 | `backend/app/api/trials/route.ts` | вызова из `app/` и `lib/` нет |
+| GET | `/api/self-guided-steps` | нет | query `professionId` (`prof_###`) и `grade` (`5`–`11`, `5-8` или `9-11`) необязательны | `{ data, count, source: "freeze" }` | 200 | `backend/app/api/self-guided-steps/route.ts` | `lib/self-guided-steps.ts` |
+| GET | `/api/self-guided-steps/:stepId` | нет | path `step_###`; те же query | `{ data, source: "freeze" }` | 200 | `backend/app/api/self-guided-steps/[stepId]/route.ts` | `lib/self-guided-steps.ts` |
 | GET | `/api/education-route` | `X-Session-ID`; proof при флаге | query `professionKey` обязателен | маршрут | 200 | `backend/app/api/education-route/route.ts` | `lib/education-route.ts`, `lib/route-actions.ts` |
 | PUT | `/api/education-route` | `X-Session-ID`; proof при флаге | JSON: `professionKey`, `completed`, `saved`, `version` | маршрут | 201 или 200 | `backend/app/api/education-route/route.ts` | `lib/education-route.ts` |
 | GET | `/api/reflection` | `X-Session-ID`; proof при флаге | — | `{ data, count }` | 200 | `backend/app/api/reflection/route.ts` | вызова из `app/` и `lib/` нет |
@@ -95,6 +97,8 @@
 | `GET /api/professions` | нет | нет | нет | да, необязательно: ошибка БД не скрывает freeze | нет | нет |
 | `GET /api/professions/:id` | нет | нет | нет | да для UUID и для подстановки `id`; карточка freeze живёт и без БД | нет | нет |
 | `GET /api/trials` | нет | нет | нет | да; при ошибке — freeze | нет | нет |
+| `GET /api/self-guided-steps` | нет | нет | нет | нет, чтение freeze с диска | нет | нет |
+| `GET /api/self-guided-steps/:stepId` | нет | нет | нет | нет, чтение freeze с диска | нет | нет |
 | `GET /api/education-route` | да | да, если флаг | нет | да | нет | нет |
 | `PUT /api/education-route` | да | да, если флаг | нет | да | нет | нет |
 | `GET /api/reflection` | да | да, если флаг | нет | да | нет | нет |
@@ -123,7 +127,7 @@
 
 ### Регистрация, подтверждение, пароль, сессия аккаунта
 
-Пароль: строка 12–128 символов. Email приводится к нижнему регистру. Код в JSON ответа не возвращается.
+Пароль: строка 8–128 символов. Email приводится к нижнему регистру. Код в JSON ответа не возвращается.
 
 ```json
 { "email": "student@example.com", "password": "long-enough-password" }
@@ -218,7 +222,7 @@
 
 Анонимная сессия (`account_id IS NULL`) и сессии другого аккаунта остаются. Каталог — `professions`, образовательные программы, пробы и их связи — не удаляется. `request_budgets` хранит общие счётчики, а не профиль, и этим запросом не чистится. PDF маршрута в базе не хранится: после удаления маршрута экспорт не из чего собирать.
 
-Миграция `015_account_deletion.sql` меняет внешний ключ `sessions.account_id` с `ON DELETE SET NULL` на `ON DELETE CASCADE`. Миграции 001–014 не переписываются. Прямое удаление аккаунта больше не возвращает личный профиль в анонимную сессию. На production и VDS эта миграция из текущей ветки не применяется.
+Миграция `016_account_deletion.sql` меняет внешний ключ `sessions.account_id` с `ON DELETE SET NULL` на `ON DELETE CASCADE`. Миграции 001–015 не переписываются. Прямое удаление аккаунта больше не возвращает личный профиль в анонимную сессию. На production и VDS эта миграция из текущей ветки не применяется.
 
 `POST /api/auth/link-session`: CSRF и `X-Session-ID`. Proof cookie должен доказывать, что анонимная сессия создана в этом браузере. `200` `{ "status": "linked", "session": { ... } }`. `403` с русским текстом, если proof не подходит. `404 validation`, если сессии навигатора нет. `409` с русским текстом, если сессия демо или уже у другого аккаунта.
 
@@ -314,7 +318,7 @@
 }
 ```
 
-`completed` — целые 0–4, без повторов, не больше 5. `saved` — до 40 id вида `prog_###`, `trial_###`, UUID или `program:` плюс такой id. `version: null` создаёт маршрут и отвечает `201`. Совпадающая версия обновляет и отвечает `200`, версия в ответе на 1 больше. Чужая версия: `409` `Education route version conflict`, в `details.route` текущая запись. Ответ:
+`completed` — целые 0–4, без повторов, не больше 5. `saved` — до 40 id вида `prog_###`, `trial_###`, `step_###`, UUID или `program:` плюс такой id. `version: null` создаёт маршрут и отвечает `201`. Совпадающая версия обновляет и отвечает `200`, версия в ответе на 1 больше. Чужая версия: `409` `Education route version conflict`, в `details.route` текущая запись. Ответ:
 
 ```json
 {
@@ -328,6 +332,61 @@
 ```
 
 `route_id` есть, когда строка прочитана из PostgreSQL.
+
+`step_###` сохраняется только вместе с `professionKey` той профессии, к которой шаг привязан в `profession_first_steps`. Неизвестный шаг: `422` `unknown_step`. Шаг другой профессии: `422` `step_profession_mismatch`. `professionKey` `none` или UUID: `422` `step_requires_profession`. Повтор того же id в одном массиве: `422` `Validation failed`. В `saved_ids` записывается id шага, не текст задания. Класс выбирается при чтении каталога и сохранённую строку не переписывает. CSRF аккаунта на этом PUT нет: владение проверяется заголовком `X-Session-ID` и proof, если флаг включён. Чужая сессия свою строку не заменяет.
+
+Пример для `prof_005` / `step_001`:
+
+```json
+{
+  "professionKey": "prof_005",
+  "completed": [0],
+  "saved": ["trial_011", "step_001"],
+  "version": null
+}
+```
+
+Повторное чтение возвращает тот же `saved`. `trial_011` остаётся каталожной пробой и не превращается в самостоятельный шаг.
+
+### Самостоятельные профпробы
+
+`GET /api/self-guided-steps` и `GET /api/self-guided-steps/:stepId` читают freeze: 42 записи `self_guided_steps`, каждая связана ровно с одной профессией через `profession_first_steps`. Это не 184 каталожные пробы и не ответ `GET /api/trials`. Сессия не нужна. PostgreSQL и AI-шлюз не вызываются.
+
+Без `grade` элемент содержит оба текста, `grade_5_8_task` и `grade_9_11_task`, и не выбирает один. `grade` 5, 6, 7, 8 или `5-8` оставляет поле `task` из `grade_5_8_task` и не отдаёт текст 9–11. `grade` 9, 10, 11 или `9-11` оставляет только `grade_9_11_task`. Класс 1–4: `400` `grade_not_supported`, без текстов заданий. Нечисловой класс: `400` `invalid_grade`. Неизвестный формат профессии: `400` `invalid_profession_id`. Профессии нет в freeze: `404` `profession_not_found`. Профессия есть, шага нет: `200` и `count: 0`. Неизвестный `step_###`: `404` `step_not_found`. Иной id: `400` `invalid_step_id`.
+
+`related_existing_trial_id` — смежная каталожная проба. Её не кладут в `saved` вместо `step_id`. У `step_037` и `step_038` это поле `null`, связь в freeze записана как «нет подходящей связи». `verified_educational_resource_url` тоже бывает `null`: у `step_001` ссылка есть, у `step_002` её нет.
+
+Запрос для 5–8:
+
+`GET /api/self-guided-steps?professionId=prof_005&grade=6`
+
+```json
+{
+  "data": [
+    {
+      "step_id": "step_001",
+      "title": "Виртуальная электрическая цепь",
+      "profession_id": "prof_005",
+      "profession_name": "Электромонтер",
+      "grade_band": "5-8",
+      "task": "Собери в симуляторе батарейку, лампу и выключатель.",
+      "result_artifact": "Скриншот схемы и вывод",
+      "materials": "Симулятор PhET",
+      "safety_rule": "Только виртуальная цепь, не работать с розетками",
+      "content_origin": "авторский учебный сценарий; не реальное мероприятие",
+      "verified_educational_resource_url": "https://phet.colorado.edu/sims/html/circuit-construction-kit-dc/1.2.0/circuit-construction-kit-dc_ru.html",
+      "related_existing_trial_id": "trial_011",
+      "existing_trial_connection": "смежная/ознакомительная; не новая связь trial_profession"
+    }
+  ],
+  "count": 1,
+  "source": "freeze"
+}
+```
+
+Для 9–11 тот же шаг вызывается как `GET /api/self-guided-steps/step_001?grade=10`. Тогда `task` равен «Сравни две виртуальные схемы: последовательную и параллельную; объясни отличие.», а текст для 5–8 в ответ не входит.
+
+Клиент: `lib/self-guided-steps.ts`, `selfGuidedStepsPath` и `fetchSelfGuidedSteps`. Сохранение — существующий `persistEducationRoute`: в `saved` добавляется `step_001`, `professionKey` остаётся `prof_005`. Экраны `app/` карточки шага пока не рисуют.
 
 ### Отзыв, PDF, мастерская
 
@@ -381,7 +440,7 @@
 
 ## Запланированные маршруты, которых в коде нет
 
-Отдельного HTTP-маршрута самостоятельных проб (`self_guided_steps`) в `backend/app/api` нет. Шаги лежат в данных freeze и в ответ `GET /api/trials` или `GET /api/professions/:id` не подставляются.
+Самостоятельные пробы читаются через `GET /api/self-guided-steps` и `GET /api/self-guided-steps/:stepId`. В ответ `GET /api/trials` и `GET /api/professions/:id` они не подставляются.
 
 Других путей, которые frontend `main` вызывает, а handler не экспортирует, нет.
 
@@ -393,7 +452,7 @@
 
 Расхождения клиента и handler, код не менялся:
 
-- `register()` в `lib/auth-api.ts` помечает `password` как необязательный и может отправить тело без него. Handler требует пароль 12–128 символов и отвечает `400 validation`.
+- `register()` в `lib/auth-api.ts` помечает `password` как необязательный и может отправить тело без него. Handler требует пароль 8–128 символов и отвечает `400 validation`.
 - Типы ответов auth-клиента содержат `message`. Handler кладёт код в `error` и статус в `status`. Разбор ошибки в клиенте читает `payload.error`, поэтому тип шире ответа.
 - `AccountOverview.progress` в клиенте необязателен. `GET /api/account` поле `progress` не возвращает. Клиент его не требует.
 - `README.md` до этой сверки писал `GET / POST` для `/api/education-route`. Handler и `lib/education-route.ts` используют `GET` и `PUT`. `POST` у этого пути нет.
@@ -435,3 +494,18 @@
 - демо-ученики: `tests/frontend-contract.test.mjs`.
 
 Вход по email-коду покрыт `backend/tests/account-auth.test.ts`, `backend/tests/account-auth-pg.integration.test.ts` и `tests/account-cabinet.test.mjs`.
+
+
+## Уточнение контракта от 29.11.2026
+
+Пароль 8–128 символов, срок всех одноразовых кодов (подтверждение, вход, восстановление) — 10 минут. Сервер возвращает 400 при неверном пароле; клиент показывает минимум 8.
+
+Шестой вопрос: `no_constraints` исключает любой другой выбор; `free_only` и `can_pay` несовместимы. Backend возвращает 422 при противоречии/повторе; frontend снимает несовместимый выбор в обоих направлениях. Правило применяется и к 1–4 классам.
+
+Примерочная: вопрос 1–500 символов; `profession_id` принимает канонический UUID (сервер разрешает graph_profession_id) или `prof_XXX`. Аноним предъявляет `X-Session-ID` и серверный HttpOnly HMAC-proof, UUID сам по себе не даёт доступ. Аккаунт предъявляет auth + CSRF; для ещё не привязанной сессии также нужен proof. История и удаление диалога защищены тем же владельцем.
+
+Квоты в PostgreSQL: 3 вопроса/профессию/сессию для анонима; 15/профессию/сессию и 60/сутки UTC на аккаунт. OOD списывается; `needs_clarification` и ошибка/таймаут AI возвращают резерв квоты. Идемпотентный повтор сохранённого ответа не расходует квоту. Технический лимит 6 запросов/минуту на владельца сохраняется. Миграция 015 добавочная, существующие диалоги сохранены.
+
+BE-11: режим OOD по умолчанию `rules`; `shadow` вызывает отдельный AI-сервис, но не меняет решение. `enforce` использует метку только при совпадении `ASSISTANT_OOD_ACCEPTED_VERSION` с ответом сервиса. Договор запроса: question, profession_id, grade, history; ответа: label, model_version. Ошибка/таймаут возвращает правила. Экспериментальный пилот не принят и не включён.
+
+Внешний поиск по умолчанию выключен (`ASSISTANT_EXTERNAL_SEARCH=false`). Для включения нужны адрес адаптера `ASSISTANT_SEARCH_URL`, точный список хостов `ASSISTANT_SEARCH_DOMAINS` и при необходимости токен. Запрос: question, profession_id, grade; ответ: results[{title,url}]. Только HTTPS на разрешённых хостах, до 3 ссылок; без загрузки произвольных страниц. UI помечает источники как внешние/не проверенные с датой. Наличие ссылки не подтверждает факт; при нехватке каталога статус остаётся insufficient_data.

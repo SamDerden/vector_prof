@@ -1,0 +1,54 @@
+import { classifyQuestion } from './assistant-policy';
+import { logEvent } from './observe';
+
+export type OodLabel = 'relevant'|'out_of_domain'|'needs_clarification';
+export type AssistantContext = {question:string;profession_id:string;grade:number;history:Array<{question:string;answer:string}>};
+export type ExternalSource = {id:string;title:string;url:string;accessed_at:string;verified:false};
+
+// The model has a separate acceptance gate: a pilot artifact is not a production model.
+export async function classifyAssistant(input:AssistantContext,env:NodeJS.ProcessEnv=process.env,fetchImpl=fetch):Promise<OodLabel> {
+ const rule=classifyQuestion(input.question);
+ if(rule==='out_of_domain' || !['shadow','enforce'].includes(env.ASSISTANT_OOD_MODE??''))return rule;
+ if(!env.ASSISTANT_OOD_URL)return rule;
+ try {
+  const response=await fetchImpl(env.ASSISTANT_OOD_URL,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(env.ASSISTANT_OOD_TOKEN?{authorization:`Bearer ${env.ASSISTANT_OOD_TOKEN}`}:{})},body:JSON.stringify(input),signal:AbortSignal.timeout(2500)});
+  if(!response.ok)throw new Error('ood_unavailable');
+  const data=await response.json();
+  const actions = {relevant: 'answer', out_of_domain: 'redirect', needs_clarification: 'clarify'} as const;
+  const label = data?.label as OodLabel;
+  if (typeof data?.label !== 'string' || !Object.hasOwn(actions, label) || data.action !== actions[label] ||
+      typeof data.model_version !== 'string' || !/^[a-z0-9_.-]{1,80}$/i.test(data.model_version) ||
+      typeof data.confidence !== 'number' || !Number.isFinite(data.confidence) ||
+      data.confidence < 0 || data.confidence > 1 ||
+      typeof data.latency_ms !== 'number' || !Number.isFinite(data.latency_ms) || data.latency_ms < 0 ||
+      typeof data.accepted !== 'boolean') throw new Error('ood_invalid_contract');
+  logEvent('assistant_ood', {label, rule, mode: env.ASSISTANT_OOD_MODE, version: data.model_version,
+    latency_ms: Math.round(data.latency_ms), agreement: label === rule});
+  if (env.ASSISTANT_OOD_MODE === 'enforce' && data.accepted &&
+      env.ASSISTANT_OOD_ACCEPTED_VERSION === data.model_version) return label;
+ } catch {logEvent('assistant_ood_unavailable');}
+ return rule;
+}
+
+// Only the configured search service is called. Never fetch a URL supplied by a user or LLM.
+export async function externalSources(input:Pick<AssistantContext,'question'|'profession_id'|'grade'>,env:NodeJS.ProcessEnv=process.env,fetchImpl=fetch):Promise<ExternalSource[]> {
+ if(env.ASSISTANT_EXTERNAL_SEARCH!=='true' || !env.ASSISTANT_SEARCH_URL)return [];
+ const allowed=new Set((env.ASSISTANT_SEARCH_DOMAINS??'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean));
+ if(!allowed.size)return [];
+ try {
+  const response=await fetchImpl(env.ASSISTANT_SEARCH_URL,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(env.ASSISTANT_SEARCH_TOKEN?{authorization:`Bearer ${env.ASSISTANT_SEARCH_TOKEN}`}:{})},body:JSON.stringify(input),signal:AbortSignal.timeout(4000)});
+  if(!response.ok)return [];
+  const data=await response.json();if(!Array.isArray(data.results))return [];
+  const seen=new Set<string>();const sources:ExternalSource[]=[];
+  for(const item of data.results.slice(0,20)) {
+   try {
+    const url=new URL(item.url);
+    if(url.protocol!=='https:' || url.username || url.password || (url.port && url.port!=='443') || !allowed.has(url.hostname.toLowerCase()) || seen.has(url.href))continue;
+    if(typeof item.title!=='string'||!item.title.trim())continue;
+    seen.add(url.href);sources.push({id:`external-${sources.length+1}`,title:item.title.trim().slice(0,200),url:url.href,accessed_at:new Date().toISOString(),verified:false});
+    if(sources.length===3)break;
+   }catch{}
+  }
+  return sources;
+ }catch{return [];}
+}

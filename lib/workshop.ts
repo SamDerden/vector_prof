@@ -16,8 +16,15 @@ export const ASSISTANT_CONVERSATIONS_PATH = "/api/profession-assistant/conversat
 
 export type AssistantStatus = "success" | "out_of_domain" | "needs_clarification" | "insufficient_data";
 
-export type WorkshopSource = { id: string; title: string };
+export type WorkshopSource = { id: string; title: string; url?:string; accessed_at?:string; verified?:false };
 
+export function workshopSource(value: Record<string,unknown>): WorkshopSource {
+ const result:WorkshopSource={id:String(value.id),title:String(value.title)};
+ if(value.verified===false && typeof value.url==='string' && typeof value.accessed_at==='string') {
+  try {const url=new URL(value.url);if(url.protocol==='https:'&&!url.username&&!url.password)Object.assign(result,{url:url.href,accessed_at:value.accessed_at,verified:false});}catch{}
+ }
+ return result;
+}
 export type WorkshopMessage = {
   id: string;
   role: "user" | "assistant";
@@ -38,7 +45,7 @@ export type ProfessionFacts = {
 };
 
 export const QUESTION_MIN = 1;
-export const QUESTION_MAX = 2000;
+export const QUESTION_MAX = 500;
 
 export type QuestionCheck = { ok: true; value: string } | { ok: false; message: string };
 
@@ -63,7 +70,7 @@ export function workshopError(status: number, code?: string): { message: string;
   if (status === 409 || text === "request_id_conflict") {
     return { message: "Вопрос изменился во время отправки. Нажми «Повторить» — новый ответ придёт с новым запросом.", retry: true, needsAccount: false };
   }
-  if (status === 422) return { message: "Сервер не принял вопрос. Проверь текст и длину (до 2000 символов).", retry: false, needsAccount: false };
+  if (status === 422) return { message: "Сервер не принял вопрос. Проверь текст и длину (до 500 символов).", retry: false, needsAccount: false };
   if (status === 429) {
     return { message: "Слишком много вопросов подряд. Подожди немного — история сохранится.", retry: true, needsAccount: false };
   }
@@ -100,7 +107,7 @@ export function parseMessageResponse(value: unknown): MessageResponse | null {
     ? body.sources
         .map((item) => record(item))
         .filter((item): item is Record<string, unknown> => Boolean(item && typeof item.id === "string" && typeof item.title === "string"))
-        .map((item) => ({ id: String(item.id), title: String(item.title) }))
+        .map(workshopSource)
     : [];
   return { conversation_id: conversationId, status, answer, sources, ...(body.replayed === true ? { replayed: true } : {}) };
 }
@@ -145,7 +152,7 @@ export async function postQuestion(
   },
   fetchImpl: typeof fetch = fetch
 ): Promise<QuestionOutcome> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = { "Content-Type": "application/json", "X-Session-ID": input.sessionId };
   const csrf = csrfToken();
   if (csrf) headers["X-CSRF-Token"] = csrf;
   try {

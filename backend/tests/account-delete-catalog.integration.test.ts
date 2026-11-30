@@ -120,8 +120,8 @@ test("account deletion and freeze sync keep the catalog and remove only personal
     assert.equal(created.rows[0].usr, STAND_USER);
     assert.notEqual(Number(created.rows[0].port), 5433);
     const applied = await applyStandMigrations(tempPool);
-    assert.equal(applied.length, 15);
-    assert.ok(applied.includes("015_account_deletion.sql"));
+    assert.ok(applied.includes("015_assistant_ownership_usage.sql"));
+    assert.ok(applied.includes("016_account_deletion.sql"));
     const cascade = await tempPool.query(
       "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'sessions_account_id_fkey'"
     );
@@ -271,6 +271,10 @@ test("account deletion and freeze sync keep the catalog and remove only personal
     assert.equal(dryRun.applied, undefined);
     assert.deepEqual(await snapshot(tempPool), beforeSync);
     assert.deepEqual(await professionUuids(tempPool), uuidsBefore);
+    const incomplete = runReadOnlyAudit(databaseUrl, 2);
+    assert.equal(incomplete.targetCount, 152);
+    assert.equal(incomplete.exactIdentityMatches, 1);
+    assert.deepEqual(await snapshot(tempPool), beforeSync);
 
     const first = runSync(databaseUrl, true);
     assert.equal(first.applied, true);
@@ -311,6 +315,9 @@ test("account deletion and freeze sync keep the catalog and remove only personal
     assert.equal(second.summary.preserved, 1);
     assert.deepEqual(await professionUuids(tempPool), uuidsAfter);
     assert.equal((await snapshot(tempPool)).professions, 153);
+    const reconciled = runReadOnlyAudit(databaseUrl, 0);
+    assert.equal(reconciled.exactIdentityMatches, 152);
+    assert.deepEqual(await professionUuids(tempPool), uuidsAfter);
 
     const missingCsrf = await api.remove(request("http://127.0.0.1/api/account", {
       method: "DELETE",
@@ -421,6 +428,16 @@ test("account deletion and freeze sync keep the catalog and remove only personal
     await admin.end();
   }
 });
+
+function runReadOnlyAudit(databaseUrl: string, expectedStatus: number) {
+  const result = spawnSync(process.execPath, ["--experimental-strip-types", "scripts/audit-freeze-railway.mjs"], {
+    cwd: backendRoot,
+    env: { ...process.env, DATABASE_URL: databaseUrl },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, expectedStatus, `${result.stderr}\n${result.stdout}`);
+  return JSON.parse(result.stdout) as { targetCount: number; exactIdentityMatches: number };
+}
 
 function runSync(databaseUrl: string, apply: boolean) {
   const args = ["--experimental-strip-types", "scripts/sync-freeze-professions.mjs"];

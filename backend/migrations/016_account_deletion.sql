@@ -3,7 +3,7 @@
 -- Migration 012 stays as it was applied historically. This file only
 -- replaces ON DELETE SET NULL so a direct account delete cannot leave
 -- the personal profile attached to an anonymous session.
--- Do not apply this file to production or to navigator-postgres from this change.
+-- Coordinate first deployment with the release owner and backup verification.
 
 DO $$
 DECLARE

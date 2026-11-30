@@ -139,8 +139,8 @@ test("FE-06: контракт мастерской — валидация воп
   assert.equal(checkQuestion("").ok, false);
   assert.equal(checkQuestion("   ").ok, false);
   assert.deepEqual(checkQuestion("  Что нужно?  "), { ok: true, value: "Что нужно?" });
-  assert.equal(checkQuestion("я".repeat(2001)).ok, false);
-  assert.equal(checkQuestion("я".repeat(2000)).ok, true);
+  assert.equal(checkQuestion("я".repeat(501)).ok, false);
+  assert.equal(checkQuestion("я".repeat(500)).ok, true);
 
   const body = messageBody({
     professionId: "prof_007",
@@ -183,7 +183,7 @@ test("FE-05/FE-06: история не смешивается между про�
   assert.match(workshop, /message\.sources/);
   assert.match(workshop, /Прототип на mock-данных/);
   assert.match(page, /<WorkshopChat/);
-  assert.match(page, /allowLive=\{signedIn&&mode==="own"\}/);
+  assert.match(page, /allowLive=\{true\}/);
 });
 
 // ---- FE-03 / FE-04 ------------------------------------------------------

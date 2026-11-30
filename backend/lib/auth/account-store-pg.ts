@@ -105,9 +105,17 @@ async function settleLockedChallenge(client: PoolClient, input: SettleChallengeI
   if (new Date(row.expires_at).getTime() <= Date.parse(input.now)) return { outcome: "expired" as const };
   if (row.attempts >= input.maxAttempts) return { outcome: "locked" as const };
   if (!sameSecret(row.code_hash, input.codeHash)) {
+    // A delayed verification of a consumed code must not lock its replacement.
     await client.query(
-      "UPDATE auth_challenges SET attempts = attempts + 1 WHERE id = $1::uuid AND consumed_at IS NULL AND attempts < $2",
-      [row.id, input.maxAttempts]
+      `UPDATE auth_challenges
+          SET attempts = attempts + 1
+        WHERE id = $1::uuid AND consumed_at IS NULL AND attempts < $2
+          AND NOT EXISTS (
+            SELECT 1 FROM auth_challenges AS previous
+             WHERE previous.email = $3 AND previous.purpose = $4 AND previous.code_hash = $5
+               AND previous.consumed_at IS NOT NULL AND previous.expires_at > $6::timestamptz
+          )`,
+      [row.id, input.maxAttempts, input.email, input.purpose, input.codeHash, input.now]
     );
     return { outcome: "mismatch" as const };
   }
