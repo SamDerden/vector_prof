@@ -28,15 +28,18 @@ async function applyMigrationsAfterBvb(pool: { connect: () => Promise<{ query: (
     )`);
     const local = fs.readdirSync(path.join(backendRoot, "migrations")).filter((file) => file.endsWith(".sql")).sort();
     assert.equal(local.includes("017_report_email.sql"), false);
-    assert.equal(local.includes("017_bvb_imports.sql"), false);
     assert.ok(local.includes("018_report_email.sql"));
-    const bvbSql = execFileSync("git", ["show", "origin/feature/be-07-08-bvb-import:backend/migrations/017_bvb_imports.sql"], {
-      cwd: repoRoot,
-      encoding: "utf8",
-    });
+    const bvbAlreadyPresent = local.includes("017_bvb_imports.sql");
+    assert.equal(local.filter((file) => file.startsWith("017_")).length, bvbAlreadyPresent ? 1 : 0);
+    const bvbSql = bvbAlreadyPresent
+      ? ""
+      : execFileSync("git", ["show", "origin/feature/be-07-08-bvb-import:backend/migrations/017_bvb_imports.sql"], {
+          cwd: repoRoot,
+          encoding: "utf8",
+        });
     const plan: Array<{ filename: string; sql: string }> = [];
     for (const filename of local) {
-      if (filename === "018_report_email.sql") {
+      if (!bvbAlreadyPresent && filename === "018_report_email.sql") {
         plan.push({ filename: "017_bvb_imports.sql", sql: bvbSql });
       }
       plan.push({ filename, sql: fs.readFileSync(path.join(backendRoot, "migrations", filename), "utf8") });
