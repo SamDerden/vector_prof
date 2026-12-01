@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { generationCapacity } from "./generation-capacity.ts";
 
 type DbQueryResult = {
   rowCount: number | null;
@@ -486,7 +487,7 @@ export async function enqueueGenerationJob(
       return job ? decideExisting(job, input.inputHash) : { kind: "unavailable" };
     }
     const capacity = await client.query("SELECT count(*)::int AS waiting FROM generation_jobs WHERE status = 'pending'");
-    if (Number(capacity.rows[0]?.waiting ?? 0) >= 30) {
+    if (Number(capacity.rows[0]?.waiting ?? 0) >= generationCapacity().queueLimit) {
       await client.query("COMMIT");
       return { kind: "full" };
     }
