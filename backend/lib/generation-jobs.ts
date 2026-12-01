@@ -461,7 +461,7 @@ export function inProgressBody(job: GenerationJob): Record<string, unknown> {
     requestId: job.clientRequestId,
     jobStatus: job.status === "pending" ? "pending" : "running",
     status: "in_progress",
-    retryAfterMs: 2000,
+    retryAfterMs: job.status === "pending" ? 5000 : 2000,
   };
 }
 

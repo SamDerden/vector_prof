@@ -80,7 +80,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
         requestId: job.clientRequestId,
         jobStatus: job.status,
         status: "in_progress",
-        retryAfterMs: 2000,
+        retryAfterMs: job.status === "pending" ? 5000 : 2000,
         queuePosition,
         estimatedWaitSeconds: queuePosition === null ? 0 : approximateQueueWait(queuePosition, capacity.concurrency, capacity.estimateSeconds),
         estimateIsApproximate: true,
