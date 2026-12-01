@@ -92,3 +92,12 @@ PERF_TEST_TARGET=https://your-isolated-staging.example PERF_CONFIRM_ISOLATED=tru
 ### Операторский агрегатный API
 
 `GET /api/ops/performance`: `Authorization: Bearer <PERF_METRICS_TOKEN>`; секрет минимум 24 байта, в Railway Backend, **не в репозитории и не frontend**. Если секрет отсутствует или неверен, ответ 404. Только общая численность задач по status, количество созданных/завершённых/ошибочных за 15 минут и действующие лимиты, без идентификаторов сессий. Латентность HTTP берем отдельно из Railway Observability. Сам эндпоинт не подтверждает gateway или доступность Worker.
+
+
+## Фактический результат внедрения 01.12.2026 (после проверок)
+
+- GitHub `main`: `57cbebbbf81df51d791a25189ea3fcf748b8dfbc`. Backend checks, Backend automated regression, Frontend checks, E2E (account + journey) — все четыре Actions завершились `success`; это тестовая приёмка кода, не измерение нагрузки 500/200.
+- Railway production `hopeful-learning`: frontend deployment `dca2dc59-2190-4135-8ea2-4200e9272d1a`, backend `18273ec4-0425-40fc-84c0-e8b696de3887`, worker `ae25797f-3f8a-407b-b4fb-7b4feeae5de6`, все `SUCCESS` и одна версия `57cbebb`; OOD `89c03f9e-d2ce-487f-967b-478896ed6804` `SUCCESS` (развёрнут ранее, модель не принята); Postgres `SUCCESS`.
+- Backend получил `GENERATION_WORKER_ENABLED=true`, `GENERATION_CONCURRENCY=20`, `GENERATION_QUEUE_LIMIT=180`. Worker использует ссылочную переменную `AI_API_KEY` из backend, без копирования секрета в Git. Оба gateway-гейта увеличения concurrency/budget оставлены `false`. Секрет защищённых метрик установлен на Backend.
+- Backend preDeploy применил `019_generation_queue_index.sql`, при запуске проверен семантический индекс `EmbeddingsGigaR`, 168 записей × 2560 измерений. Worker запускается и не сообщает об ошибках инициализации в выборке логов.
+- **НЕ подтверждено:** измерение реальной пропускной способности 20+180, работа одновременных 500 клиентов, 30/50/100 реальных AI-вызовов, gateway квоты, стоимость, p95/p99 при нагрузке, совместная нагрузка OOD shadow и примерочной. Никаких обещаний по ним до отдельного разрешённого испытания. Целевой пилот всё ещё `HOLD` по совокупности критериев проекта.
