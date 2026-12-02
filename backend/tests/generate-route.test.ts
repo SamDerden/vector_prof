@@ -33,6 +33,7 @@ type SessionFixture = {
   grade: number | null;
   municipality?: string | null;
   diagnostic?: Array<Record<string, unknown>>;
+  attempts?: Record<string, Array<Record<string, unknown>>>;
   clarifications?: Array<Record<string, unknown>>;
 };
 
@@ -51,6 +52,12 @@ function createHarness(sessions: Record<string, SessionFixture>, options: { empt
     const sessionId = String(params[0] ?? "");
     const session = sessions[sessionId];
     if (sql.includes("FROM diagnostics")) {
+      if (params.length === 2) {
+        assert.match(sql, /d\.session_id = \$1/);
+        assert.match(sql, /d\.id = \$2/);
+        const answers = session?.attempts?.[String(params[1])];
+        return answers ? result([{id: String(params[1]), answers}]) : result([]);
+      }
       if (!session?.diagnostic) return result([]);
       return result([{ id: `diagnostic-${sessionId}`, answers: session.diagnostic }]);
     }
@@ -771,4 +778,24 @@ test("an empty professions table uses freeze ids and does not return 503", async
   assert.equal(hypotheses.length, 1);
   assert.equal(hypotheses[0].professionId, "prof_004");
   assert.equal(JSON.stringify(outcome.body).includes(ENERGY_ID), false);
+});
+
+
+test("explicit diagnostic attempt is selected only inside its owning session", async () => {
+  const first = "11111111-aaaa-4111-8111-111111111111";
+  const foreign = "22222222-bbbb-4222-8222-222222222222";
+  const harness = createHarness({
+    [SESSION_A]: {grade:7, diagnostic:[{questionId:"future_direction",answer:"newer attempt"}], attempts:{
+      [first]:[{questionId:"future_direction",answer:"older attempt"}],
+    }},
+    [SESSION_B]: {grade:9, attempts:{[foreign]:[{questionId:"future_direction",answer:"foreign"}]}},
+  });
+  const denied = await executeGenerate({sessionId:SESSION_A, body:{diagnosticId:foreign}, deps:harness.deps});
+  assert.equal(denied.ok,false);
+  if (!denied.ok) assert.equal(denied.status,409);
+  assert.equal(harness.pipelineCalls(),0);
+  const own = await executeGenerate({sessionId:SESSION_A,body:{diagnosticId:first},deps:harness.deps});
+  assert.equal(own.ok,true);
+  assert.equal(harness.pipelineCalls(),1);
+  assert.ok(harness.calls.some(call=>call.sql.includes("FROM clarifications") && call.params[0]===SESSION_A && call.params[1]===first));
 });

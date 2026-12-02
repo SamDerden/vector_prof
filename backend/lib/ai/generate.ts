@@ -76,6 +76,25 @@ export async function generateValidatedResponse(
   const calls: GenerationCall[] = [];
   const responseFormat = getRecommendationResponseFormat(context.tier);
   let sanitized = false;
+  // The existing second attempt may improve a short but otherwise valid
+  // response. Never discard such a response if correction fails.
+  type Valid = Extract<ValidationResult, { success: true }>;
+  let best: { validation: Valid; sanitized: boolean } | undefined;
+  const count = (value: Valid) => "hypotheses" in value.data ? value.data.hypotheses.length : 0;
+  const supported = [...context.candidateProfessionIds].filter(id =>
+    context.catalogProfessionIds.has(id) &&
+    [...(context.candidateEvidenceRefs?.[id] ?? [])].some(ref => context.answerRefs.has(ref))
+  ).length;
+  function accept(value: Valid, wasSanitized: boolean, attempt: number) {
+    if (!best || count(value) > count(best.validation)) best = { validation: value, sanitized: wasSanitized };
+    const short = context.tier !== "1-4" && value.data.status === "ok" &&
+      count(value) < Math.min(5, supported);
+    return !short || attempt === 2 || deadlineAt - Date.now() < 4000;
+  }
+  function finish(attempt: number) {
+    if (!best) throw new Error("No validated response");
+    return { ...best, attempts: attempt, calls };
+  }
 
   for (let attempt = 1; attempt <= 2; attempt++) {
     const remaining = deadlineAt - Date.now();
@@ -97,6 +116,7 @@ export async function generateValidatedResponse(
       const cause = error instanceof Error ? error.message : "unknown LLM error";
       const transient = /LLM_FAILED_ALL_ATTEMPTS: (?:ECONNABORTED|ETIMEDOUT|ECONNRESET|EAI_AGAIN|HTTP 50[0234])$/.test(cause);
       if (attempt === 1 && transient && deadlineAt - Date.now() >= 4000) continue;
+      if (best) return finish(attempt);
       if (lastErrors.length > 0) {
         throw new Error(
           `LLM_CORRECTION_FAILED: ${cause}; предыдущие ошибки валидации: ${lastErrors.join("; ")}`
@@ -117,10 +137,13 @@ export async function generateValidatedResponse(
     observe?.({ status: "response", attempt, latencyMs: response.latencyMs, usage: response.usage,
       finishReason: response.finishReason, errors: validation.success ? [] : validation.errors });
 
-    if (validation.success) return { validation, attempts: attempt, calls, sanitized };
-
     let responseTextForCorrection = cleaned;
-    let errorsForCorrection = validation.errors;
+    const shortMessage = "Дополните ответ уникальными обоснованными профессиями из кандидатов с evidence_refs до пяти, если связь подтверждается. Не выдумывайте недостающие варианты.";
+    let errorsForCorrection: string[];
+    if (validation.success) {
+      if (accept(validation, sanitized, attempt)) return finish(attempt);
+      errorsForCorrection = [shortMessage];
+    } else errorsForCorrection = validation.errors;
     // A schema error in an optional section can hide later text-validation
     // errors. Check once more after those structural errors are removed.
     for (let pass = 0; pass < 2; pass++) {
@@ -128,7 +151,11 @@ export async function generateValidatedResponse(
       if (repairedText === responseTextForCorrection) break;
       responseTextForCorrection = repairedText;
       const repaired = validateResponse(repairedText, context);
-      if (repaired.success) return { validation: repaired, attempts: attempt, calls, sanitized: true };
+      if (repaired.success) {
+        if (accept(repaired, true, attempt)) return finish(attempt);
+        errorsForCorrection = [shortMessage];
+        break;
+      }
       errorsForCorrection = repaired.errors;
     }
     if (errorsForCorrection.some((error) => error.includes("содержит цифры"))) {
@@ -137,15 +164,10 @@ export async function generateValidatedResponse(
         const sanitizedValidation = validateResponse(sanitizedText, context);
         if (sanitizedValidation.success) {
           sanitized = true;
-          return {
-            validation: sanitizedValidation,
-            attempts: attempt,
-            calls,
-            sanitized,
-          };
-        }
+          if (accept(sanitizedValidation, true, attempt)) return finish(attempt);
+          errorsForCorrection = [shortMessage];
+        } else errorsForCorrection = sanitizedValidation.errors;
         responseTextForCorrection = sanitizedText;
-        errorsForCorrection = sanitizedValidation.errors;
         sanitized = true;
       } catch (error) {
         const cause = error instanceof Error ? error.message : "неизвестная ошибка";
@@ -187,6 +209,7 @@ export async function generateValidatedResponse(
     }
   }
 
+  if (best) return finish(calls.length || 1);
   throw new Error(
     lastErrors.length
       ? `LLM_VALIDATION_FAILED: ${lastErrors.join("; ")}`

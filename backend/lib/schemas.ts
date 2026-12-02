@@ -82,6 +82,7 @@ export const clarificationAnswerSchema = z.object({
 });
 
 export const clarificationSubmitSchema = z.object({
+  diagnosticId: z.string().uuid().optional(),
   answers: z
     .array(clarificationAnswerSchema)
     .min(1)
@@ -90,6 +91,7 @@ export const clarificationSubmitSchema = z.object({
 });
 
 export const generateRecommendationsSchema = z.object({
+  diagnosticId: z.string().uuid().optional(),
   clarificationAnswers: clarificationSubmitSchema.shape.answers.optional(),
 });
 
