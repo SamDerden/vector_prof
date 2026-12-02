@@ -119,5 +119,10 @@ for (const width of sizes) {
 }
 await browser.close();
 await writeFile('test-results/responsive/report.json', JSON.stringify({ sizes, failures }, null, 2));
-console.log(JSON.stringify({ sizes, failures }, null, 2));
+// Сначала причины — по ним CI строит аннотацию, полный отчёт остаётся в файле.
+if (failures.length) {
+  console.log('ПРОВАЛЫ (' + failures.length + '):');
+  for (const failure of failures) console.log('  - ' + failure);
+}
+console.log(JSON.stringify({ sizes, checked: sizes.length, failures: failures.length }, null, 2));
 if (failures.length) process.exitCode = 1;

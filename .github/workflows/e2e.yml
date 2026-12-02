@@ -19,7 +19,7 @@ on:
 
 jobs:
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
       postgres:
@@ -42,8 +42,8 @@ jobs:
       SESSION_PROOF_ENFORCED: 'true'
       SESSION_PROOF_SECRET: local-stand-e2e-proof-secret-32b
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
           cache: npm
@@ -59,12 +59,50 @@ jobs:
           npm run db:migrate
           npm run db:seed
 
-      - run: npx playwright install --with-deps chromium
+      # Раннер закреплён на ubuntu-24.04: Playwright 1.58 не поддерживает Chromium
+      # на ubuntu26.04 ("Playwright does not support chromium on ubuntu26.04-x64").
+      # Системные библиотеки в образе уже есть, поэтому без --with-deps (он требует sudo).
+      - name: Playwright diagnostics
+        run: |
+          node -e "console.log('playwright:', require('@playwright/test/package.json').version)"
+          ls -l node_modules/.bin/playwright
+          ./node_modules/.bin/playwright --version
+      - name: Install Chromium for Playwright
+        env:
+          DEBUG: pw:install
+        run: |
+          set +e
+          OUTPUT=$(./node_modules/.bin/playwright install chromium 2>&1)
+          STATUS=$?
+          echo "$OUTPUT" | tail -30
+          if [ $STATUS -ne 0 ]; then
+            # Логи джобы бывают недоступны: дублируем причину в аннотацию.
+            echo "::error title=playwright install failed::$(echo "$OUTPUT" | tr '\n' ' ' | tail -c 800)"
+          fi
+          exit $STATUS
 
       - name: Run Playwright
-        run: npm run test:e2e
+        env:
+          DEBUG: pw:webserver
+        run: |
+          set +e
+          npm run test:e2e 2>&1 | tee /tmp/playwright.log
+          STATUS=${PIPESTATUS[0]}
+          if [ $STATUS -ne 0 ]; then
+            # Причина обычно в начале лога — берём первые ошибки, а не хвост.
+            FAILED=$(grep -E "Error|error|Cannot find|Module not found|EADDR|refus" /tmp/playwright.log | head -6 | cut -c1-220 | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=E2E failed::${FAILED}"
+          fi
+          exit $STATUS
 
-      - uses: actions/upload-artifact@v4
+      - name: Show server logs on failure
+        if: failure()
+        run: |
+          for f in e2e/logs/backend.log e2e/logs/frontend.log; do
+            [ -f "$f" ] || continue
+            echo "::error title=$f::$(tail -c 900 "$f" | tr '\n' ' ')"
+          done
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: e2e-logs
