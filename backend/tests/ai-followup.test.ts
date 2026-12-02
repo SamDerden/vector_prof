@@ -117,3 +117,32 @@ test("lexical fallback ranks a changed interest above the repeated generic answe
     assert.equal(hypothesis?.industry_id, expected);
   }
 });
+
+
+test("a short valid response gets one correction without losing the best valid answer", async () => {
+  const ids = ["prof_001", "prof_002", "prof_003", "prof_004", "prof_005"];
+  const ctx: ValidationContext = {
+    ...context,
+    catalogProfessionIds: new Set(ids),
+    candidateProfessionIds: new Set(ids),
+    candidateEvidenceRefs: Object.fromEntries(ids.map(id => [id, new Set(["A1"])])),
+    professionIndustryById: Object.fromEntries(ids.map(id => [id, "ind_001"])),
+  };
+  const full = { ...payload, path_note: "", industries: [], hypotheses: ids.map(profession_id => ({
+    ...payload.hypotheses[0], profession_id, activity_links: [], trial_ids: [], program_ids: [],
+  })) };
+  const short = { ...full, hypotheses: full.hypotheses.slice(0, 2) };
+  for (const failCorrection of [false, true]) {
+    let calls = 0;
+    const generated = await generateValidatedResponse({
+      async chat() {
+        calls++;
+        if (calls === 2 && failCorrection) throw new Error("LLM_FAILED_ALL_ATTEMPTS: ECONNABORTED");
+        return { text: JSON.stringify(calls === 1 ? short : full), latencyMs: 1 };
+      },
+    }, [], ctx, Date.now() + 10000);
+    assert.equal(calls, 2);
+    assert.ok("hypotheses" in generated.validation.data);
+    assert.equal(generated.validation.data.hypotheses.length, failCorrection ? 2 : 5);
+  }
+});
