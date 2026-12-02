@@ -43,13 +43,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-export function routeStorageKey(scope: SessionScope, professionId: string | null): string {
+export function routeStorageKey(scope: SessionScope, professionId: string | null, sessionId?: string | null): string {
   const owner = scope.mode === "demo" ? `demo-${scope.studentId}` : "own";
-  return `vector-route-v2-${owner}-${professionId || "none"}`;
+  // Never reuse an unattributed legacy draft for a different session.
+  const identity = sessionId && UUID.test(sessionId) ? sessionId.toLowerCase() : "unbound";
+  return `vector-route-v3-${owner}-${identity}-${professionId || "none"}`;
 }
 
 export function legacyRouteStorageKey(storageKey: string): string {
-  return storageKey.replace("vector-route-v2-", "vector-route-v2-legacy-");
+  return storageKey.replace(/^vector-route-v([23])-/, "vector-route-v$1-legacy-");
 }
 
 export function professionKeyFor(professionId: string | null): string {
