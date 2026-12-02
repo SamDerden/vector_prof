@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { CapacityError, consumeLimit } from "../request-limits.ts";
 import { NextRequest, NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 
@@ -361,6 +363,17 @@ function api() {
   return createAccountApi({
     store: pgAccountStore,
     env: process.env,
+    async consumeAuthLimit(key, seconds, max) {
+      // Store a digest rather than a raw email in the shared request budget.
+      const digest = createHash("sha256").update(key).digest("hex");
+      try {
+        await consumeLimit(query, "auth:" + digest, seconds, max);
+        return true;
+      } catch (error) {
+        if (error instanceof CapacityError) return false;
+        throw error;
+      }
+    },
     async deliver(email, purpose, code) {
       await deliver(email, purpose, code);
     },
