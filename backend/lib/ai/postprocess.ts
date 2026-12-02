@@ -124,6 +124,8 @@ function riasecSimilarity(
   return Math.max(0, dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)));
 }
 
+const maxPerIndustry = 5;
+
 function diversifyWithMmr(
   ranked: CleanHypothesis[],
   limit: number,
@@ -139,7 +141,7 @@ function diversifyWithMmr(
     let bestScore = Number.NEGATIVE_INFINITY;
 
     for (const [index, candidate] of remaining.entries()) {
-      if ((industryCounts.get(candidate.industry_id) ?? 0) >= 2) continue;
+      if ((industryCounts.get(candidate.industry_id) ?? 0) >= maxPerIndustry) continue;
       const relevance = 1 / (ranked.indexOf(candidate) + 1);
       const maxSimilarity = selected.reduce(
         (maximum, chosen) =>
@@ -307,7 +309,7 @@ export async function postprocess(
 
   enriched.sort((a, b) => compareProfessionRank(a.profession_id, b.profession_id, ctx));
 
-  const maxPerIndustry = 5;
+  
   const ranked = ctx.auditDiversification === "soft" ? enriched
     : (ctx.auditDiversification === "mmr" || ragConfig.enable_riasec_mmr) && ctx.diversify !== false
     ? diversifyWithMmr(enriched, tierConfig.max_items, ctx.candidatesMap)
