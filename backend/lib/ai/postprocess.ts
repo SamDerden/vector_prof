@@ -307,7 +307,7 @@ export async function postprocess(
 
   enriched.sort((a, b) => compareProfessionRank(a.profession_id, b.profession_id, ctx));
 
-  const maxPerIndustry = 2;
+  const maxPerIndustry = 5;
   const ranked = ctx.auditDiversification === "soft" ? enriched
     : (ctx.auditDiversification === "mmr" || ragConfig.enable_riasec_mmr) && ctx.diversify !== false
     ? diversifyWithMmr(enriched, tierConfig.max_items, ctx.candidatesMap)
