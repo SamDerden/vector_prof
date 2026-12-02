@@ -43,7 +43,11 @@ export const ROUTE_BOUND_RECOMMENDATION_SQL = `SELECT
   config_version
 FROM recommendations
 WHERE session_id = $1
-  AND created_at <= $2
+  AND $2::timestamptz IS NOT NULL
+  AND created_at < COALESCE(
+    (SELECT MIN(submitted_at) FROM diagnostics WHERE session_id = $1 AND submitted_at > $2),
+    'infinity'::timestamptz
+  )
 ORDER BY created_at DESC
 LIMIT 1`;
 
