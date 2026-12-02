@@ -209,3 +209,22 @@ test("duplicate profession IDs do not occupy separate recommendation slots", asy
   assert.deepEqual(result.hypotheses.map((item) => item.profession_id), ["prof_001", "prof_002"]);
   assert.ok(result.warnings.includes("duplicate_profession"));
 });
+
+
+test("MMR fills remaining slots with distinct evidenced professions even for identical RIASEC profiles", async () => {
+  const ids = ["prof_001", "prof_002", "prof_003", "prof_004", "prof_005"];
+  const ctx = context({
+    auditDiversification: "mmr",
+    candidatesMap: Object.fromEntries(ids.map(id => [id, { ...candidate(id, id), riasec_profile: { R: 1, I: 1 } }])),
+    retrievalScores: Object.fromEntries(ids.map((id, index) => [id, 1 / (index + 1)])),
+  });
+  const result = await postprocess(ids.map(hypothesis), ctx);
+  assert.deepEqual(result.hypotheses.map(item => item.profession_id), ids);
+  assert.ok(!result.warnings.includes("insufficient_profession_hypotheses"));
+});
+
+test("short output is reported without adding unsupported professions", async () => {
+  const result = await postprocess([hypothesis("prof_001")], context({}));
+  assert.equal(result.hypotheses.length, 1);
+  assert.ok(result.warnings.includes("insufficient_profession_hypotheses"));
+});
