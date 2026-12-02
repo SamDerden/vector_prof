@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { restrictJuniorAnswer } from '../lib/assistant-policy.ts';
-import { classifyAssistant, externalSources } from '../lib/assistant-ai.ts';
+import { classifyAssistant, externalSearchTopic, externalSources } from '../lib/assistant-ai.ts';
 const context={question:'Сколько учиться?',profession_id:'prof_001',grade:9,history:[]};
 test('OOD shadow and unaccepted versions cannot reject a relevant question',async()=>{
  const response=async()=>Response.json({label:'out_of_domain',model_version:'pilot',action:'redirect',confidence:0.93,latency_ms:2,accepted:true});
@@ -17,9 +17,21 @@ test('draft and malformed classifier replies fall back to rules', async()=>{
  assert.equal(await classifyAssistant(context,env,async()=>{throw new Error('timeout')}),'relevant');
 });
 test('external search disabled by default; enabled results require exact HTTPS allowlist',async()=>{
- let calls=0;const search=async()=>{calls++;return Response.json({results:[{title:'ok',url:'https://university.test/path'},{title:'spoof',url:'https://university.test.evil.test/'},{title:'credentials',url:'https://user:pass@university.test/'},{title:'http',url:'http://university.test/'},{title:'loopback',url:'https://127.0.0.1/'}]});};
- assert.deepEqual(await externalSources(context,{},search),[]);assert.equal(calls,0);
- const sources=await externalSources(context,{ASSISTANT_EXTERNAL_SEARCH:'true',ASSISTANT_SEARCH_URL:'https://search.test',ASSISTANT_SEARCH_DOMAINS:'university.test'},search);
+ const question='Какая зарплата сегодня? Моя почта learner@example.invalid';
+ const topic=externalSearchTopic(question);
+ assert.equal(topic,'salary');
+ assert.equal(externalSearchTopic(context.question),null);
+ const input={...context,question,topic,professionId:'prof_001',professionName:'Инженер'};
+ let calls=0;
+ const search=async (_url: string | URL | Request, options?: RequestInit)=>{
+  calls++;
+  assert.deepEqual(JSON.parse(String(options?.body)),{
+   profession_id:'prof_001',profession_name:'Инженер',topic:'salary',allowed_domains:['university.test'],
+  });
+  return Response.json({results:[{title:'ok',url:'https://university.test/path'},{title:'spoof',url:'https://university.test.evil.test/'},{title:'credentials',url:'https://user:pass@university.test/'},{title:'http',url:'http://university.test/'},{title:'loopback',url:'https://127.0.0.1/'}]});
+ };
+ assert.deepEqual(await externalSources(input,{},search),[]);assert.equal(calls,0);
+ const sources=await externalSources(input,{ASSISTANT_EXTERNAL_SEARCH:'true',ASSISTANT_SEARCH_URL:'https://search.test',ASSISTANT_SEARCH_DOMAINS:'university.test'},search);
  assert.equal(sources.length,1);assert.equal(sources[0].verified,false);assert.ok(sources[0].accessed_at);
 });
 

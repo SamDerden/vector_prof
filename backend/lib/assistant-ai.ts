@@ -4,6 +4,15 @@ import { logEvent } from './observe';
 export type OodLabel = 'relevant'|'out_of_domain'|'needs_clarification';
 export type AssistantContext = {question:string;profession_id:string;grade:number;history:Array<{question:string;answer:string}>};
 export type ExternalSource = {id:string;title:string;url:string;accessed_at:string;verified:false};
+export type ExternalSearchTopic = 'salary' | 'vacancies' | 'cost' | 'admission_dates' | 'current_information';
+
+export function externalSearchTopic(question: string): ExternalSearchTopic | null {
+ if (/зарплат|заработ/i.test(question)) return 'salary';
+ if (/ваканси/i.test(question)) return 'vacancies';
+ if (/стоимость|цен[аыу]/i.test(question)) return 'cost';
+ if (/срок.{0,15}при[её]м/i.test(question)) return 'admission_dates';
+ return /сегодня|актуальн/i.test(question) ? 'current_information' : null;
+}
 
 // The model has a separate acceptance gate: a pilot artifact is not a production model.
 export async function classifyAssistant(input:AssistantContext,env:NodeJS.ProcessEnv=process.env,fetchImpl=fetch):Promise<OodLabel> {
@@ -31,12 +40,13 @@ export async function classifyAssistant(input:AssistantContext,env:NodeJS.Proces
 }
 
 // Only the configured search service is called. Never fetch a URL supplied by a user or LLM.
-export async function externalSources(input:Pick<AssistantContext,'question'|'profession_id'|'grade'>,env:NodeJS.ProcessEnv=process.env,fetchImpl=fetch):Promise<ExternalSource[]> {
+export async function externalSources(input:{professionId:string;professionName:string;topic:ExternalSearchTopic},env:NodeJS.ProcessEnv=process.env,fetchImpl=fetch):Promise<ExternalSource[]> {
  if(env.ASSISTANT_EXTERNAL_SEARCH!=='true' || !env.ASSISTANT_SEARCH_URL)return [];
  const allowed=new Set((env.ASSISTANT_SEARCH_DOMAINS??'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean));
  if(!allowed.size)return [];
  try {
-  const response=await fetchImpl(env.ASSISTANT_SEARCH_URL,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(env.ASSISTANT_SEARCH_TOKEN?{authorization:`Bearer ${env.ASSISTANT_SEARCH_TOKEN}`}:{})},body:JSON.stringify(input),signal:AbortSignal.timeout(4000)});
+  const body = {profession_id:input.professionId, profession_name:input.professionName, topic:input.topic, allowed_domains:[...allowed]};
+  const response=await fetchImpl(env.ASSISTANT_SEARCH_URL,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(env.ASSISTANT_SEARCH_TOKEN?{authorization:`Bearer ${env.ASSISTANT_SEARCH_TOKEN}`}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(3500)});
   if(!response.ok)return [];
   const data=await response.json();if(!Array.isArray(data.results))return [];
   const seen=new Set<string>();const sources:ExternalSource[]=[];
