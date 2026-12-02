@@ -5,13 +5,13 @@
     "sha256": "43ecfcd83376ae2d5e3eb18fe31e2f962c0329196c8feb580a386938a0f25978"
   },
   "5-8": {
-    "prompt": "nav-5-8@1.0.5",
+    "prompt": "nav-5-8@1.0.6",
     "schema": "tier-5-8@1.0.0",
-    "sha256": "81c57c110da32d06ecc3778d5dd8f63a7ecec1e8f8b9907f962cebf53554c5d6"
+    "sha256": "746e3e1e99751ae90b2712212cdf489083c31d1dd2fba19010cbe3a8d97ae020"
   },
   "9-11": {
-    "prompt": "nav-9-11@1.0.5",
+    "prompt": "nav-9-11@1.0.6",
     "schema": "tier-9-11@1.0.0",
-    "sha256": "b97fcc83f6446da3bc4bf64a219cf42a7d5c4da9422aadbbb18bacaebc043a15"
+    "sha256": "5d6f507dbe171fab62941cb5986547843a71d7149d6b70be88f1485bc141f37b"
   }
 }
