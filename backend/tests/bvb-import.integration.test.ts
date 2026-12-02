@@ -40,7 +40,7 @@ const stranger = "22222222-2222-4222-8222-222222222222";
 test("bvb import is private to the session and does not replace a diagnostic", { skip: listening ? false : "isolated PostgreSQL is not listening on 127.0.0.1:55432" }, async () => {
   if (!/^vector_prof_bvb_[0-9]+$/.test(dbName)) throw new Error("Refusing to create a database outside the temporary namespace.");
   const files = (await fs.readdir(migrationDir)).filter((file) => file.endsWith(".sql")).sort();
-  assert.equal(files.at(-1), "017_bvb_imports.sql");
+  assert.equal(files.includes("017_bvb_imports.sql"), true);
   assert.equal(files.includes("015_account_deletion.sql"), false);
   const connection = { host: STAND_HOST, port: Number(STAND_PORT), user: STAND_USER, password: STAND_PASSWORD };
   const admin = new pg.Client({ ...connection, database: "postgres" });

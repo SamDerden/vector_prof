@@ -1,30 +1,18 @@
 import { randomUUID } from "node:crypto";
 
-import type { BvbImportDocument, ExtractionStatus, GradeProvenance } from "./contract.ts";
+import type { BvbImportDocument, GradeProvenance, ProfileReadiness } from "./contract.ts";
 import { parseBvbPdf } from "./parse.ts";
+import { attachV31Fields, deriveBvbV31Readiness, liveAnswerToV31 } from "./v31.ts";
 
 export type Sql = (
   text: string,
   params?: unknown[],
 ) => Promise<{ rows: Array<Record<string, unknown>>; rowCount: number | null }>;
 
-export type ProfileReadiness =
-  | "ready"
-  | "ready_limited"
-  | "needs_grade"
-  | "needs_clarification"
-  | "insufficient_data";
+export type { ProfileReadiness };
 
-export function profileReadiness(
-  extractionStatus: ExtractionStatus,
-  grade: number | null,
-  clarificationStatus: "pending" | "completed",
-): ProfileReadiness {
-  if (grade == null) return "needs_grade";
-  if (clarificationStatus !== "completed") return "needs_clarification";
-  if (extractionStatus === "failed") return "insufficient_data";
-  if (extractionStatus === "parsed") return "ready";
-  return "ready_limited";
+export function profileReadiness(document: BvbImportDocument): ProfileReadiness {
+  return deriveBvbV31Readiness(document);
 }
 
 export function readGradeField(value: unknown): { ok: true; grade: number } | { ok: false; code: "grade_required" | "grade_invalid" } {
@@ -99,7 +87,7 @@ export async function parseAndStoreImport(
     ok: true,
     importId,
     document,
-    profileReadiness: profileReadiness(document.extraction_status, input.grade, "pending"),
+    profileReadiness: profileReadiness(document),
   };
 }
 
@@ -119,14 +107,24 @@ export async function readOwnedImport(sql: Sql, sessionId: string, importId: str
      ORDER BY question_id`,
     [importId],
   );
-  const document = row.profile as BvbImportDocument;
+  const stored = row.profile as BvbImportDocument;
   const clarificationStatus = row.clarification_status === "completed" ? "completed" : "pending";
+  const clarification_answers = answers.rows.map((item) => liveAnswerToV31(String(item.question_id ?? ""), item.answer));
+  const document = attachV31Fields({
+    ...stored,
+    student_context: {
+      ...stored.student_context,
+      grade: numberOrNull(row.confirmed_grade) ?? stored.student_context.grade,
+    },
+    clarification_status: clarificationStatus,
+    clarification_answers,
+  });
   return {
     importId: String(row.id),
-    document: { ...document, clarification_status: clarificationStatus, clarification_answers: answers.rows },
+    document,
     clarificationStatus,
     extractionStatus: document.extraction_status,
-    profileReadiness: profileReadiness(document.extraction_status, numberOrNull(row.confirmed_grade), clarificationStatus),
+    profileReadiness: profileReadiness(document),
   };
 }
 

@@ -2,6 +2,7 @@ import { isMissingSchemaError } from "./db.ts";
 import { bvbDiagnosticAnswers } from "./bvb/adapter.ts";
 import { missingClarificationIds } from "./bvb/clarifications.ts";
 import type { BvbImportDocument } from "./bvb/contract.ts";
+import { deriveBvbV31Readiness } from "./bvb/v31.ts";
 import { CapacityError } from "./request-limits.ts";
 import type { PoolClient } from "pg";
 import { loadRuntimeCatalog } from "./runtime-catalog.ts";
@@ -372,7 +373,11 @@ export async function executeGenerate(input: {
         },
       };
     }
-    if (importedRow.extraction_status === "failed") {
+    const importedProfile = importedRow.profile as BvbImportDocument;
+    const readiness = importedProfile
+      ? deriveBvbV31Readiness({ ...importedProfile, clarification_status: "completed" })
+      : "insufficient_data";
+    if (importedRow.extraction_status === "failed" || readiness === "insufficient_data") {
       return {
         ok: false,
         status: 409,
@@ -380,7 +385,6 @@ export async function executeGenerate(input: {
         details: { code: "insufficient_data" },
       };
     }
-    const importedProfile = importedRow.profile as BvbImportDocument;
     bvbMode = true;
     diagnosticRow = {
       id: importedRow.id,

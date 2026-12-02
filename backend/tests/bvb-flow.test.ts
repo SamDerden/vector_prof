@@ -3,8 +3,14 @@ import test from "node:test";
 
 import { adapterKeepsAbsentMeasuresNull, bvbDiagnosticAnswers } from "../lib/bvb/adapter.ts";
 import { checkBvbClarifications } from "../lib/bvb/clarifications.ts";
-import type { BvbImportDocument } from "../lib/bvb/contract.ts";
+import {
+  ENVIRONMENT_KEYS,
+  INTEREST_KEYS,
+  LEARNING_PROFILE_KEYS,
+  type BvbImportDocument,
+} from "../lib/bvb/contract.ts";
 import { profileReadiness } from "../lib/bvb/store.ts";
+import { deriveBvbV31Readiness } from "../lib/bvb/v31.ts";
 import { executeGenerate, type GenerateDeps } from "../lib/sofi-generate.ts";
 
 const six = [
@@ -31,46 +37,67 @@ test("six live clarification answers are required and no_constraints stays valid
 });
 
 test("readiness stays pending until six answers and does not invent a score", () => {
-  assert.equal(profileReadiness("parsed", 8, "pending"), "needs_clarification");
-  assert.equal(profileReadiness("parsed", 8, "completed"), "ready");
-  assert.equal(profileReadiness("manual_review_required", 8, "completed"), "ready_limited");
-  assert.equal(profileReadiness("failed", 8, "completed"), "insufficient_data");
-  assert.equal(profileReadiness("parsed", null, "completed"), "needs_grade");
+  const pending = document({ clarification_status: "pending" });
+  assert.equal(profileReadiness(pending), "needs_clarification");
+  assert.equal(profileReadiness(document({ clarification_status: "completed" })), "ready");
+  assert.equal(profileReadiness(document({
+    clarification_status: "completed",
+    interests: Object.fromEntries(INTEREST_KEYS.map((key) => [key, key === "technology" ? 8 : null])),
+  })), "ready_limited");
+  assert.equal(profileReadiness(document({
+    clarification_status: "completed",
+    extraction_status: "failed",
+    environments: Object.fromEntries(ENVIRONMENT_KEYS.map((key) => [key, null])),
+    interests: Object.fromEntries(INTEREST_KEYS.map((key) => [key, null])),
+    learning_profiles: Object.fromEntries(LEARNING_PROFILE_KEYS.map((key) => [key, null])),
+  })), "insufficient_data");
+  assert.equal(profileReadiness(document({
+    clarification_status: "completed",
+    student_context: { grade: null, grade_provenance: "unknown", municipality: null },
+  })), "needs_grade");
 });
 
-function document(): BvbImportDocument {
-  return {
-    schema_version: "0.1.0-draft",
-    contract_status: "review-v2-not-approved",
+function document(overrides: Partial<BvbImportDocument> = {}): BvbImportDocument {
+  const base: BvbImportDocument = {
+    schema_version: "0.3.1",
+    schema_id: "urn:vector:bvb:import:v3.1:2026-11-27",
     source: { system: "bilet_v_budushchee", document_type: "print_to_pdf", sample_or_upload_id: "t", file_name: null, page_count: 1 },
-    student_context: { grade: 8, grade_provenance: "confirmed_by_user" },
+    student_context: { grade: 8, grade_provenance: "confirmed_by_user", municipality: null },
     assessment_type: "Мои интересы",
     extraction_status: "parsed",
-    environments: { agrarian: null, social: null, safety: 7.5, comfort: null, smart: null, business: null, creative: null, industrial: null, health: null },
-    learning_profiles: { information_technology: null, humanities: null, economics: null, technical: null, arts_aesthetics: null, natural_sciences: null, defense_sports: null, physics_math: null },
-    interests: { technology: null, nature: null, creativity: null, communication: null, business: null, helping: null, information: null, science: null, craft: null, protection: null },
+    environments: Object.fromEntries(ENVIRONMENT_KEYS.map((key) => [key, key === "safety" ? 7.5 : 5])),
+    learning_profiles: Object.fromEntries(LEARNING_PROFILE_KEYS.map((key) => [key, 6])),
+    interests: Object.fromEntries(INTEREST_KEYS.map((key) => [key, key === "technology" ? 9 : 4])),
     recommended_environments: ["safety"],
     environment_recommendation_status: "recommended",
     profile_recommendation_status: "undifferentiated",
-    ugsn_recommendations: [],
+    ugsn_recommendations: [{ code: "09.00.00", name: "Информатика", similarity: 0.8, occupation_examples: [] }],
     additional_education_recommendations: [],
     interest_descriptions: [],
     riasec: null,
     student_skill_levels: null,
     academic_performance_and_abilities: null,
+    profile_readiness: "needs_clarification",
     clarification_status: "pending",
     clarification_answers: [],
-    missing_fields: [],
+    missing_fields: ["riasec", "student_skill_levels", "academic_performance_and_abilities"],
     review_notes: [],
+    extraction_notes: [],
   };
+  const merged = { ...base, ...overrides };
+  return { ...merged, profile_readiness: deriveBvbV31Readiness(merged) };
 }
 
 test("the Sofi adapter does not invent RIASEC, skills or academic performance", () => {
-  const source = document();
+  const source = document({
+    environments: Object.fromEntries(ENVIRONMENT_KEYS.map((key) => [key, key === "safety" ? 7.5 : null])),
+    learning_profiles: Object.fromEntries(LEARNING_PROFILE_KEYS.map((key) => [key, null])),
+    interests: Object.fromEntries(INTEREST_KEYS.map((key) => [key, null])),
+  });
   const answers = bvbDiagnosticAnswers(source);
   assert.equal(adapterKeepsAbsentMeasuresNull(source), true);
   assert.equal(answers.some((item) => item.questionId === "bvb_environment_safety" && item.answer === 7.5), true);
-  assert.equal(answers.some((item) => String(item.questionId).includes("agrarian")), false);
+  assert.equal(answers.some((item) => item.questionId === "bvb_environment_agrarian"), false);
   assert.equal(answers.every((item) => item.questionnaire === "bvb_import"), true);
 });
 

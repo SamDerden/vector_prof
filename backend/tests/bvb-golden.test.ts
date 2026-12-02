@@ -75,8 +75,14 @@ test("six redacted BvB PDFs match the golden numeric contract", { skip: availabl
       assert.equal(got, key in overrides ? overrides[key] : want, `grade ${example.grade} ${key}`);
     }
     const profileMissing = Object.values(parsed.learning_profiles).some((value) => value == null);
-    assert.equal(parsed.extraction_status, profileMissing ? "manual_review_required" : "parsed", `grade ${example.grade} extraction`);
-    if (example.grade === 10) assert.ok(parsed.missing_fields.includes("learning_profiles.humanities"));
+    assert.equal(parsed.extraction_status, profileMissing ? "partial" : "parsed", `grade ${example.grade} extraction`);
+    assert.equal(parsed.schema_version, "0.3.1");
+    assert.equal(parsed.schema_id, "urn:vector:bvb:import:v3.1:2026-11-27");
+    assert.equal(parsed.profile_readiness, "needs_clarification");
+    if (example.grade === 10) {
+      assert.ok(parsed.missing_fields.includes("learning_profiles.humanities"));
+      assert.equal(parsed.learning_profiles.humanities, null);
+    }
     if (example.grade === 8) {
       assert.equal(parsed.profile_recommendation_status, "undifferentiated");
       assert.equal(expected.profile_recommendation_status, "recommended");

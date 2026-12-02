@@ -1,12 +1,11 @@
 /**
- * Внутренний контракт импорта БвБ.
- * Источник формы — VECTOR_BVB_IMPORT_SCHEMA_REVIEW_V2.
- * Это не утверждённый контракт V3.1: в репозитории есть только описание патча
- * SA-01-02 v1.1, без JSON Schema urn:vector:bvb:import:v3.1:2026-11-27.
+ * Рабочий контракт импорта БвБ V3.1 по патчу SA-01/02 v1.1.
+ * REVIEW V2 сохранён как исходная JSON Schema: backend/data/contracts/bvb-import-review-v2.json.
+ * $id: urn:vector:bvb:import:v3.1:2026-11-27.
  */
 
-export const BVB_SCHEMA_VERSION = "0.1.0-draft" as const;
-export const BVB_CONTRACT_STATUS = "review-v2-not-approved" as const;
+export const BVB_SCHEMA_VERSION = "0.3.1" as const;
+export const BVB_SCHEMA_ID = "urn:vector:bvb:import:v3.1:2026-11-27" as const;
 
 export const ENVIRONMENT_KEYS = [
   "agrarian",
@@ -63,10 +62,22 @@ export type GradeProvenance = "confirmed_by_user" | "school_system" | "unknown";
 export type EnvironmentRecommendationStatus = "recommended" | "no_distinct_environment" | "unknown";
 export type ProfileRecommendationStatus = "recommended" | "undifferentiated" | "unknown";
 export type ClarificationStatus = "pending" | "completed";
+export type ProfileReadiness =
+  | "ready"
+  | "ready_limited"
+  | "needs_grade"
+  | "needs_clarification"
+  | "insufficient_data";
+
+export type BvbV31ClarificationAnswer = {
+  question_id: string;
+  values: string[];
+  custom_text?: string | null;
+};
 
 export type BvbImportDocument = {
   schema_version: typeof BVB_SCHEMA_VERSION;
-  contract_status: typeof BVB_CONTRACT_STATUS;
+  schema_id: typeof BVB_SCHEMA_ID;
   source: {
     system: "bilet_v_budushchee";
     document_type: "print_to_pdf" | "scan_pdf" | "unknown";
@@ -77,6 +88,7 @@ export type BvbImportDocument = {
   student_context: {
     grade: number | null;
     grade_provenance: GradeProvenance;
+    municipality: string | null;
   };
   assessment_type: AssessmentType;
   extraction_status: ExtractionStatus;
@@ -92,10 +104,12 @@ export type BvbImportDocument = {
   riasec: null;
   student_skill_levels: null;
   academic_performance_and_abilities: null;
+  profile_readiness: ProfileReadiness;
   clarification_status: ClarificationStatus;
-  clarification_answers: unknown[];
+  clarification_answers: BvbV31ClarificationAnswer[];
   missing_fields: string[];
   review_notes: string[];
+  extraction_notes: string[];
 };
 
 export const ABSENT_MEASURES = [

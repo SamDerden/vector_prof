@@ -1,7 +1,5 @@
 import {
   ABSENT_MEASURES,
-  BVB_CONTRACT_STATUS,
-  BVB_SCHEMA_VERSION,
   ENVIRONMENT_KEYS,
   INTEREST_KEYS,
   LEARNING_PROFILE_KEYS,
@@ -16,6 +14,7 @@ import {
 import { PdfReadError, readPdf } from "./pdf-document.ts";
 import { readLearningProfiles } from "./parse-radar.ts";
 import { extractTextFields } from "./parse-text.ts";
+import { attachV31Fields } from "./v31.ts";
 
 export type ParseBvbInput = {
   bytes: Uint8Array;
@@ -31,7 +30,11 @@ export async function parseBvbPdf(input: ParseBvbInput): Promise<BvbImportDocume
   const text = extractTextFields(pdf.items);
   const radar = readLearningProfiles(pdf.images);
   if (!text.recognized) {
-    throw new PdfReadError("not_bvb_document", "This is not a Bilet v Budushchee result", 422);
+    throw new PdfReadError(
+      "not_bvb_document",
+      "Это не результат диагностики «Билет в будущее». Загрузите исходный PDF отчёта, а не другой документ.",
+      422,
+    );
   }
 
   const environments = fillScores(ENVIRONMENT_KEYS, text.environments);
@@ -50,16 +53,16 @@ export async function parseBvbPdf(input: ParseBvbInput): Promise<BvbImportDocume
   const completeProfiles = radar.reliable && LEARNING_PROFILE_KEYS.every((key) => learningProfiles[key] != null);
   const extractionStatus = statusFor(completeEnvironments, completeInterests, completeProfiles, text.ugsn.length);
   const notes = [
-    "Контракт REVIEW V2 не утверждён. schema_version 0.1.0-draft не является V3.1.",
+    "Контракт импорта: V3.1, urn:vector:bvb:import:v3.1:2026-11-27.",
     "Класс берётся только из подтверждения пользователя или системы, не из имени файла.",
     "RIASEC, навыки ученика и успеваемость в PDF не измеряются и сохраняются как null.",
   ];
-  if (!radar.reliable) {
-    notes.push("Диаграмма профилей обучения не распознана надёжно: значения не подставлены.");
+  if (!completeProfiles) {
+    notes.push("Непрочитанный балл профиля обучения остаётся null и не подменяется.");
   }
-  return {
-    schema_version: BVB_SCHEMA_VERSION,
-    contract_status: BVB_CONTRACT_STATUS,
+  return attachV31Fields({
+    schema_version: "0.3.1",
+    schema_id: "urn:vector:bvb:import:v3.1:2026-11-27",
     source: {
       system: "bilet_v_budushchee",
       document_type: "print_to_pdf",
@@ -70,6 +73,7 @@ export async function parseBvbPdf(input: ParseBvbInput): Promise<BvbImportDocume
     student_context: {
       grade: input.grade,
       grade_provenance: input.grade == null ? "unknown" : input.gradeProvenance,
+      municipality: null,
     },
     assessment_type: text.assessmentType,
     extraction_status: extractionStatus,
@@ -89,7 +93,8 @@ export async function parseBvbPdf(input: ParseBvbInput): Promise<BvbImportDocume
     clarification_answers: [],
     missing_fields: [...new Set(missing)],
     review_notes: notes,
-  };
+    extraction_notes: notes,
+  });
 }
 
 export function isPdfReadError(error: unknown): error is PdfReadError {
@@ -114,7 +119,6 @@ function statusFor(
 ): ExtractionStatus {
   if (!environments && !interests) return "failed";
   if (environments && interests && profiles && ugsnCount >= 7) return "parsed";
-  if (!profiles) return "manual_review_required";
   return "partial";
 }
 

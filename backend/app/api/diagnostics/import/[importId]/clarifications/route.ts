@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { abuseGuard } from "@/lib/abuse-guard";
 import { checkBvbClarifications } from "@/lib/bvb/clarifications";
-import { profileReadiness, readOwnedImport, saveOwnedClarifications } from "@/lib/bvb/store";
+import { readOwnedImport, saveOwnedClarifications } from "@/lib/bvb/store";
 import { isMissingSchemaError, pool } from "@/lib/db";
 import { handleError, jsonError, rateLimited } from "@/lib/http";
 import { requireExistingSession } from "@/lib/session";
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest, context: Context) {
       importId,
       status: "completed",
       extractionStatus: owned?.extractionStatus ?? "failed",
-      profileReadiness: owned?.profileReadiness ?? profileReadiness("failed", null, "pending"),
+      profileReadiness: owned?.profileReadiness ?? "insufficient_data",
       clarificationStatus: "completed",
     });
   } catch (error) {

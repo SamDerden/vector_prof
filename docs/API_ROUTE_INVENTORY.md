@@ -1,6 +1,6 @@
 # Инвентарь backend API
 
-Дата сверки: 30.11.2026. К `origin/main` добавлен импорт БвБ на ветке `feature/be-07-08-bvb-import`. Контракт импорта — REVIEW V2, не утверждённый V3.1.
+Дата сверки: 02.12.2026. К `origin/main` добавлен импорт БвБ на ветке `feature/be-07-08-bvb-import`. Контракт импорта — V3.1.
 
 Это список маршрутов, у которых в этом коммите есть handler. Поле или HTTP-метод, которого нет в handler, здесь не указан как существующий. Исторические документы не заменяют этот список: [backend/docs/API.md](../backend/docs/API.md), [backend/docs/FRONTEND_API_ADDITIONS.md](../backend/docs/FRONTEND_API_ADDITIONS.md), [docs/release-2026-11-26/API.md](release-2026-11-26/API.md).
 
@@ -133,13 +133,13 @@
 | `POST /api/profession-assistant/message` | нет; `session_id` в теле должен принадлежать аккаунту | нет | да | да | `ASSISTANT_ENABLED=true`, иначе 503 `assistant_not_enabled`; нужны `ASSISTANT_DAILY_LIMIT` и `ASSISTANT_RETENTION_DAYS` | да, только если вопрос классифицирован как `relevant` и не про актуальные зарплаты/вакансии |
 | `GET /api/route/export/pdf` | нет | нет | нет | да; маршрут должен принадлежать аккаунту | нет | нет |
 
-## Импорт «Билет в будущее» (REVIEW, не V3.1)
+## Импорт «Билет в будущее» (V3.1)
 
-Контракт ответа — временный REVIEW V2, `schema_version` `0.1.0-draft`. Утверждённого JSON Schema V3.1 в репозитории нет. Подробности для Димы и Софьи: [BVB_IMPORT_REVIEW.md](BVB_IMPORT_REVIEW.md).
+Контракт ответа — V3.1, `schema_version` `0.3.1`, `$id` `urn:vector:bvb:import:v3.1:2026-11-27`. REVIEW V2 сохранён в `backend/data/contracts/bvb-import-review-v2.json`. Подробности: [BVB_IMPORT_REVIEW.md](BVB_IMPORT_REVIEW.md).
 
 Загрузка: `POST /api/diagnostics/import`, заголовок `X-Session-ID`, тело `multipart/form-data`. Поле `file` — PDF до 10 МБ и 20 страниц. Поле `grade` — целое 6–11, его подтверждает пользователь или система (`gradeProvenance`: `confirmed_by_user` или `school_system`). Класс не берётся из имени файла. Исходный PDF не пишется в БД и в логи. Повторный разбор — `409 source_file_expired`.
 
-Успех — `201`: `status: completed`, `extractionStatus` (`parsed`, `partial`, `manual_review_required`, `failed`), `profileReadiness` (`needs_clarification`, пока не отвечены шесть вопросов; затем `ready`, `ready_limited` или `insufficient_data`). Ошибки файла: `415 unsupported_media_type`, `413 file_too_large`, `422` с `corrupted_pdf`, `password_protected`, `empty_pdf`, `scan_not_supported`, `not_bvb_document`, `grade_required`, `grade_invalid`, `409 grade_conflict`. Чужая сессия получает `404`.
+Успех — `201`: `status: completed`, `extractionStatus` (`parsed`, `partial`, `failed`), `profileReadiness` (`needs_clarification`, пока не отвечены шесть вопросов; затем `ready`, `ready_limited`, `needs_grade` или `insufficient_data`). Один непрочитанный балл при полном блоке интересов не блокирует `ready`. Ошибки файла: `415 unsupported_media_type`, `413 file_too_large`, `422` с `corrupted_pdf`, `password_protected`, `empty_pdf`, `scan_not_supported`, `not_bvb_document`, `grade_required`, `grade_invalid`, `409 grade_conflict`. Чужая сессия получает `404`.
 
 Шесть вопросов — те же `question_id`, что в `backend/data/agent_clarification.json`, включая `no_constraints` у `agent_q6_constraints`. Ответы хранятся отдельно от PDF. `completed` только после шести валидных ответов без дублей. Генерация рекомендации для сессии без обычной анкеты идёт через существующий pipeline и до `completed` отвечает `409 clarifications_incomplete`. Обычная строка `diagnostics` не перезаписывается.
 
