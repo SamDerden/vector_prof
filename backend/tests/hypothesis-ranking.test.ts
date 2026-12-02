@@ -200,3 +200,12 @@ for (const mode of ["soft", "mmr", undefined] as const) {
     assert.deepEqual(result.hypotheses.map((item) => item.rank), [1, 2, 3, 4, 5]);
   });
 }
+
+test("duplicate profession IDs do not occupy separate recommendation slots", async () => {
+  const result = await postprocess(
+    [hypothesis("prof_001"), hypothesis("prof_001"), hypothesis("prof_002")],
+    context({})
+  );
+  assert.deepEqual(result.hypotheses.map((item) => item.profession_id), ["prof_001", "prof_002"]);
+  assert.ok(result.warnings.includes("duplicate_profession"));
+});
