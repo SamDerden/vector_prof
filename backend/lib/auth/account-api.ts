@@ -188,7 +188,7 @@ export function createMemoryAccountStore(): AccountStore & {
     },
     async linkNavigatorSession(id, accountId) {
       const session = navigator.get(id);
-      if (session && (!session.accountId || session.accountId === accountId)) session.accountId = accountId;
+      if (session && session.mode !== "demo" && (!session.accountId || session.accountId === accountId)) { session.accountId = accountId; session.expiresAt = null; }
     },
     async listNavigatorSessions(accountId) {
       return [...navigator.values()].filter((session) => session.accountId === accountId).slice(0, 50);
