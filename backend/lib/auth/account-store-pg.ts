@@ -298,7 +298,7 @@ export const pgAccountStore: AccountStore = {
     return result.rows[0] ? sessionFrom(result.rows[0]) : null;
   },
   async linkNavigatorSession(id, accountId) {
-    await query("UPDATE sessions SET account_id = $2, updated_at = now() WHERE id = $1 AND (account_id IS NULL OR account_id = $2)", [id, accountId]);
+    await query("UPDATE sessions SET account_id = $2, expires_at = NULL, updated_at = now() WHERE id = $1 AND (account_id IS NULL OR account_id = $2) AND session_mode IS DISTINCT FROM 'demo' AND (account_id = $2 OR expires_at IS NULL OR expires_at > now())", [id, accountId]);
   },
   async listNavigatorSessions(accountId) {
     const result = await query<SessionRow>(`${SESSION_SQL} WHERE s.account_id = $1 ORDER BY s.updated_at DESC LIMIT 50`, [accountId]);
