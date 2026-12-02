@@ -22,11 +22,13 @@ function installBrowser(responses){
   const storage={
     getItem:(key)=>values.get(key)??null,
     setItem:(key,value)=>{values.set(key,value);},
+    removeItem:(key)=>values.delete(key),
   };
   const sessionValues=new Map();
   const tabStorage={
     getItem:(key)=>sessionValues.get(key)??null,
     setItem:(key,value)=>{sessionValues.set(key,value);},
+    removeItem:(key)=>sessionValues.delete(key),
   };
   const previousWindow=globalThis.window;
   const previousFetch=globalThis.fetch;
@@ -213,5 +215,24 @@ test("missing diagnostic ID stops generation instead of selecting another attemp
   try {
     await assert.rejects(()=>generateDemoWithBackend({grade:7,track:"explore",diagnosticAnswers:[{questionId:"q1",answer:"science"}],clarificationAnswers:six(["1","2","3","4","5","6"])}),/не подтвердил сохранение диагностики/);
     assert.equal(browser.calls.some(call=>call.url.endsWith("/api/recommendations/generate")),false);
+  } finally {browser.restore()}
+});
+
+
+test("logout detaches an account session without deleting its stored draft", async () => {
+  const {adoptOwnSessionId, detachAccountSession}=await import("../lib/session-store.ts");
+  const browser=installBrowser({});
+  try {
+    const id="11111111-1111-4111-8111-111111111111";
+    const draft="vector-route-v3-own-"+id+"-none";
+    adoptOwnSessionId(id,{grade:9});
+    browser.storage.setItem(draft,"saved");
+    detachAccountSession();
+    assert.equal(browser.storage.getItem("X-Session-ID"),null);
+    assert.equal(browser.storage.getItem(draft),"saved");
+    assert.equal(browser.tabStorage.getItem("vector-active-context"),null);
+    browser.storage.setItem("X-Session-ID",id);
+    detachAccountSession();
+    assert.equal(browser.storage.getItem("X-Session-ID"),id,"unlinked anonymous session remains available");
   } finally {browser.restore()}
 });
