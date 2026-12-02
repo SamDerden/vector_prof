@@ -29,7 +29,7 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   await db.exec(sql);
  }
  await db.exec(await fs.readFile('migrations/013_pm_features.sql','utf8')); // additive migration re-run
- const account=randomUUID(),other=randomUUID(),session=randomUUID(),token='local-auth-token',csrf='local-csrf-token';
+ const account=randomUUID(),other=randomUUID(),session=randomUUID(),token='A'.repeat(43),csrf='local-csrf-token';
  for(const id of [account,other])await q("INSERT INTO accounts(id,email,status,verified_at) VALUES($1,$2,'active',now())",[id,`${id}@example.invalid`]);
  await q("INSERT INTO auth_sessions(id,account_id,token_hash,csrf_token,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 day')",[randomUUID(),account,createHash('sha256').update(token).digest('base64url'),csrf]);
  await q("INSERT INTO sessions(id,track_type,account_id) VALUES($1,'explore',$2)",[session,account]);
