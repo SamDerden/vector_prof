@@ -158,7 +158,7 @@ test("equal RRF prefers the higher raw similarity even when the ID sorts later",
   }) < 0);
 });
 
-test("fallback considers candidates after the first five before capping each industry", async () => {
+test("fallback allows five supported professions from the same industry", async () => {
   const { buildFallbackResponse } = await import("../lib/ai/fallback.ts");
   const ctx = context({
     industryIds: new Set(["ind_001", "ind_002"]),
@@ -183,6 +183,20 @@ test("fallback considers candidates after the first five before capping each ind
       mode:"lexical", warnings:[], evidence:Object.fromEntries(ids.map((id) => [id, ["A1","A2"]])),
     },
   });
-  assert.deepEqual(result.hypotheses.map((item) => item.profession_id), ["p1","p2","p6"]);
+  assert.deepEqual(result.hypotheses.map((item) => item.profession_id), ["p1","p2","p3","p4","p5"]);
   assert.ok(result.hypotheses.every((item) => item.confidence?.level === "low"));
 });
+
+for (const mode of ["soft", "mmr", undefined] as const) {
+  test(`postprocess permits five distinct professions from one industry (${mode ?? "default"})`, async () => {
+    const ids = ["prof_001", "prof_002", "prof_003", "prof_004", "prof_005", "prof_006"];
+    const ctx = context({
+      auditDiversification: mode,
+      candidatesMap: Object.fromEntries(ids.map((id) => [id, candidate(id, id)])),
+      retrievalScores: Object.fromEntries(ids.map((id, index) => [id, 1 / (index + 1)])),
+    });
+    const result = await postprocess(ids.map(hypothesis), ctx);
+    assert.deepEqual(result.hypotheses.map((item) => item.profession_id), ids.slice(0, 5));
+    assert.deepEqual(result.hypotheses.map((item) => item.rank), [1, 2, 3, 4, 5]);
+  });
+}
