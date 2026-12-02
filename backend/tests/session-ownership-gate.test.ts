@@ -4,7 +4,7 @@ import { register } from "node:module";
 import type { NextRequest } from "next/server";
 
 register(new URL("./security-hooks.mjs", import.meta.url), import.meta.url);
-const { authorizeSessionOwnership } = await import("../lib/session.ts");
+const { authorizeSessionOwnership, authorizeStoredSession } = await import("../lib/session.ts");
 import { issueSessionProof, sessionProofCookieName } from "../lib/session-proof.ts";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -35,4 +35,27 @@ test("protected mode rejects a known UUID without its ownership cookie", () => {
     if (oldSecret === undefined) delete process.env.SESSION_PROOF_SECRET;
     else process.env.SESSION_PROOF_SECRET = oldSecret;
   }
+});
+
+
+test("account-owned sessions require the active owner's login and reject the old anonymous cookie", async () => {
+  const ownerId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const token = "A".repeat(43);
+  const csrf = "C".repeat(43);
+  const db = async (_sql: string, params: unknown[]) => ({ rowCount: params[1] === ownerId ? 1 : 0, rows: [{ id: ownerId, csrf_token: csrf }] });
+  const req = (auth: string | null, method = "GET", headers: Record<string,string> = {}) => ({
+    method, headers: new Headers(headers), cookies: { get(name: string) {
+      if (name === "vector_auth_session" && auth) return { value: auth };
+      if (name === "vector_csrf") return { value: csrf };
+      if (name === sessionProofCookieName(ID)) return { value: "old-anonymous-proof" };
+      return undefined;
+    } }
+  }) as unknown as NextRequest;
+  assert.equal((await authorizeStoredSession(req(null), ID, ownerId, db))?.status, 403);
+  assert.equal((await authorizeStoredSession(req(token), ID, OTHER, db))?.status, 403);
+  assert.equal(await authorizeStoredSession(req(token), ID, ownerId, db), null);
+  assert.equal((await authorizeStoredSession(req(token, "POST", {"sec-fetch-site":"cross-site"}), ID, ownerId, db))?.status, 403);
+  assert.equal((await authorizeStoredSession(req(token, "POST"), ID, ownerId, db))?.status, 403);
+  assert.equal(await authorizeStoredSession(req(token, "POST", {"x-csrf-token":csrf}), ID, ownerId, db), null);
+  assert.equal(await authorizeStoredSession(req(token, "POST", {"sec-fetch-site":"same-origin"}), ID, ownerId, db), null);
 });
