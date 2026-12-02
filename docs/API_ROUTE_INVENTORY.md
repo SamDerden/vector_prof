@@ -1,6 +1,6 @@
 # Инвентарь backend API
 
-Дата сверки: 28.11.2026. Источник — `origin/main` `68ee74cd79388f7d06b27b5e51627ec852fb6a9c`.
+Дата сверки: 02.12.2026. Ветка `feature/be-12-13-pdf-report-email` после сведения с актуальным main.
 
 Это список маршрутов, у которых в этом коммите есть handler. Поле или HTTP-метод, которого нет в handler, здесь не указан как существующий. Исторические документы не заменяют этот список: [backend/docs/API.md](../backend/docs/API.md), [backend/docs/FRONTEND_API_ADDITIONS.md](../backend/docs/FRONTEND_API_ADDITIONS.md), [docs/release-2026-11-26/API.md](release-2026-11-26/API.md).
 
@@ -33,11 +33,12 @@
 
 ## Маршруты main
 
-Число пар метод+путь считается по экспортам handlers и проверяется `scripts/check-api-route-inventory.mjs`. На этом коммите проверка находит 40 пар. Успешный статус — в колонке STATUS. Ошибки — в разделах ниже.
+Число пар метод+путь считается по экспортам handlers и проверяется `scripts/check-api-route-inventory.mjs`. Проверка находит 41 пару. Успешный статус — в колонке STATUS. Ошибки — в разделах ниже.
 
 | METHOD | PATH | AUTH | REQUEST | RESPONSE | STATUS | SOURCE FILE | FRONTEND USAGE |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/api/health` | нет | — | `status`, `database`, `service`, `aiConfigured`, `revision`, `sessionOwnership`, `generationWorker`, `readiness` | 200 | `backend/app/api/health/route.ts` | `scripts/check-backend.mjs`, `e2e/journey.spec.ts` |
+| GET | `/api/ops/performance` | `Authorization: Bearer` + `PERF_METRICS_TOKEN` | — | снимок очереди генерации без персональных данных | 200 или 404 | `backend/app/api/ops/performance/route.ts` | внутренний оператор |
 | POST | `/api/track/select` | `X-Session-ID`; proof при флаге | JSON: `trackType` обязателен | `sessionId`, `trackType`, `status` | 200 | `backend/app/api/track/select/route.ts` | `lib/demo-backend.ts` |
 | GET | `/api/session` | `X-Session-ID`; proof при флаге | — | снимок сессии; `activeJob` только если задача генерации ещё идёт | 200 | `backend/app/api/session/route.ts` | `lib/demo-backend.ts`, `e2e/journey.spec.ts` |
 | GET | `/api/diagnostic/questions` | нет | query `grade` необязателен, целое 1–11 | без grade: `{ data, count }`; с grade: `{ grade, questionnaire }` | 200 | `backend/app/api/diagnostic/questions/route.ts` | `app/page.tsx` |
