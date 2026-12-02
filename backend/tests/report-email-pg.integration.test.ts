@@ -57,9 +57,12 @@ async function applyMigrationsAfterBvb(pool: { connect: () => Promise<{ query: (
         throw error;
       }
     }
-    assert.equal(applied.at(-3), "016_account_deletion.sql");
-    assert.equal(applied.at(-2), "017_bvb_imports.sql");
-    assert.equal(applied.at(-1), "018_report_email.sql");
+    const deletion = applied.indexOf("016_account_deletion.sql");
+    const bvb = applied.indexOf("017_bvb_imports.sql");
+    const reportEmail = applied.indexOf("018_report_email.sql");
+    assert.ok(deletion >= 0);
+    assert.equal(bvb, deletion + 1);
+    assert.equal(reportEmail, bvb + 1);
     return applied;
   } finally {
     client.release();
