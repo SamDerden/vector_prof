@@ -33,11 +33,12 @@
 
 ## Маршруты main
 
-Число пар метод+путь считается по экспортам handlers и проверяется `scripts/check-api-route-inventory.mjs`. Проверка находит 44 пары. Успешный статус — в колонке STATUS. Ошибки — в разделах ниже.
+Число пар метод+путь считается по экспортам handlers и проверяется `scripts/check-api-route-inventory.mjs`. Проверка находит 45 пар. Успешный статус — в колонке STATUS. Ошибки — в разделах ниже.
 
 | METHOD | PATH | AUTH | REQUEST | RESPONSE | STATUS | SOURCE FILE | FRONTEND USAGE |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/api/health` | нет | — | `status`, `database`, `service`, `aiConfigured`, `revision`, `sessionOwnership`, `generationWorker`, `readiness` | 200 | `backend/app/api/health/route.ts` | `scripts/check-backend.mjs`, `e2e/journey.spec.ts` |
+| GET | `/api/ops/performance` | `Authorization: Bearer` + `PERF_METRICS_TOKEN` | — | снимок очереди генерации без персональных данных | 200 или 404 | `backend/app/api/ops/performance/route.ts` | внутренний оператор |
 | POST | `/api/track/select` | `X-Session-ID`; proof при флаге | JSON: `trackType` обязателен | `sessionId`, `trackType`, `status` | 200 | `backend/app/api/track/select/route.ts` | `lib/demo-backend.ts` |
 | GET | `/api/session` | `X-Session-ID`; proof при флаге | — | снимок сессии; `activeJob` только если задача генерации ещё идёт | 200 | `backend/app/api/session/route.ts` | `lib/demo-backend.ts`, `e2e/journey.spec.ts` |
 | GET | `/api/diagnostic/questions` | нет | query `grade` необязателен, целое 1–11 | без grade: `{ data, count }`; с grade: `{ grade, questionnaire }` | 200 | `backend/app/api/diagnostic/questions/route.ts` | `app/page.tsx` |
@@ -89,6 +90,7 @@
 | PATH | X-Session-ID | Proof | CSRF | PostgreSQL | Feature flag | AI gateway |
 | --- | --- | --- | --- | --- | --- | --- |
 | `GET /api/health` | нет | нет | нет | да, `SELECT 1` | нет | нет; `aiConfigured` только проверяет переменные |
+| `GET /api/ops/performance` | нет | нет | нет | да, счётчики `generation_jobs` | `PERF_METRICS_TOKEN` | нет |
 | `POST /api/track/select` | да | при создании, если флаг | нет | да | session proof; бюджеты сессий | нет |
 | `GET /api/session` | да | да, если флаг | нет | да | нет | нет |
 | `GET /api/diagnostic/questions` | нет | нет | нет | нет | нет | нет |
