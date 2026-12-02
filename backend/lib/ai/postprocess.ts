@@ -191,6 +191,7 @@ export async function postprocess(
 
   const warnings = new Set<string>();
   const enriched: CleanHypothesis[] = [];
+  const seenProfessionIds = new Set<string>();
 
   for (const hypothesis of rawHypotheses) {
     const candidate = ctx.candidatesMap[hypothesis.profession_id];
@@ -202,6 +203,12 @@ export async function postprocess(
     ) {
       continue;
     }
+
+    if (seenProfessionIds.has(hypothesis.profession_id)) {
+      warnings.add("duplicate_profession");
+      continue;
+    }
+    seenProfessionIds.add(hypothesis.profession_id);
 
     const showSalary = tierConfig.show.salary === true;
     const showPrograms = tierConfig.show.programs === true;
