@@ -49,6 +49,7 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
  await q("UPDATE sessions SET expires_at=now()-interval '1 day' WHERE id=$1",[session]);
  const expiredAnonymous=await requireExistingSession(req(undefined,{method:'GET',cookie:authOnlyCookie}));
  assert.ok(!('error' in expiredAnonymous),'account access survives anonymous expiry');
+ await q('UPDATE sessions SET expires_at=NULL WHERE id=$1',[session]);
  for(let i=0;i<6;i++){
   const attempt=await handleAccount('login',new NextRequest('http://localhost/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'budget@example.invalid',password:'incorrect-password'})}));
   assert.equal(attempt.status,i<5?401:429,'separate API objects share a database budget');
