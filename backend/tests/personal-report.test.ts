@@ -161,6 +161,7 @@ test("loader reads only the saved diagnostic and recommendation rows", async () 
     }
     if (sql.includes("FROM recommendations")) {
       recommendationReads += 1;
+      assert.match(sql, /created_at <= \$2/);
       assert.match(sql, /ORDER BY created_at DESC\s+LIMIT 1/);
       return { rowCount: 1, rows: [recommendationRow()] };
     }
@@ -190,4 +191,91 @@ test("loader reads only the saved diagnostic and recommendation rows", async () 
 test("public text drops an address and a bvb marker", () => {
   assert.equal(publicLine(`напиши ${email} позже`), "напиши позже");
   assert.equal(publicLine("смотри source_result_url"), null);
+});
+
+function catalogFor(stepId: string): NormalizedCatalog {
+  return {
+    version: "freeze-152",
+    built_at: "2026-11-22",
+    professions: [{ profession_id: "prof_001", name: "Инженер-механик", skills: [{ name: "Чертежи" }] }],
+    education_programs: [],
+    trials: [],
+  } as unknown as NormalizedCatalog;
+}
+
+test("a later diagnosis B is not attached to a route saved after diagnosis A", async () => {
+  const recA = { ...recommendationRow(), created_at: "2026-11-30T09:00:00.000Z", summary: "Рекомендация A" };
+  const recB = { ...recommendationRow(), created_at: "2026-12-01T12:00:00.000Z", summary: "Рекомендация B" };
+  const model = await loadPersonalReportModel(async (sql, params = []) => {
+    if (sql.includes("FROM diagnostics")) {
+      assert.match(sql, /submitted_at <= \$2/);
+      const bound = String(params[1]);
+      if (bound.startsWith("2026-11-30")) {
+        return { rowCount: 1, rows: [{ submitted_at: "2026-11-30T08:00:00.000Z", answer_count: 6 }] };
+      }
+      return { rowCount: 1, rows: [{ submitted_at: "2026-12-01T11:00:00.000Z", answer_count: 6 }] };
+    }
+    if (sql.includes("FROM recommendations")) {
+      assert.match(sql, /created_at <= \$2/);
+      const bound = String(params[1]);
+      const chosen = bound.startsWith("2026-11-30") ? recA : recB;
+      return { rowCount: 1, rows: [chosen] };
+    }
+    return { rowCount: 0, rows: [] };
+  }, {
+    session_id: "session",
+    version: 1,
+    updated_at: "2026-11-30T10:00:00.000Z",
+    school_grade: 10,
+    municipality: "Екатеринбург",
+    profession_key: "prof_001",
+    profession_title: null,
+    completed: [],
+    saved_ids: [],
+  }, catalogFor("step_001"));
+  const report = buildPersonalReportLines(model).map((line) => line.text).join("\n");
+  assert.match(report, /Рекомендация A/);
+  assert.equal(report.includes("Рекомендация B"), false);
+  assert.match(report, /не позже маршрута/);
+});
+
+test("saved self-guided steps keep ids, age band and survive a missing catalog entry on reread", async () => {
+  const catalog = selfGuidedCatalog();
+  assert.ok(catalog.steps.length >= 1);
+  const step = catalog.steps[0]!;
+  const savedIds = [step.step_id, "step_missing", "trial_184"];
+  async function read(grade: number) {
+    return loadPersonalReportModel(async (sql) => {
+      if (sql.includes("FROM diagnostics") || sql.includes("FROM recommendations") || sql.includes("FROM education_programs") || sql.includes("FROM professional_trials")) {
+        return { rowCount: 0, rows: [] };
+      }
+      return { rowCount: 0, rows: [] };
+    }, {
+      session_id: "session",
+      version: 3,
+      updated_at: "2026-12-02T10:00:00.000Z",
+      school_grade: grade,
+      municipality: null,
+      profession_key: step.profession_id,
+      profession_title: step.profession_name,
+      completed: [0],
+      saved_ids: savedIds,
+    }, {
+      version: "freeze-152",
+      built_at: "2026-11-22",
+      professions: Array.from({ length: 152 }, (_, index) => ({
+        profession_id: `prof_${String(index + 1).padStart(3, "0")}`,
+        name: `Профессия ${index + 1}`,
+        skills: [],
+      })),
+      education_programs: [],
+      trials: [],
+    } as unknown as NormalizedCatalog);
+  }
+  const middle = await read(7);
+  const senior = await read(10);
+  assert.equal(middle.saved.some((item) => item.kind === "step" && item.label === step.title && item.detail === step.grade_5_8_task), true);
+  assert.equal(senior.saved.some((item) => item.kind === "step" && item.label === step.title && item.detail === step.grade_9_11_task), true);
+  assert.equal(middle.saved.some((item) => item.label.includes("step_missing")), true);
+  assert.equal(senior.saved.map((item) => item.label).join("|"), middle.saved.map((item) => item.label).join("|"));
 });

@@ -2,7 +2,7 @@ import type { PdfLine } from "./route-pdf.ts";
 import { findSelfGuidedStep } from "./self-guided-steps.ts";
 import type { NormalizedCatalog } from "./ai/catalog.ts";
 import type { DbQuery } from "./recommendation-view.ts";
-import { LATEST_RECOMMENDATION_SQL } from "./recommendation-view.ts";
+import { ROUTE_BOUND_RECOMMENDATION_SQL } from "./recommendation-view.ts";
 
 export type ReportTier = "junior" | "middle" | "senior" | "unknown";
 
@@ -295,7 +295,7 @@ export function buildPersonalReportLines(model: PersonalReportModel): PdfLine[] 
   if (!recommendation) {
     push(lines, "Сохранённой рекомендации для этой сессии нет.");
   } else {
-    push(lines, `Сохранена: ${recommendation.createdAt}. Это последняя рекомендация сессии маршрута, не новый расчёт.`);
+    push(lines, `Сохранена: ${recommendation.createdAt}. Это рекомендация, сохранённая не позже маршрута, не новый расчёт.`);
     if (tier === "junior") {
       push(lines, "Карточки профессий для 1–5 класса в отчёт не входят.");
     } else if (!recommendation.hypotheses.length) {
@@ -402,18 +402,20 @@ export async function loadPersonalReportModel(
   catalog: NormalizedCatalog,
 ): Promise<PersonalReportModel> {
   const sessionId = String(route.session_id);
+  const routeSavedAt = route.updated_at ?? null;
   const diagnosticResult = await query(
     `SELECT d.submitted_at, COUNT(a.id)::int AS answer_count
      FROM diagnostics d
      LEFT JOIN diagnostic_answers a ON a.diagnostic_id = d.id
      WHERE d.session_id = $1
+       AND ($2::timestamptz IS NULL OR d.submitted_at <= $2)
      GROUP BY d.id, d.submitted_at
      ORDER BY d.submitted_at DESC
      LIMIT 1`,
-    [sessionId],
+    [sessionId, routeSavedAt],
   );
   const diagnosticRow = diagnosticResult.rows[0];
-  const recommendationResult = await query(LATEST_RECOMMENDATION_SQL, [sessionId]);
+  const recommendationResult = await query(ROUTE_BOUND_RECOMMENDATION_SQL, [sessionId, routeSavedAt]);
   const names = new Map(catalog.professions.map((profession) => [profession.profession_id, profession.name]));
   const recommendation = assembleRecommendation(recommendationResult.rows[0] ?? null, (id) => names.get(id) ?? null);
   const grade = gradeOf(route.school_grade);
