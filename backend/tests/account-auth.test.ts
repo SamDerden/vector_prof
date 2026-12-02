@@ -703,3 +703,22 @@ test("postgres account deletion deletes owned sessions instead of unlinking them
   assert.match(source, /DELETE FROM audit_events/);
   assert.match(source, /DELETE FROM accounts WHERE id = \$1/);
 });
+
+
+test("injected shared auth budget survives recreation of the account API", async () => {
+  const store = createMemoryAccountStore();
+  const hits = new Map<string, number>();
+  const consumeAuthLimit = async (key: string, _seconds: number, max: number) => {
+    const count = hits.get(key) ?? 0;
+    if (count >= max) return false;
+    hits.set(key, count + 1);
+    return true;
+  };
+  for (let i = 0; i < 6; i++) {
+    const api = createAccountApi({ store, env, consumeAuthLimit });
+    const result = await api.login(request("http://localhost/api/auth/login", {
+      body: { email: "budget@example.test", password: PASSWORD },
+    }));
+    assert.equal(result.status, i < 5 ? 401 : 429);
+  }
+});
