@@ -322,10 +322,11 @@ export async function executeGenerate(input: {
      JOIN diagnostic_answers da
        ON da.diagnostic_id = d.id
      WHERE d.session_id = $1
+     ${parsedBody.data.diagnosticId ? "AND d.id = $2" : ""}
      GROUP BY d.id, d.submitted_at
-     ORDER BY d.submitted_at DESC
+     ORDER BY d.submitted_at DESC, d.id DESC
      LIMIT 1`,
-    [input.sessionId]
+    parsedBody.data.diagnosticId ? [input.sessionId, parsedBody.data.diagnosticId] : [input.sessionId]
   );
     if (!diagnostic.rowCount) {
     return {
