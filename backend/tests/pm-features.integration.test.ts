@@ -14,6 +14,8 @@ import { issueSessionProof,sessionProofCookieName } from '../lib/session-proof.t
 import { loadRuntimeCatalog } from '../lib/runtime-catalog.ts';
 import { buildFreezeIndex,validateFreezeEmbeddingIndex } from '../lib/ai/freeze-embedding.ts';
 import { educationRouteSchema,saveEducationRoute } from '../lib/education-route.ts';
+import { handleAccount } from '../lib/auth/account-store-pg.ts';
+import { requireExistingSession } from '../lib/session.ts';
 
 // Real PostgreSQL engine in WASM; no production connection or AI charges.
 test('PM features: migrations, owner isolation, retries, quotas, provider errors, PDF and feedback',async()=>{
@@ -38,6 +40,21 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
  const requestId=randomUUID();
  const cookie=`vector_auth_session=${token}; vector_csrf=${csrf}; ${sessionProofCookieName(session)}=${issueSessionProof(session)}`;
  const req=(body:any,opts:{cookie?:string;csrf?:string;url?:string;method?:string}={})=>new NextRequest(opts.url??'http://localhost/api/profession-assistant/message',{method:opts.method??'POST',headers:{cookie:opts.cookie??cookie,'x-csrf-token':opts.csrf??csrf,'x-session-id':session,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const authOnlyCookie=`vector_auth_session=${token}; vector_csrf=${csrf}`;
+ const restored=await requireExistingSession(req(undefined,{method:'GET',cookie:authOnlyCookie}));
+ assert.ok(!('error' in restored),'a second browser needs only the account login');
+ const proofOnlyCookie=`${sessionProofCookieName(session)}=${issueSessionProof(session)}`;
+ const denied=await requireExistingSession(req(undefined,{method:'GET',cookie:proofOnlyCookie}));
+ assert.ok('error' in denied);assert.equal(denied.error?.status,403);
+ await q("UPDATE sessions SET expires_at=now()-interval '1 day' WHERE id=$1",[session]);
+ const expiredAnonymous=await requireExistingSession(req(undefined,{method:'GET',cookie:authOnlyCookie}));
+ assert.ok(!('error' in expiredAnonymous),'account access survives anonymous expiry');
+ for(let i=0;i<6;i++){
+  const attempt=await handleAccount('login',new NextRequest('http://localhost/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'budget@example.invalid',password:'incorrect-password'})}));
+  assert.equal(attempt.status,i<5?401:429,'separate API objects share a database budget');
+ }
+ assert.equal((await q("SELECT * FROM request_budgets WHERE key LIKE 'auth:%'")).rowCount,1);
+
  const body={profession_id:profession,session_id:session,request_id:requestId,question:'А сколько учиться?'};
  let calls=0;
  const original=OpenAICompatibleClient.prototype.chat;
