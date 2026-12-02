@@ -946,3 +946,9 @@
 .route-feedback-fields select, .route-feedback-fields textarea { width: 100%; max-width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #8fa3bb; border-radius: 12px; font: inherit; background: #fff; color: #142d49; }
 .route-feedback-fields textarea { resize: vertical; }
 .route-actions [role="alert"] { color: #a32a34; overflow-wrap: anywhere; }
+
+/* AN-06: reserved image boxes; preserve artwork proportions on all screens. */
+.vector-direction-art:has(.vector-profession-image){position:relative;min-height:120px}
+.vector-direction-art .vector-profession-image{object-fit:contain;object-position:center}
+.vector-profession-hero .vector-profession-hero-image{position:relative;overflow:hidden}
+.vector-profession-hero-artwork{object-fit:contain;object-position:center}
