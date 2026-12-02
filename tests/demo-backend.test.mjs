@@ -9,8 +9,10 @@ test("demo and own sessions stay stable and separate",()=>{
   assert.match(source,/browserSessionId\(scope\)/);
   assert.doesNotMatch(source,/crypto\.randomUUID\(\)/);
 });
+const DIAGNOSTIC_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 function responseFor(path,response){
   if(typeof response==="function")return response(path);
+  if(path.endsWith("/api/diagnostic/submit")) return {status:201,body:JSON.stringify({diagnosticId:DIAGNOSTIC_ID,status:"submitted"})};
   return path.endsWith("/api/recommendations/generate")
     ?{status:201,body:JSON.stringify({summary:"ok",hypotheses:[],generation:{mode:"llm"}})}
     :{status:200,body:JSON.stringify({ok:true})};
@@ -72,10 +74,11 @@ test("profile interests and all six answers are sent to diagnostic",async()=>{
     await generateDemoWithBackend({dossier:dossier(2,2,answers),grade:10,track:"known_direction",clarificationAnswers:clarification});
     const track=browser.calls.find((call)=>call.url.endsWith("/api/track/select"));
     const diagnostic=browser.calls.find((call)=>call.url.endsWith("/api/diagnostic/submit"));
-    const clarify=browser.calls.find((call)=>call.url.endsWith("/api/clarification/submit"));
+    const generation=browser.calls.find((call)=>call.url.endsWith("/api/recommendations/generate"));
     assert.deepEqual(JSON.parse(track.init.body),{trackType:"explore",schoolGrade:2,demoStudentId:2});
-    assert.deepEqual(JSON.parse(diagnostic.init.body),{answers:[{questionId:"interest",answer:"животные"},{questionId:"q2",answer:false}]});
-    assert.deepEqual(JSON.parse(clarify.init.body),{answers:clarification});
+    assert.deepEqual(JSON.parse(diagnostic.init.body),{answers:[{questionId:"interest",answer:"животные"},{questionId:"q2",answer:false}],clarificationAnswers:clarification});
+    assert.deepEqual(JSON.parse(generation.init.body),{diagnosticId:DIAGNOSTIC_ID});
+    assert.equal(browser.calls.some(call=>call.url.endsWith("/api/clarification/submit")),false);
     assert.equal(browser.storage.getItem("X-Session-ID"),null);
     assert.equal(browser.storage.getItem("vector-session-demo-2"),null);
     assert.match(browser.tabStorage.getItem("vector-session-demo-2"),/^[0-9a-f-]{36}$/i);
@@ -91,16 +94,16 @@ test("UI keeps honest offline fallback when AI unavailable",async()=>{
   }
   const saved=await run((path)=>path.endsWith("/api/recommendations/generate")
     ?{status:201,body:JSON.stringify({summary:"Каталог",hypotheses:[{title:"Кружок"}],model:"retrieval_only",generation:{mode:"retrieval_only"}})}
-    :{status:200,body:JSON.stringify({ok:true})});
+    :responseFor(path));
   assert.equal(saved.result.summary,"Каталог");
   assert.match(saved.notice,/каталогу/);
   assert.doesNotMatch(saved.notice,/Предварительные рекомендации/);
   await assert.rejects(()=>run((path)=>path.endsWith("/api/recommendations/generate")
     ?{status:502,body:JSON.stringify({error:"AI service request failed"})}
-    :{status:200,body:JSON.stringify({ok:true})}),/Не удалось собрать рекомендации/);
+    :responseFor(path)),/Не удалось собрать рекомендации/);
   await assert.rejects(()=>run((path)=>path.endsWith("/api/recommendations/generate")
     ?{status:502,body:"<html>bad gateway</html>",type:"text/html"}
-    :{status:200,body:JSON.stringify({ok:true})}),/временно недоступен/);
+    :responseFor(path)),/временно недоступен/);
   assert.equal(page.includes("Предварительные рекомендации (без AI)"),false);
   assert.match(page,/demoAiError/);
   assert.match(page,/demoAiNotice/);
@@ -157,9 +160,9 @@ test("repeated 410 does not trigger unbounded session retries", async () => {
   } finally { browser.restore(); }
 });
 
-test("expiry during diagnostic, clarification, or generation restarts the complete flow once", async () => {
+test("expiry during atomic diagnostic or generation restarts the complete flow once", async () => {
   const { generateDemoWithBackend } = await import("../lib/demo-backend.ts");
-  for (const endpoint of ["/api/diagnostic/submit", "/api/clarification/submit", "/api/recommendations/generate"]) {
+  for (const endpoint of ["/api/diagnostic/submit", "/api/recommendations/generate"]) {
     let failures = 0;
     const browser = installBrowser({ handler: path => {
       if (path.endsWith(endpoint) && failures++ === 0) {
@@ -199,4 +202,16 @@ test("resume rotates an expired session without returning old recommendations", 
     assert.equal(restored.ok, false);
     assert.notEqual(browser.tabStorage.getItem("vector-session-demo-2"), original);
   } finally { browser.restore(); }
+});
+
+
+test("missing diagnostic ID stops generation instead of selecting another attempt", async () => {
+  const {generateDemoWithBackend}=await import("../lib/demo-backend.ts");
+  const browser=installBrowser({handler:path=>path.endsWith("/api/diagnostic/submit")
+    ? {status:201,body:JSON.stringify({status:"submitted"})}
+    : responseFor(path)});
+  try {
+    await assert.rejects(()=>generateDemoWithBackend({grade:7,track:"explore",diagnosticAnswers:[{questionId:"q1",answer:"science"}],clarificationAnswers:six(["1","2","3","4","5","6"])}),/не подтвердил сохранение диагностики/);
+    assert.equal(browser.calls.some(call=>call.url.endsWith("/api/recommendations/generate")),false);
+  } finally {browser.restore()}
 });
