@@ -304,14 +304,18 @@ export async function generateDemoWithBackend(input: {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (input.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     try {
-      await request("/api/diagnostic/submit", session, { answers });
-      await request("/api/clarification/submit", session, { answers: input.clarificationAnswers });
+      const diagnostic = await request<{ diagnosticId: string }>("/api/diagnostic/submit", session, {
+        answers, clarificationAnswers: input.clarificationAnswers,
+      });
+      if (typeof diagnostic.diagnosticId !== "string" || !diagnostic.diagnosticId) {
+        throw new Error("Сервер не подтвердил сохранение диагностики");
+      }
       const requestId = openGenerationRequest(scope, storage);
       const response = await fetchImpl(`${API_BASE}/api/recommendations/generate`, {
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json", "X-Session-ID": session, "Idempotency-Key": requestId },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ diagnosticId: diagnostic.diagnosticId }),
         signal: input.signal,
       });
       if (response.status === 410) {
