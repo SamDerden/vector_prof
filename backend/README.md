@@ -80,7 +80,7 @@ npm run e2e:storage
 npm run e2e:mocks
 ```
 
-`e2e:storage` требует запущенный API и PostgreSQL; создаёт новые сессии и не удаляет данные. `e2e:mocks:persist` записывает 15 мок-диагностик через API; `--ai=3` вызывает GigaChat только для учеников 2, 8 и 15.
+`e2e:storage` требует запущенный API и PostgreSQL; создаёт новые тестовые сессии и не удаляет данные. Оба live-скрипта хранят proof-cookie отдельно для каждой сессии, передают Idempotency-Key и ждут HTTP 202 до завершения задания. Для удалённого стенда необходимо явно установить `E2E_CONFIRM_REMOTE_WRITES=true`; старые серверы запрещены. `node scripts/run-mock-students.mjs --persist --ai=15` проверяет все 15 демопрофилей с указанием класса и `demoStudentId`. Перед AI требуется `E2E_CLARIFICATIONS_FILE` — JSON-объект с ключами student_id и шестью утверждёнными синтетическими ответами `{questionId, answer}` для каждого профиля. Без фикстуры AI не запускается. Не считать успешный HTTP-ответ доказательством качества гипотез.
 
 Smoke API (нужен запущенный `npm run dev` и миграции):
 
