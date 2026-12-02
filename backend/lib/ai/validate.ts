@@ -190,8 +190,11 @@ export function validateResponse(rawText: string, ctx: ValidationContext): Valid
 
   if ("hypotheses" in data) {
     let relatedPathSelected = false;
+    const seenProfessions = new Set<string>();
     data.hypotheses.forEach((hypothesis, index) => {
       const field = `hypotheses[${index}]`;
+      if (seenProfessions.has(hypothesis.profession_id)) errors.push(`${field}: повторяющийся profession_id`);
+      seenProfessions.add(hypothesis.profession_id);
       if (!ctx.catalogProfessionIds.has(hypothesis.profession_id)) {
         errors.push(`${field}: профессии ${hypothesis.profession_id} нет в каталоге`);
       }
