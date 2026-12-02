@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { sessionProofEnforced } from "@/lib/session";
+import { productionDeliveryReady } from "@/lib/auth/email-delivery";
+import { registrationOpen } from "@/lib/auth/account-api";
+import { sessionProofConfigured, sessionProofEnforced } from "@/lib/session";
 import { logEvent } from "@/lib/observe";
+import { missingProductionConfig } from "@/lib/runtime-config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +28,10 @@ export async function GET() {
       aiConfigured: aiConfigured(),
       readiness: {
         sessionProofEnforced: sessionProofEnforced(),
+        sessionProofConfigured: sessionProofConfigured(),
+        registrationOpen: registrationOpen(process.env),
+        emailDeliveryReady: productionDeliveryReady(process.env),
+        missingConfigNames: missingProductionConfig(),
         embeddingsConfigured: Boolean(process.env.LLM_EMBEDDINGS_MODEL),
         generationWorker: "external-process",
         rateLimit: "database-budgets-and-per-process",
@@ -40,6 +47,10 @@ export async function GET() {
         aiConfigured: aiConfigured(),
         readiness: {
           sessionProofEnforced: sessionProofEnforced(),
+          sessionProofConfigured: sessionProofConfigured(),
+          registrationOpen: registrationOpen(process.env),
+          emailDeliveryReady: productionDeliveryReady(process.env),
+          missingConfigNames: missingProductionConfig(),
           embeddingsConfigured: Boolean(process.env.LLM_EMBEDDINGS_MODEL),
           generationWorker: "external-process",
           rateLimit: "database-budgets-and-per-process",

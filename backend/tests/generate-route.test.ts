@@ -10,6 +10,7 @@ import {
 } from "../lib/sofi-generate.ts";
 import type { SofiModuleResult } from "../lib/sofi-adapter.ts";
 import type { SofiPipelineInput } from "../lib/sofi-pipeline.ts";
+import { getClarificationQuestions } from "../lib/catalog-data.ts";
 
 const SESSION_A = "11111111-1111-4111-8111-111111111111";
 const SESSION_B = "22222222-2222-4222-8222-222222222222";
@@ -771,4 +772,27 @@ test("an empty professions table uses freeze ids and does not return 503", async
   assert.equal(hypotheses.length, 1);
   assert.equal(hypotheses[0].professionId, "prof_004");
   assert.equal(JSON.stringify(outcome.body).includes(ENERGY_ID), false);
+});
+
+test("diagnostic plus six stored clarifications still generate", async () => {
+  const questions = getClarificationQuestions();
+  assert.equal(questions.length >= 6, true);
+  const clarifications = questions.slice(0, 6).map((question) => ({
+    questionId: question.question_id,
+    answer: question.options[0]?.value ?? "no_constraints",
+  }));
+  const harness = createHarness({
+    [SESSION_A]: {
+      grade: 10,
+      municipality: "Екатеринбург",
+      diagnostic: [{ questionId: "q1", answer: "техника", questionnaire: "Билет в будущее (10 класс)" }],
+      clarifications,
+    },
+  });
+  const outcome = await executeGenerate({ sessionId: SESSION_A, body: {}, deps: harness.deps });
+  assert.equal(outcome.ok, true);
+  if (!outcome.ok) return;
+  assert.equal(outcome.status, 201);
+  const input = harness.pipelineInput();
+  assert.equal((input?.prepared.normalizedAnswers.length ?? 0) >= 1, true);
 });

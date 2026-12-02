@@ -68,7 +68,9 @@ export function emailTransportPlan(env: NodeJS.ProcessEnv): EmailPlan {
 
 export function productionDeliveryReady(env: NodeJS.ProcessEnv) {
   const plan = emailTransportPlan(env);
-  return plan.transport === "http" || plan.transport === "smtp";
+  if (plan.transport === "http") return true;
+  if (plan.transport === "smtp") return Boolean(plan.user && plan.password);
+  return false;
 }
 
 async function wait(ms: number) {
