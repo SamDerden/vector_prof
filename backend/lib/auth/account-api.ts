@@ -269,7 +269,7 @@ function validEmail(email: string) {
 }
 
 function validPassword(password: unknown): password is string {
-  return typeof password === "string" && password.length >= 8 && password.length <= 128;
+  return typeof password === "string" && password.length >= 10 && password.length <= 128;
 }
 
 function userView(account: AccountRecord) {
