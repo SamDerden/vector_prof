@@ -394,6 +394,6 @@ test("FE-09: картинки идут через next/image, оптимизат
   assert.match(page, /import \{imageSize\} from "@\/lib\/image-sizes"/);
   const sizes = readFileSync(new URL("../lib/image-sizes.ts", import.meta.url), "utf8");
   assert.match(sizes, /"\/assets\/professions\//);
-  // Hero грузится первым: priority + fill.
-  assert.match(page, /<Image src="\/assets\/hero-approved-characters\.png" alt="Школьники на фоне города" fill priority/);
+  // Чистый исходник hero загружается первым; натуральные размеры сохраняют пропорции.
+  assert.match(page, /<Image src="\/assets\/hero-clean\.png"[^>]*width=\{1344\} height=\{876\}[^>]*priority/);
 });
