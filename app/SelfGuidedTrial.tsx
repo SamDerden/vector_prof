@@ -19,6 +19,7 @@ type Props = {
   grade: number;
   /** Просьба открыть связанную региональную пробу, если она есть. */
   onOpenTrial?: (trialId: string) => void;
+  onOpenRoute?: () => void;
 };
 
 type State =
@@ -28,7 +29,7 @@ type State =
   | { kind: "hidden" }
   | { kind: "error"; message: string };
 
-export default function SelfGuidedTrial({ professionId, professionName, grade, onOpenTrial }: Props) {
+export default function SelfGuidedTrial({ professionId, professionName, grade, onOpenTrial, onOpenRoute }: Props) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const supported = selfGuidedSupported(grade) && Boolean(professionId);
 
@@ -117,6 +118,7 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
       </dl>
 
       <div className="self-guided-actions">
+        {onOpenRoute && <button type="button" className="pill outline small" onClick={onOpenRoute}>К моему маршруту →</button>}
         {step.resourceUrl && (
           <a className="pill outline small" href={step.resourceUrl} target="_blank" rel="noopener noreferrer">
             Проверенный образовательный ресурс ↗

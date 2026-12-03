@@ -1006,3 +1006,6 @@ main>.hero .hero-copy{width:auto;min-width:0}main>.hero .hero-actions{flex-wrap:
   .demo-quiz-screen .demo-quiz-actions{margin:8px 0 0}
   .demo-quiz-screen .demo-quiz-actions .pill{min-height:44px;padding-block:10px}
 }
+
+/* Обратимая навигация профессионального маршрута. */
+.vector-category-switch,.vector-journey-nav-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.vector-category-switch{margin:0 0 20px}.vector-category-switch .pill,.vector-journey-nav-actions .pill{white-space:normal;max-width:100%}.vector-profession-route-action{margin:18px 0 0;justify-content:center}@media(max-width:600px){.vector-category-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.vector-category-switch .pill{width:100%;font-size:13px;padding:10px 8px}.vector-journey-nav-actions{width:100%}.vector-journey-nav-actions .pill{flex:1 1 100%}}
