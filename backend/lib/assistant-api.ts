@@ -24,11 +24,12 @@ export async function assistantPost(request: NextRequest) {
  try {
   const {result,metrics}=await collectAssistantMetrics(()=>assistantPostCore(request));
   // Do not write to DB for unauthenticated/invalid requests or disclosures.
+  const response=result??jsonError("assistant_internal_error",500);
   if(metrics["assistant.request.owned"]) {
-   metrics["assistant.http."+result.status]=1;
+   metrics["assistant.http."+response.status]=1;
    await persistAssistantMetrics(metrics).catch(()=>logEvent("assistant_metrics_write_failed",{}));
   }
-  return result;
+  return response;
  } catch(error) {return handleError(error);}
 }
 
