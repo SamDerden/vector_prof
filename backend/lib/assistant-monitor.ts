@@ -1,11 +1,12 @@
 import { timingSafeEqual, createHash } from "node:crypto";
 import { query } from "./db";
 import { readMetrics } from "./observe";
+import { canarySettings } from "./assistant-canary";
 import { NextResponse, type NextRequest } from "next/server";
 
 const bounds=[5,10,25,50,100,200,500,1000,2500,5000,10000,30000,60000];
 type Metrics=Record<string,number>;
-const allowed=/^assistant\.(?:request\.owned|http\.[1-5]\d\d|ood\.(?:attempt|rule\.(?:relevant|out_of_domain|needs_clarification)|model\.(?:relevant|out_of_domain|needs_clarification)|agree|disagree|fallback|error|timeout|version_or_acceptance_mismatch|confidence\.[0-9]|reason\.(?:class_prediction|low_confidence)|context_used|context_not_reported_or_empty)|security\.block|guard\.(?:calls|approved|rejected|unavailable|unverified_quantity|unverified_named_entity|generated_link_or_contact)|generation\.calls|generation_or_guard_error|gateway\.(?:reported_cost_usd|cost_reported|cost_unreported|prompt_tokens|completion_tokens|total_tokens|usage_reported|usage_unreported)|status\.(?:success|out_of_domain|needs_clarification|insufficient_data)|quota\.(?:profession|daily)|(?:ood|guard|generation|total)\.(?:duration\.(?:count|sum_ms|max_ms)|le_\d{1,5}))$/;
+const allowed=/^assistant\.(?:request\.owned|http\.[1-5]\d\d|ood\.(?:attempt|rule\.(?:relevant|out_of_domain|needs_clarification)|model\.(?:relevant|out_of_domain|needs_clarification)|agree|disagree|fallback|error|timeout|version_or_acceptance_mismatch|confidence\.[0-9]|reason\.(?:class_prediction|low_confidence)|context_used|context_not_reported_or_empty|canary\.(?:invalid_config|selected|control|enforced|not_eligible))|security\.block|guard\.(?:calls|approved|rejected|unavailable|unverified_quantity|unverified_named_entity|generated_link_or_contact)|generation\.calls|generation_or_guard_error|gateway\.(?:reported_cost_usd|cost_reported|cost_unreported|prompt_tokens|completion_tokens|total_tokens|usage_reported|usage_unreported)|status\.(?:success|out_of_domain|needs_clarification|insufficient_data)|quota\.(?:profession|daily)|(?:ood|guard|generation|total)\.(?:duration\.(?:count|sum_ms|max_ms)|le_\d{1,5}))$/;
 export async function persistAssistantMetrics(values:Metrics) {
  const filtered=Object.fromEntries(Object.entries(values).filter(([k,v])=>allowed.test(k)&&Number.isFinite(v)&&v>=0));
  if(!Object.keys(filtered).length)return;
@@ -26,6 +27,7 @@ export function summarizeAssistantMetrics(m:Metrics,previous:Metrics={}) {
  const ratio=(n:number,d:number)=>d?n/d:null;
  const rates={fallback:ratio(val("ood.fallback"),val("ood.attempt")),ood_error:ratio(val("ood.error"),val("ood.attempt")),shadow_disagreement:ratio(val("ood.disagree"),val("ood.disagree")+val("ood.agree")),guard_failure:ratio(val("guard.rejected")+val("guard.unavailable"),val("generation.calls")),http_429:ratio(val("http.429"),val("request.owned")),http_5xx:ratio(Object.entries(m).filter(([k])=>/^assistant\.http\.5\d\d$/.test(k)).reduce((n,[,v])=>n+v,0),val("request.owned"))};
  if(val("ood.version_or_acceptance_mismatch")>0)alerts.push("model_version_or_acceptance_mismatch");
+ if(val("ood.canary.invalid_config")>0||val("ood.canary.not_eligible")>0)alerts.push("canary_not_eligible");
  if(val("ood.attempt")>=20&&(rates.fallback??0)>.05)alerts.push("fallback_rate_high");
  if(val("ood.attempt")>=20&&(rates.ood_error??0)>.02)alerts.push("ood_error_rate_high");
  if(val("ood.attempt")>=20&&(rates.shadow_disagreement??0)>.20)alerts.push("shadow_disagreement_high");
@@ -52,7 +54,7 @@ export async function assistantMonitor(request:NextRequest) {
   const recent=hourly[now.toISOString()]??{},prev=hourly[new Date(now.getTime()-3600000).toISOString()]??{};
   let model:{status:string;version?:string;accepted?:boolean}={status:"not_configured"};
   const mode=process.env.ASSISTANT_OOD_MODE??"rules";
-  if(mode==="shadow"||mode==="enforce"){
+  if(mode==="shadow"||mode==="enforce"||mode==="canary"){
    try{
     const url=new URL(process.env.ASSISTANT_OOD_URL??"");
     if(!["http:","https:"].includes(url.protocol)||url.username||url.password||!(url.hostname.endsWith(".railway.internal")||url.hostname==="127.0.0.1"||url.hostname==="localhost"))throw Error("private_health_required");
@@ -64,8 +66,9 @@ export async function assistantMonitor(request:NextRequest) {
    }catch{model={status:"unavailable"};}
   }
   const summary=summarizeAssistantMetrics(recent,prev);
-  if(["shadow","enforce"].includes(mode)&&model.status!=="ok")summary.alerts.push("ood_health_unavailable");
+  if(["shadow","enforce","canary"].includes(mode)&&model.status!=="ok")summary.alerts.push("ood_health_unavailable");
   if(mode==="enforce"&&(!model.accepted||model.version!==process.env.ASSISTANT_OOD_ACCEPTED_VERSION))summary.alerts.push("enforce_not_accepted");
+  if(mode==="canary"&&(!canarySettings(process.env)||!model.accepted||model.version!==process.env.ASSISTANT_OOD_ACCEPTED_VERSION))summary.alerts.push("canary_not_accepted");
   return NextResponse.json({mode,model,summary,hourly,process_local:Object.fromEntries(Object.entries(readMetrics()).filter(([k])=>allowed.test(k))),scope:"hourly anonymous aggregates, histogram upper bounds; no verified live quality"},{headers});
  }catch{return NextResponse.json({error:"monitor_unavailable"},{status:503,headers});}
 }

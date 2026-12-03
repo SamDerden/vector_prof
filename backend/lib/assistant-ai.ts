@@ -1,8 +1,9 @@
 import { classifyQuestion, instructionAttack, ASSISTANT_POLICY_VERSION } from './assistant-policy';
 import { logEvent, countMetric, observeDuration } from './observe';
+import { canarySettings, canarySelected } from './assistant-canary';
 
 export type OodLabel = 'relevant'|'out_of_domain'|'needs_clarification';
-export type AssistantContext = {question:string;profession_id:string;grade:number;history:Array<{question:string;answer:string}>;professionName?:string};
+export type AssistantContext = {question:string;profession_id:string;grade:number;history:Array<{question:string;answer:string}>;professionName?:string;ownerKey?:string};
 export type ExternalSource = {id:string;title:string;url:string;accessed_at:string;verified:false};
 export type ExternalSearchTopic = 'salary' | 'vacancies' | 'cost' | 'admission_dates' | 'current_information';
 
@@ -20,7 +21,10 @@ export async function classifyAssistant(input:AssistantContext,env:NodeJS.Proces
  const rule=classifyQuestion(input.question,{professionName:input.professionName,history:input.history});
  const mode=env.ASSISTANT_OOD_MODE??'rules';
  countMetric('assistant.ood.rule.'+rule);
- if(rule==='out_of_domain' || !['shadow','enforce'].includes(mode))return rule;
+ if(rule==='out_of_domain' || !['shadow','enforce','canary'].includes(mode))return rule;
+ const canary=mode==='canary'?canarySettings(env):null;
+ const selected=mode==='canary'&&canarySelected(input.ownerKey,canary);
+ if(mode==='canary')countMetric(!canary?'assistant.ood.canary.invalid_config':selected?'assistant.ood.canary.selected':'assistant.ood.canary.control');
  const started=Date.now();
  countMetric('assistant.ood.attempt');
  if(!env.ASSISTANT_OOD_URL){countMetric('assistant.ood.fallback');return rule;}
@@ -52,6 +56,14 @@ export async function classifyAssistant(input:AssistantContext,env:NodeJS.Proces
     latency_ms: Math.round(data.latency_ms), agreement: label === rule, policy_version:ASSISTANT_POLICY_VERSION});
   if (env.ASSISTANT_OOD_MODE === 'enforce' && data.accepted &&
       env.ASSISTANT_OOD_ACCEPTED_VERSION === data.model_version) return label;
+  if(mode==='canary') {
+   if(canary&&data.accepted&&data.model_version===canary.version&&data.contract_version==='1.1'){
+    if(selected){countMetric('assistant.ood.canary.enforced');return label;}
+    return rule;
+   }
+   countMetric('assistant.ood.version_or_acceptance_mismatch');
+   countMetric('assistant.ood.canary.not_eligible');
+  }
   if(mode==='shadow')return rule; // Shadow is not a fallback.
   if(mode==='enforce')countMetric('assistant.ood.version_or_acceptance_mismatch');
  } catch(error) {

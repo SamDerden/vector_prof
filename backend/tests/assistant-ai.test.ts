@@ -144,3 +144,44 @@ test('malformed UTF-8 rejected before JSON interpretation',async()=>{
  assert.equal(externalSearchTopic('А сколько получают?'),'salary');
  assert.equal(restrictJuniorAnswer(7,'А сколько получают?'),true);
 });
+
+import { canaryBucket, canarySelected, canarySettings } from '../lib/assistant-canary.ts';
+test('canary stages are stable, nested and require explicit approval',()=>{
+ const seed='fixture-only-canary-seed-'.repeat(2);
+ const env={ASSISTANT_OOD_ACCEPTED_VERSION:'candidate',ASSISTANT_OOD_RELEASE_APPROVED_VERSION:'candidate',ASSISTANT_OOD_CANARY_SEED:seed,ASSISTANT_OOD_CANARY_BPS:'500'};
+ assert.ok(canarySettings(env));
+ assert.equal(canarySettings({...env,ASSISTANT_OOD_CANARY_BPS:'1'}),null);
+ assert.equal(canarySettings({...env,ASSISTANT_OOD_RELEASE_APPROVED_VERSION:'other'}),null);
+ assert.equal(canarySettings({...env,ASSISTANT_OOD_CANARY_SEED:''}),null);
+ let count=0;
+ for(let i=0;i<10000;i++){
+  const owner='account:fixture-'+i;
+  const b=canaryBucket(owner,seed);
+  assert.equal(b,canaryBucket(owner,seed));
+  if(canarySelected(owner,canarySettings(env))){
+   count++;
+   assert.ok(canarySelected(owner,canarySettings({...env,ASSISTANT_OOD_CANARY_BPS:'1000'})));
+  }
+ }
+ assert.ok(count>=400&&count<=600,'synthetic distribution not grossly skewed');
+});
+test('unaccepted or mismatched canary always preserves rules; control group is shadow',async()=>{
+ const seed='fixture-only-canary-seed-'.repeat(2);
+ const base={ASSISTANT_OOD_MODE:'canary',ASSISTANT_OOD_URL:'http://model.test',ASSISTANT_OOD_ACCEPTED_VERSION:'candidate',ASSISTANT_OOD_RELEASE_APPROVED_VERSION:'candidate',ASSISTANT_OOD_CANARY_SEED:seed,ASSISTANT_OOD_CANARY_BPS:'500'};
+ const owners=Array.from({length:200},(_,i)=>'account:fixture-'+i);
+ const chosen=owners.find(k=>canarySelected(k,canarySettings(base)))!;
+ const control=owners.find(k=>!canarySelected(k,canarySettings(base)))!;
+ assert.ok(chosen&&control);
+ const response=(accepted=true,model_version='candidate',contract_version='1.1')=>async(_url:any,options?:RequestInit)=>{
+  const body=JSON.parse(String(options?.body));
+  assert.equal('ownerKey' in body,false);assert.equal('owner_key' in body,false);
+  return Response.json({label:'out_of_domain',action:'redirect',confidence:.9,latency_ms:2,accepted,model_version,contract_version});
+ };
+ assert.equal(await classifyAssistant({...context,ownerKey:chosen},base,response(false)),'relevant');
+ assert.equal(await classifyAssistant({...context,ownerKey:chosen},base,response(true,'wrong')),'relevant');
+ assert.equal(await classifyAssistant({...context,ownerKey:chosen},{...base,ASSISTANT_OOD_RELEASE_APPROVED_VERSION:''},response()),'relevant');
+ assert.equal(await classifyAssistant({...context,ownerKey:chosen},base,response(true,'candidate','99')),'relevant');
+ assert.equal(await classifyAssistant({...context,ownerKey:control},base,response()),'relevant');
+ assert.equal(await classifyAssistant({...context,ownerKey:chosen},base,response()),'out_of_domain');
+ assert.equal(await classifyAssistant({...context,ownerKey:chosen},{...base,ASSISTANT_OOD_MODE:'shadow'},response()),'relevant');
+});

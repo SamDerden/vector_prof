@@ -135,7 +135,7 @@ async function assistantPostCore(request:NextRequest) {
   const history=await query(`SELECT question,answer FROM assistant_messages WHERE conversation_id=$1
    AND status IN ('success','insufficient_data') AND created_at>now()-($2*interval '1 day') ORDER BY created_at DESC,id DESC LIMIT 3`,[conversationId,retention]);
   const pastTurns=history.rows.reverse().map(h=>({question:String(h.question),answer:String(h.answer)}));
-  const classification=await classifyAssistant({question:body.question,profession_id:body.profession_id,grade,history:pastTurns,professionName:profession.name});
+  const classification=await classifyAssistant({question:body.question,profession_id:body.profession_id,grade,history:pastTurns,professionName:profession.name,ownerKey});
   let status: string=classification==='relevant'?'success':classification;
   let answer=classification==='out_of_domain'?'Я помогу разобраться в этой профессии, обучении и первых пробах. Что из этого тебе интересно?':'Уточни, пожалуйста, что ты хочешь узнать об этой профессии.';
   let sources: AssistantSource[]=[];
