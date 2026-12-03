@@ -36,6 +36,7 @@ export async function parseAndStoreImport(
     declaredType: string | null;
     grade: number;
     provenance: Exclude<GradeProvenance, "unknown">;
+    parsedDocument?: BvbImportDocument;
   },
 ): Promise<
   | { ok: true; importId: string; document: BvbImportDocument; profileReadiness: ProfileReadiness }
@@ -51,7 +52,7 @@ export async function parseAndStoreImport(
       message: "Confirmed grade does not match the session profile",
     };
   }
-  const document = await parseBvbPdf({
+  const document = input.parsedDocument ?? await parseBvbPdf({
     bytes: input.bytes,
     declaredType: input.declaredType,
     uploadId: randomUUID(),

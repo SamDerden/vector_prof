@@ -278,11 +278,11 @@ export function startGenerationWorker(deps: WorkerDeps): () => Promise<void> {
       try {
         const worked = await runGenerationOnce(workerDeps);
         if (abort.signal.aborted) break;
-        if (!worked) await sleep(deps.idleMs ?? 1000, abort.signal);
+        if (!worked) await waitForWorkerPoll(deps.idleMs ?? 1000, abort.signal);
       } catch (error) {
         console.error("generation worker stopped a cycle", error instanceof Error ? error.name : "unknown");
         if (abort.signal.aborted) break;
-        await sleep(deps.idleMs ?? 1000, abort.signal);
+        await waitForWorkerPoll(deps.idleMs ?? 1000, abort.signal);
       }
     }
   })());
@@ -292,13 +292,14 @@ export function startGenerationWorker(deps: WorkerDeps): () => Promise<void> {
   };
 }
 
-function sleep(ms: number, signal: AbortSignal) {
+export function waitForWorkerPoll(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
     const finish = () => {
       clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
       resolve();
     };
+    const timer = setTimeout(finish, ms);
     if (signal.aborted) finish();
     else signal.addEventListener("abort", finish, { once: true });
   });
