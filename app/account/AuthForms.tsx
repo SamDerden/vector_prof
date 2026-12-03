@@ -427,7 +427,6 @@ export function AuthPanel({
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   autoComplete="new-password"
-                  placeholder={`${PASSWORD_MIN}–128 символов`}
                   disabled={busy}
                   required
                 />
