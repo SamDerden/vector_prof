@@ -5,9 +5,9 @@ import { z } from "zod";
 import { isMissingSchemaError, query } from "./db";
 import { jsonError } from "./http";
 import { interpretSessionRow, SESSION_EXPIRY_SQL, SESSION_ID_SQL } from "./session-lifetime.ts";
-import { ownsAnonymousSession, sessionProofCookieName, sessionProofEnforced } from "./session-proof.ts";
+import { ownsAnonymousSession, sessionProofConfigured, sessionProofCookieName, sessionProofEnforced } from "./session-proof.ts";
 
-export { sessionProofEnforced };
+export { sessionProofConfigured, sessionProofEnforced };
 
 export const sessionIdSchema = z.string().uuid();
 
@@ -28,6 +28,9 @@ export function readSessionId(request: NextRequest) {
 
 export function authorizeSessionOwnership(request: NextRequest, sessionId: string) {
   if (!sessionProofEnforced()) return null;
+  if (!sessionProofConfigured()) {
+    return jsonError("Session ownership is not configured", 503);
+  }
   const proof = request.cookies.get(sessionProofCookieName(sessionId))?.value;
   if (!ownsAnonymousSession(sessionId, proof)) {
     return jsonError("Session ownership verification required", 403);

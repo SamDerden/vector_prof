@@ -24,6 +24,24 @@ test("email transport stays closed in production until http or smtp is configure
     SMTP_PORT: "2525",
     SMTP_FROM: "vector@example.test",
   }).transport, "smtp");
+  assert.equal(productionDeliveryReady({
+    NODE_ENV: "production",
+    AUTH_EMAIL_TRANSPORT: "smtp",
+    SMTP_HOST: "smtp.mail.ru",
+    SMTP_PORT: "465",
+    SMTP_SECURE: "true",
+    SMTP_FROM: "vector@example.test",
+  }), false);
+  assert.equal(productionDeliveryReady({
+    NODE_ENV: "production",
+    AUTH_EMAIL_TRANSPORT: "smtp",
+    SMTP_HOST: "smtp.mail.ru",
+    SMTP_PORT: "465",
+    SMTP_SECURE: "true",
+    SMTP_FROM: "vector@example.test",
+    SMTP_USER: "vector@example.test",
+    SMTP_PASSWORD: "app-password",
+  }), true);
 });
 
 test("http delivery retries and does not put the code into the error", async () => {

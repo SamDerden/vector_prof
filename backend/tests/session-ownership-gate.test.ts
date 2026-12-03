@@ -17,6 +17,27 @@ function requestWithProof(proof: string | null): NextRequest {
   } as unknown as NextRequest;
 }
 
+test("missing SESSION_PROOF_SECRET is 503 even when SESSION_SECRET is set", async () => {
+  const oldFlag = process.env.SESSION_PROOF_ENFORCED;
+  const oldSecret = process.env.SESSION_PROOF_SECRET;
+  const oldLegacy = process.env.SESSION_SECRET;
+  try {
+    process.env.SESSION_PROOF_ENFORCED = "true";
+    delete process.env.SESSION_PROOF_SECRET;
+    process.env.SESSION_SECRET = "x".repeat(48);
+    const denied = authorizeSessionOwnership(requestWithProof(null), ID);
+    assert.equal(denied?.status, 503);
+    assert.equal((await denied?.json() as { error: string }).error, "Session ownership is not configured");
+  } finally {
+    if (oldFlag === undefined) delete process.env.SESSION_PROOF_ENFORCED;
+    else process.env.SESSION_PROOF_ENFORCED = oldFlag;
+    if (oldSecret === undefined) delete process.env.SESSION_PROOF_SECRET;
+    else process.env.SESSION_PROOF_SECRET = oldSecret;
+    if (oldLegacy === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = oldLegacy;
+  }
+});
+
 test("protected mode rejects a known UUID without its ownership cookie", () => {
   const oldFlag = process.env.SESSION_PROOF_ENFORCED;
   const oldSecret = process.env.SESSION_PROOF_SECRET;

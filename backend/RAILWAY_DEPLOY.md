@@ -2,6 +2,32 @@
 
 The backend service builds from `/backend` and runs `npm run db:migrate` before startup. Health endpoint: `/api/health`.
 
+## Обязательные переменные Backend
+
+Не печатать значения секретов. `SESSION_SECRET` кодом ownership **не читается**.
+
+Production включает проверку владельца сессии (`NODE_ENV=production`), даже без `SESSION_PROOF_ENFORCED`.
+
+- `SESSION_PROOF_SECRET` — не короче 32 байт UTF-8. Без неё `POST /api/track/select` и генерация отвечают `503 Session ownership is not configured`.
+- `DATABASE_URL`
+- `NODE_ENV=production`
+
+Регистрация в production закрыта, пока не заданы **все** пункты:
+
+- `AUTH_REGISTRATION_ENABLED=true` только после рабочего SMTP;
+- `AUTH_CHALLENGE_SECRET` — отдельный длинный секрет;
+- `AUTH_EMAIL_TRANSPORT=smtp`;
+- `SMTP_HOST=smtp.mail.ru`;
+- `SMTP_PORT=465`;
+- `SMTP_SECURE=true`;
+- `SMTP_FROM` — адрес отправителя Mail.ru;
+- `SMTP_USER` — тот же ящик;
+- `SMTP_PASSWORD` — пароль приложения Mail.ru.
+
+Frontend: `BACKEND_INTERNAL_URL` на внутренний URL backend, браузер ходит на тот же origin через rewrite `/api`. Cookie `SameSite=strict; Secure`. Отдельный публичный URL backend без proxy не получит proof-cookie.
+
+После смены переменных нужен redeploy Backend. Значения в Git не класть.
+
 ## Синхронизация каталога PostgreSQL
 
 Канонический источник: `backend/data/export/navigator.json`, версия `data_freeze_1_json_v1`. Старый граф не используется для импорта.
