@@ -397,3 +397,13 @@ test("FE-09: картинки идут через next/image, оптимизат
   // Чистый исходник hero загружается первым; натуральные размеры сохраняют пропорции.
   assert.match(page, /<Image src="\/assets\/hero-clean\.png"[^>]*width=\{1344\} height=\{876\}[^>]*priority/);
 });
+
+
+test("Профпробы сохраняются в маршруте, а не только в состоянии компонента", () => {
+  assert.doesNotMatch(page, /setPlannedTrials/);
+  for (const id of ["trial", "selectedTrial"]) {
+    assert.ok(page.includes('toggleRouteSaved(String('+id+'.id))'), id);
+    assert.ok(page.includes('routeSaved.includes(String('+id+'.id))'), id);
+  }
+  assert.match(page, /function toggleRouteSaved\(id:string\)[^\n]*writeLocalRoute[^\n]*rememberRoute\(\)/);
+});
