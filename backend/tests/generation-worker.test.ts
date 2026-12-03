@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getEventListeners } from "node:events";
 
 import {
   generationInputHash,
@@ -9,6 +10,7 @@ import {
 } from "../lib/generation-jobs.ts";
 import {
   runGenerationOnce,
+  waitForWorkerPoll,
   startGenerationWorker,
   WORKER_ATTACH_SQL,
   WORKER_CLAIM_SQL,
@@ -559,4 +561,19 @@ test("a restarted worker picks up the pending job left by the previous process",
   await restarted();
   assert.equal(calls, 2);
   assert.equal(store.jobs().some((item) => item.client_request_id === REQUEST_B && item.attempt_count > 0), true);
+});
+
+
+test("idle worker polling releases abort listeners on every completed wait", async () => {
+  const controller = new AbortController();
+  for (let i=0;i<25;i++){
+    await waitForWorkerPoll(1,controller.signal);
+    assert.equal(getEventListeners(controller.signal,"abort").length,0);
+  }
+  const pending=waitForWorkerPoll(60000,controller.signal);
+  assert.equal(getEventListeners(controller.signal,"abort").length,1);
+  controller.abort();
+  await pending;
+  assert.equal(getEventListeners(controller.signal,"abort").length,0);
+  await waitForWorkerPoll(60000,controller.signal);
 });

@@ -1,6 +1,12 @@
 name: Responsive visual and interaction smoke tests
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'lib/**'
+      - 'tests/responsive-smoke.mjs'
+      - '.github/workflows/responsive-smoke.yml'
   push:
     branches: [main]
     paths:

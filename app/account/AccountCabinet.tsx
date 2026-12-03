@@ -327,9 +327,9 @@ export function AccountCabinet({ onSignedOut }: Props) {
                             className="pill outline small"
                             onClick={() => {
                               adoptOwnSessionId(session.id, { grade: session.grade });
-                              setActionNotice("Сессия выбрана для этого браузера. Открываем главную страницу…");
+                              setActionNotice("Открываем сохранённую диагностику…");
                               window.setTimeout(() => {
-                                window.location.href = "/";
+                                window.location.href = "/?resume=1";
                               }, 600);
                             }}
                           >

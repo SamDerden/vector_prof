@@ -16,7 +16,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
  */
 const base = (process.env.TEST_BASE_URL || 'http://127.0.0.1:3001').replace(/\/$/, '');
 const accountPath = process.env.TEST_ACCOUNT_PATH || '/account';
-const sizes = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920, 2560];
+const sizes = [320, 375, 390, 430, 768, 1024, 1280, 1366, 1440, 1920, 2560];
 const failures = [];
 await mkdir('test-results/responsive', { recursive: true });
 // В песочнице без браузера скрипт запускается только через `node --test` по ошибке:
@@ -65,7 +65,7 @@ async function check(page, width, label, { buttons = true } = {}) {
 }
 
 for (const width of sizes) {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width, height: width===1366 ? 768 : 900 }, deviceScaleFactor: 1 });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   try {
@@ -73,18 +73,22 @@ for (const width of sizes) {
     if (!response?.ok()) failures.push(`${width}: главная HTTP ${response?.status()}`);
     await page.screenshot({ path: `test-results/responsive/home-${width}.png`, fullPage: true });
     await check(page, width, 'главная');
+    const hero = page.locator('.hero-image img');
+    if (await hero.count() !== 1 || !(await hero.evaluate(img => img.complete && img.naturalWidth > 0 && (img.currentSrc.includes('hero-clean.png') || img.getAttribute('src')?.includes('hero-clean.png'))))) failures.push(`${width}: чистый баннер не загружен`);
 
     // Внутренние экраны: старт, анкета, ожидание и ошибка распознавания.
     const nav = page.getByRole('button', { name: /начать|выбрать класс|начать маршрут/i }).first();
-    if (await nav.count()) {
-      await nav.click({ timeout: 5000 }).catch(() => {});
+    if (!(await nav.count())) failures.push(`${width}: нет действия начала диагностики`);
+    else {
+      await nav.click({ timeout: 5000 });
       await page.waitForTimeout(400);
       await page.screenshot({ path: `test-results/responsive/start-${width}.png`, fullPage: true });
       await check(page, width, 'три входа');
 
-      // Три входа: у каждого объяснение, ожидаемый результат и дальнейшие шаги.
+      // Три входа: все обязательные сценарии представлены краткими карточками.
       const entries = await page.locator('.start-entry').count();
-      if (entries < 3) failures.push(`${width}: на экране входов меньше трёх карточек (${entries})`);
+      if (entries !== 3) failures.push(`${width}: ожидалось три карточки входа (${entries})`);
+      if (await page.evaluate(() => window.scrollY) > 3) failures.push(`${width}: самопроизвольная прокрутка после перехода`);
     }
 
     // Состояние ошибки: импорт PDF при недоступном API.
@@ -93,10 +97,10 @@ for (const width of sizes) {
       contentType: 'application/json',
       body: JSON.stringify({ error: 'not_bvb_document' }),
     }));
-    await page.goto(base, { waitUntil: 'networkidle', timeout: 30000 });
     const importEntry = page.getByRole('button', { name: /Загрузить PDF|импорт/i }).first();
-    if (await importEntry.count()) {
-      await importEntry.click({ timeout: 5000 }).catch(() => {});
+    if (!(await importEntry.count())) failures.push(`${width}: нет перехода к импорту PDF`);
+    else {
+      await importEntry.click({ timeout: 5000 });
       await page.waitForTimeout(300);
       await page.screenshot({ path: `test-results/responsive/import-${width}.png`, fullPage: true });
       await check(page, width, 'импорт PDF');
