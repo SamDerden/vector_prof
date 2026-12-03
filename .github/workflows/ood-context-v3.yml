@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'ml/ood/research/context_v3*.py'
+      - 'ml/ood/research/balanced_v4.py'
       - 'backend/scripts/ood-policy-eval.ts'
       - '.github/workflows/ood-context-v3.yml'
   workflow_dispatch:
@@ -32,9 +33,13 @@ jobs:
         run: |
           cd backend
           node --experimental-strip-types --import ./tests/register-app-alias.mjs scripts/ood-policy-eval.ts /tmp/ood-v3/development-v3.json /tmp/ood-v3/rules.json
+      - name: Compare family-balanced candidates without weak external labels
+        run: python ml/ood/research/balanced_v4.py --output /tmp/ood-v4
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: ood-context-v3-research
-          path: /tmp/ood-v3
+          path: |
+            /tmp/ood-v3
+            /tmp/ood-v4
           if-no-files-found: warn
