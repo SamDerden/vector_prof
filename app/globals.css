@@ -969,9 +969,9 @@ main>.hero .hero-copy{width:auto;min-width:0}main>.hero .hero-actions{flex-wrap:
 .demo-quiz-screen .demo-quiz-heading{padding:10px 14px;margin-bottom:12px}
 .demo-quiz-screen .demo-quiz-heading h2{margin:4px 0;font-size:clamp(19px,2vw,26px)}
 .demo-quiz-screen .demo-quiz-heading p{margin:4px 0}
-.demo-quiz-screen .illustrated-options{gap:10px}
+.demo-quiz-screen .illustrated-options{gap:10px;margin-top:8px;grid-auto-rows:auto}
 .demo-quiz-screen .illustrated-option,.demo-quiz-screen .primary-illustrated-option{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);align-items:center;min-height:100px;height:auto;padding:7px;gap:8px;overflow:visible;border-radius:16px}
-.demo-quiz-screen .illustrated-option .clarification-option-image,.demo-quiz-screen .primary-illustrated-option .clarification-option-image{display:block;width:100%;height:100%;max-height:108px;min-height:0;aspect-ratio:auto;object-fit:contain;object-position:center;background:none;filter:none;border-radius:0}
+.demo-quiz-screen .illustrated-option .clarification-option-image,.demo-quiz-screen .primary-illustrated-option .clarification-option-image{display:block;width:100%;height:88px;max-height:88px;min-height:0;aspect-ratio:auto;object-fit:contain;object-position:center;background:none;filter:none;border-radius:0}
 .demo-quiz-screen .illustrated-option .illustrated-option-caption,.demo-quiz-screen .primary-illustrated-option .illustrated-option-caption{width:100%;height:auto;min-height:0;padding:4px;gap:6px;align-items:center;min-width:0}
 .demo-quiz-screen .illustrated-option-caption strong,.demo-quiz-screen .primary-illustrated-option .illustrated-option-caption strong{font-size:clamp(13px,1.1vw,15px);line-height:1.35;overflow-wrap:break-word}
 .demo-quiz-screen .demo-quiz-actions{margin-top:12px}
@@ -990,3 +990,19 @@ main>.hero .hero-copy{width:auto;min-width:0}main>.hero .hero-actions{flex-wrap:
 
 /* Доступная область нажатия вторичных действий импорта PDF. */
 .import-actions .import-link { min-height: 44px; padding: 8px 12px; }
+
+/* На низком десктопном экране приоритет вопросу и вариантам, не декору. */
+@media (min-width:1050px) and (max-height:820px) {
+  .workspace:has(.demo-quiz-screen),.demo-workspace:has(.demo-quiz-screen){padding-top:8px;padding-bottom:16px}
+  .workspace:has(.demo-quiz-screen) .workspace-head,.demo-workspace:has(.demo-quiz-screen) .workspace-head{margin-bottom:6px}
+  .demo-quiz-screen{padding:12px!important}
+  .demo-quiz-screen .clarification-hero{padding:4px 10px;gap:8px}
+  .demo-quiz-screen .clarification-snow,.demo-quiz-screen .clarification-telescope{height:48px;max-height:48px}
+  .demo-quiz-screen .clarification-hero-copy h1{font-size:20px}
+  .demo-quiz-screen .clarification-progress{margin:8px auto}
+  .demo-quiz-screen .demo-quiz-heading{margin:6px 0;padding:8px 12px}
+  .demo-quiz-screen .illustrated-option,.demo-quiz-screen .primary-illustrated-option{min-height:86px;padding:5px}
+  .demo-quiz-screen .illustrated-option .clarification-option-image,.demo-quiz-screen .primary-illustrated-option .clarification-option-image{height:76px;max-height:76px}
+  .demo-quiz-screen .demo-quiz-actions{margin:8px 0 0}
+  .demo-quiz-screen .demo-quiz-actions .pill{min-height:44px;padding-block:10px}
+}
