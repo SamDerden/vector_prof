@@ -5,7 +5,7 @@ import { ownsAnonymousSession, sessionProofCookieName } from "./session-proof";
 import { requireAccount } from "./auth/require-account";
 import { handleError, jsonError } from "./http";
 import { consumeLimit, CapacityError } from "./request-limits";
-import { logEvent, countMetric, observeDuration, collectAssistantMetrics, recordAssistantCost } from "./observe";
+import { logEvent, countMetric, observeDuration, collectAssistantMetrics, recordAssistantCost, recordAssistantUsage } from "./observe";
 import { persistAssistantMetrics } from "./assistant-monitor";
 import { safetyConcern, SAFETY_SUPPORT } from "./assistant-safety";
 import { verifyAssistantAnswer } from "./assistant-answer-guard";
@@ -160,6 +160,7 @@ async function assistantPostCore(request:NextRequest) {
      ],{timeoutMs:30000,deadlineAt:Math.min(deadlineAt-12000,Date.now()+30000),maxAttempts:1,maxTokens:900,temperature:0.2});
      observeDuration("assistant.generation",Date.now()-generationStarted);
      recordAssistantCost(result.providerCostUsd);
+     recordAssistantUsage(result.usage);
      if(result.finishReason && result.finishReason!=="stop")throw new Error("assistant_generation_truncated");
      answer=await verifyAssistantAnswer({question:body.question,grade,facts,history:pastTurns},result.text,deadlineAt,provider);
      sources=[{id:profession.profession_id,title:`Каталог Вектора: ${profession.name} (${catalog.version})`}];

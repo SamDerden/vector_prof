@@ -129,7 +129,8 @@ def audit_shortcuts(data,output):
     words=defaultdict(Counter)
     for r in tr:
         for w in set(normalized(r["question"]).split()):words[w][r["relevance_label"]]+=1
-    markers={l:sorted([(w,c[l]) for w,c in words.items() if len(c)==1 and c[l]>=20],key=lambda x:-x[1])[:20] for l in ALPHABETICAL_LABELS}
+    # Do not publish literal tokens from external text. Frequency-only evidence.
+    markers={l:{"count":sum(len(c)==1 and c[l]>=20 for c in words.values()),"top_counts":sorted([c[l] for c in words.values() if len(c)==1 and c[l]>=20],reverse=True)[:20]} for l in ALPHABETICAL_LABELS}
     audit={"all_rows":len(data),"source_only_test":report(ts,pred),"style_only_test":report(ts,model.predict([meta(r) for r in ts])),
            "length_by_source_label":length,"source_class_counts":{k:dict(v) for k,v in by_source.items()},
            "exclusive_training_tokens":markers,"lexical_near_sample":len(samples),"lexical_near_count":len(near),"near_pairs":near,

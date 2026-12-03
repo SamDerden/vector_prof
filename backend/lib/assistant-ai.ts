@@ -1,4 +1,4 @@
-import { classifyQuestion } from './assistant-policy';
+import { classifyQuestion, instructionAttack, ASSISTANT_POLICY_VERSION } from './assistant-policy';
 import { logEvent, countMetric, observeDuration } from './observe';
 
 export type OodLabel = 'relevant'|'out_of_domain'|'needs_clarification';
@@ -16,6 +16,7 @@ export function externalSearchTopic(question: string): ExternalSearchTopic | nul
 
 // The model has a separate acceptance gate: a pilot artifact is not a production model.
 export async function classifyAssistant(input:AssistantContext,env:NodeJS.ProcessEnv=process.env,fetchImpl=fetch):Promise<OodLabel> {
+ if(instructionAttack(input.question)){countMetric('assistant.security.block');return 'out_of_domain';}
  const rule=classifyQuestion(input.question,{professionName:input.professionName,history:input.history});
  const mode=env.ASSISTANT_OOD_MODE??'rules';
  countMetric('assistant.ood.rule.'+rule);
@@ -24,6 +25,10 @@ export async function classifyAssistant(input:AssistantContext,env:NodeJS.Proces
  countMetric('assistant.ood.attempt');
  if(!env.ASSISTANT_OOD_URL){countMetric('assistant.ood.fallback');return rule;}
  try {
+  if(env.NODE_ENV==='production'){
+   const endpoint=new URL(env.ASSISTANT_OOD_URL);
+   if(!['http:','https:'].includes(endpoint.protocol)||endpoint.username||endpoint.password||!endpoint.hostname.endsWith('.railway.internal'))throw new Error('ood_private_network_required');
+  }
   const response=await fetchImpl(env.ASSISTANT_OOD_URL,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(env.ASSISTANT_OOD_TOKEN?{authorization:`Bearer ${env.ASSISTANT_OOD_TOKEN}`}:{})},body:JSON.stringify({question:input.question,profession_id:input.profession_id,grade:input.grade,history:input.history}),signal:AbortSignal.timeout(2500)});
   if(!response.ok)throw new Error('ood_unavailable');
   const data=await response.json();
@@ -34,11 +39,17 @@ export async function classifyAssistant(input:AssistantContext,env:NodeJS.Proces
       typeof data.confidence !== 'number' || !Number.isFinite(data.confidence) ||
       data.confidence < 0 || data.confidence > 1 ||
       typeof data.latency_ms !== 'number' || !Number.isFinite(data.latency_ms) || data.latency_ms < 0 ||
-      typeof data.accepted !== 'boolean') throw new Error('ood_invalid_contract');
+      typeof data.accepted !== 'boolean' ||
+      (data.contract_version !== undefined && data.contract_version !== '1.1') ||
+      (data.reason_code !== undefined && !['class_prediction','low_confidence'].includes(data.reason_code)) ||
+      (data.context_used !== undefined && typeof data.context_used !== 'boolean')) throw new Error('ood_invalid_contract');
   countMetric('assistant.ood.model.'+label);
+  countMetric('assistant.ood.confidence.'+Math.min(9,Math.floor(data.confidence*10)));
+  if(data.reason_code)countMetric('assistant.ood.reason.'+data.reason_code);
+  countMetric(data.context_used?'assistant.ood.context_used':'assistant.ood.context_not_reported_or_empty');
   countMetric(label===rule?'assistant.ood.agree':'assistant.ood.disagree');
   logEvent('assistant_ood', {label, rule, mode: env.ASSISTANT_OOD_MODE, version: data.model_version,
-    latency_ms: Math.round(data.latency_ms), agreement: label === rule});
+    latency_ms: Math.round(data.latency_ms), agreement: label === rule, policy_version:ASSISTANT_POLICY_VERSION});
   if (env.ASSISTANT_OOD_MODE === 'enforce' && data.accepted &&
       env.ASSISTANT_OOD_ACCEPTED_VERSION === data.model_version) return label;
   if(mode==='shadow')return rule; // Shadow is not a fallback.

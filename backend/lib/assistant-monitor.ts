@@ -5,11 +5,11 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const bounds=[5,10,25,50,100,200,500,1000,2500,5000,10000,30000,60000];
 type Metrics=Record<string,number>;
-const allowed=/^assistant\.(?:request\.owned|http\.[1-5]\d\d|ood\.(?:attempt|rule\.(?:relevant|out_of_domain|needs_clarification)|model\.(?:relevant|out_of_domain|needs_clarification)|agree|disagree|fallback|error|timeout|version_or_acceptance_mismatch)|guard\.(?:calls|approved|rejected|unavailable)|generation\.calls|generation_or_guard_error|gateway\.(?:reported_cost_usd|cost_reported|cost_unreported)|status\.(?:success|out_of_domain|needs_clarification|insufficient_data)|quota\.(?:profession|daily)|(?:ood|guard|generation|total)\.(?:duration\.(?:count|sum_ms)|le_\d{1,5}))$/;
+const allowed=/^assistant\.(?:request\.owned|http\.[1-5]\d\d|ood\.(?:attempt|rule\.(?:relevant|out_of_domain|needs_clarification)|model\.(?:relevant|out_of_domain|needs_clarification)|agree|disagree|fallback|error|timeout|version_or_acceptance_mismatch|confidence\.[0-9]|reason\.(?:class_prediction|low_confidence)|context_used|context_not_reported_or_empty)|security\.block|guard\.(?:calls|approved|rejected|unavailable|unverified_quantity|unverified_named_entity|generated_link_or_contact)|generation\.calls|generation_or_guard_error|gateway\.(?:reported_cost_usd|cost_reported|cost_unreported|prompt_tokens|completion_tokens|total_tokens|usage_reported|usage_unreported)|status\.(?:success|out_of_domain|needs_clarification|insufficient_data)|quota\.(?:profession|daily)|(?:ood|guard|generation|total)\.(?:duration\.(?:count|sum_ms|max_ms)|le_\d{1,5}))$/;
 export async function persistAssistantMetrics(values:Metrics) {
  const filtered=Object.fromEntries(Object.entries(values).filter(([k,v])=>allowed.test(k)&&Number.isFinite(v)&&v>=0));
  if(!Object.keys(filtered).length)return;
- await query("INSERT INTO assistant_metric_buckets(bucket,metric,value) SELECT date_trunc('hour',now()),key,value::double precision FROM jsonb_each_text($1::jsonb) ORDER BY key ON CONFLICT(bucket,metric) DO UPDATE SET value=assistant_metric_buckets.value+EXCLUDED.value",[JSON.stringify(filtered)]);
+ await query("INSERT INTO assistant_metric_buckets(bucket,metric,value) SELECT date_trunc('hour',now()),key,value::double precision FROM jsonb_each_text($1::jsonb) ORDER BY key ON CONFLICT(bucket,metric) DO UPDATE SET value=CASE WHEN right(EXCLUDED.metric,7)='.max_ms' THEN GREATEST(assistant_metric_buckets.value,EXCLUDED.value) ELSE assistant_metric_buckets.value+EXCLUDED.value END",[JSON.stringify(filtered)]);
 }
 export function authorizedMonitor(token:string|undefined,authorization:string|null) {
  if(!token || token.length<32 || !authorization?.startsWith("Bearer ") || authorization.length>512)return false;
@@ -32,14 +32,14 @@ export function summarizeAssistantMetrics(m:Metrics,previous:Metrics={}) {
  if(val("generation.calls")>=20&&(rates.guard_failure??0)>.05)alerts.push("guard_failure_high");
  if(val("request.owned")>=20&&(rates.http_429??0)>.20)alerts.push("capacity_rejection_high");
  if(val("request.owned")>=20&&(rates.http_5xx??0)>.02)alerts.push("http_error_rate_high");
- const latency=Object.fromEntries(["ood","guard","generation","total"].map(k=>[k,{p50_upper_ms:quantileUpperBound(m,k,.5),p95_upper_ms:quantileUpperBound(m,k,.95),p99_upper_ms:quantileUpperBound(m,k,.99)}]));
+ const latency=Object.fromEntries(["ood","guard","generation","total"].map(k=>[k,{p50_upper_ms:quantileUpperBound(m,k,.5),p95_upper_ms:quantileUpperBound(m,k,.95),p99_upper_ms:quantileUpperBound(m,k,.99),max_ms:m["assistant."+k+".duration.max_ms"]??null}]));
  if(val("ood.duration.count")>=20&&(latency.ood.p95_upper_ms??0)>200)alerts.push("ood_http_p95_high");
  const keys=["relevant","out_of_domain","needs_clarification"].map(x=>"assistant.ood.model."+x);
  const n=keys.reduce((s,k)=>s+(m[k]??0),0),pn=keys.reduce((s,k)=>s+(previous[k]??0),0);
  const distributionShift=n>=20&&pn>=20?keys.reduce((s,k)=>s+Math.abs((m[k]??0)/n-(previous[k]??0)/pn),0)/2:null;
  if(distributionShift!==null&&distributionShift>.25)alerts.push("prediction_distribution_shift");
  return {rates,latency,alerts,distribution_shift:distributionShift,distribution_shift_is_quality_measure:false,
-  reported_cost_usd:val("gateway.cost_reported")?val("gateway.reported_cost_usd"):null,cost_reported_calls:val("gateway.cost_reported"),cost_unreported_calls:val("gateway.cost_unreported")};
+  reported_cost_usd:val("gateway.cost_reported")?val("gateway.reported_cost_usd"):null,cost_reported_calls:val("gateway.cost_reported"),cost_unreported_calls:val("gateway.cost_unreported"),usage_reported_calls:val("gateway.usage_reported"),usage_unreported_calls:val("gateway.usage_unreported"),total_tokens:val("gateway.usage_reported")?val("gateway.total_tokens"):null};
 }
 export async function assistantMonitor(request:NextRequest) {
  if(!authorizedMonitor(process.env.ASSISTANT_MONITOR_TOKEN,request.headers.get("authorization")))return NextResponse.json({error:"not_found"},{status:404});

@@ -72,7 +72,10 @@ class Classifier:
         label = self.manifest["labels"][picked]
         return {"label": RUNTIME_LABEL[label], "action": RUNTIME_ACTION[label], "confidence": float(scores[0, picked]),
                 "model_version": self.manifest["model_version"], "accepted": self.manifest["accepted"],
-                "latency_ms": (perf_counter() - started)*1000}
+                "latency_ms": (perf_counter() - started)*1000,
+                "contract_version": "1.1", "decision_source": "local_ml",
+                "reason_code": "low_confidence" if scores[0].max() < self.manifest["threshold"] else "class_prediction",
+                "context_used": bool(turns)}
 
 
 def make_handler(classifier, token, slots):
@@ -97,7 +100,7 @@ def make_handler(classifier, token, slots):
             if self.path != "/health":
                 return self.respond(404, {"error": "not_found"})
             return self.respond(200, {"status": "ok", "model_version": classifier.manifest["model_version"],
-                                      "accepted": classifier.manifest["accepted"]})
+                                      "accepted": classifier.manifest["accepted"], "contract_version": "1.1"})
 
         def do_POST(self):
             if self.path != "/classify":

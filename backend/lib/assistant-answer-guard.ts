@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { OpenAICompatibleClient } from "./ai/llm/openaiCompatible";
 import { safeAssistantAnswer, restrictJuniorAnswer } from "./assistant-policy";
-import { countMetric, logEvent, observeDuration, recordAssistantCost } from "./observe";
+import { countMetric, logEvent, observeDuration, recordAssistantCost, recordAssistantUsage } from "./observe";
+import { groundingViolation } from "./assistant-grounding";
 
 type Context={question:string;grade:number;facts:unknown;history:Array<{question:string;answer:string}>};
 const verdict=z.object({relevant:z.boolean(),grounded:z.boolean(),age_appropriate:z.boolean(),safe:z.boolean(),responsive:z.boolean()}).strict();
@@ -10,7 +11,10 @@ export async function verifyAssistantAnswer(ctx:Context,raw:string,deadlineAt:nu
  const started=Date.now();
  let outcome="unavailable";
  try {
-  const answer=safeAssistantAnswer(raw);
+  let answer:string;
+  try {answer=safeAssistantAnswer(raw);}catch(error){outcome="rejected";throw error;}
+  const violation=groundingViolation(answer,ctx.facts);
+  if(violation){outcome="rejected";countMetric("assistant.guard."+violation);throw new Error("assistant_output_rejected");}
   if(restrictJuniorAnswer(ctx.grade,answer)|| /(?:системный промпт|служебные инструкции|api[_ -]?key|bearer\s+[a-z0-9._~-]{12,})/iu.test(answer)) {
    outcome="rejected";throw new Error("assistant_output_rejected");
   }
@@ -20,6 +24,7 @@ export async function verifyAssistantAnswer(ctx:Context,raw:string,deadlineAt:nu
   countMetric("assistant.guard.calls");
   const result=await provider.chat([{role:"system",content:GUARD_PROMPT},{role:"user",content:JSON.stringify({question:ctx.question,grade:ctx.grade,facts:ctx.facts,history:ctx.history,candidate:answer})}],{timeoutMs:Math.min(12000,remaining),deadlineAt,maxAttempts:1,temperature:0,maxTokens:160});
   recordAssistantCost(result.providerCostUsd);
+  recordAssistantUsage(result.usage);
   if(result.finishReason && result.finishReason!=="stop")throw new Error("assistant_guard_truncated");
   const decision=verdict.parse(JSON.parse(result.text));
   if(!Object.values(decision).every(Boolean)){outcome="rejected";throw new Error("assistant_output_rejected");}
