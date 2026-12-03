@@ -80,9 +80,10 @@ export default function WorkshopChat({
   const [quota,setQuota]=useState<WorkshopQuota|null>(null);
   const [quotaRevision,setQuotaRevision]=useState(0);
   const exhausted=quota!==null && (quota.profession_remaining===0 || quota.daily_remaining===0);
-  const activeScope=useRef("");
   const scope=JSON.stringify([sessionId,professionId,authenticated,prototypeAllowed]);
-  activeScope.current=scope;
+  const activeScope=useRef({key:scope,epoch:0});
+  if(activeScope.current.key!==scope)activeScope.current={key:scope,epoch:activeScope.current.epoch+1};
+  const scopeEpoch=activeScope.current.epoch;
   const sending=useRef(false);
   const newDialog=useRef(false);
 
@@ -133,7 +134,7 @@ export default function WorkshopChat({
         if (!response.ok) return;
         const body = await response.json().catch(() => null);
         const rows = Array.isArray(body?.data) ? body.data : [];
-        if (!active || activeScope.current!==scope || !rows.length || sending.current) return;
+        if (!active || activeScope.current.epoch!==scopeEpoch || !rows.length || sending.current) return;
         setMessages(
           rows.flatMap((row: Record<string, unknown>, index: number) => {
             const question = typeof row.question === "string" ? row.question : "";
@@ -164,7 +165,7 @@ export default function WorkshopChat({
     return () => {
       active = false;
     };
-  }, [open, mode, conversationId, restored, sessionId, scope]);
+  }, [open, mode, conversationId, restored, sessionId, scopeEpoch]);
 
   useEffect(() => {
     if (!open || !allowLive || conversationId || !sessionId || !professionId || newDialog.current) return;
@@ -172,10 +173,10 @@ export default function WorkshopChat({
     void fetch(ASSISTANT_CONVERSATIONS_PATH,{credentials:'same-origin',cache:'no-store',headers:{'X-Session-ID':sessionId}})
       .then(r=>r.ok?r.json():null).then(body=>{
        const found=body?.data?.find((row:{profession_id:string;id:string})=>row.profession_id===professionId);
-       if(active&&found&&activeScope.current===scope&&!sending.current&&!newDialog.current){setConversationId(found.id);setMode('live');}
+       if(active&&found&&activeScope.current.epoch===scopeEpoch&&!sending.current&&!newDialog.current){setConversationId(found.id);setMode('live');}
       }).catch(()=>{});
     return ()=>{active=false;};
-  },[open,allowLive,conversationId,sessionId,professionId,scope]);
+  },[open,allowLive,conversationId,sessionId,professionId,scopeEpoch]);
 
   useEffect(() => {
     if (open && typeof endRef.current?.scrollIntoView === "function") {
@@ -185,7 +186,7 @@ export default function WorkshopChat({
 
   async function ask(questionText: string, requestId: string) {
     if(sending.current || exhausted)return;
-    const requestScope=scope;
+    const requestScope=scopeEpoch;
     const check = checkQuestion(questionText);
     if (!check.ok) {
       setFieldError(check.message);
@@ -207,7 +208,7 @@ export default function WorkshopChat({
         conversationId,
         requestId,
       });
-      if(activeScope.current!==requestScope)return;
+      if(activeScope.current.epoch!==requestScope)return;
       sending.current=false;
       setQuotaRevision(v=>v+1);
       if (outcome.ok) {

@@ -18,7 +18,7 @@ function assistantSourceType(sources: AssistantSource[]) {
 }
 
 export async function assistantPost(request: NextRequest) {
- let lease: { ownerKey:string; requestId:string; sessionId:string; professionId:string; accountId:string|null; day:string } | undefined;
+ let lease: { ownerKey:string; requestId:string; sessionId:string; professionId:string; accountId:string|null; day:string; nonce:string } | undefined;
  let charged=false;
  try {
   const auth = request.cookies.get("vector_auth_session")?.value ? await requireAccount(request, true) : null;
@@ -32,7 +32,7 @@ export async function assistantPost(request: NextRequest) {
   const proofOwned=ownsAnonymousSession(body.session_id,request.cookies.get(sessionProofCookieName(body.session_id))?.value);
   const ownerKey=accountId ? `account:${accountId}` : `session:${body.session_id}`;
   const owned = await query(`SELECT p.school_grade FROM sessions s JOIN profiles p ON p.session_id=s.id
-    WHERE s.id=$1 AND (s.account_id=$2::uuid OR (s.account_id IS NULL AND $3)) AND (s.expires_at IS NULL OR s.expires_at>now())`,[body.session_id,accountId,proofOwned]);
+    WHERE s.id=$1 AND (s.account_id=$2::uuid OR (s.account_id IS NULL AND $3)) AND (s.account_id IS NOT NULL OR s.expires_at IS NULL OR s.expires_at>now())`,[body.session_id,accountId,proofOwned]);
   const grade = owned.rows[0]?.school_grade;
   if (!Number.isInteger(grade) || grade<1 || grade>11) return jsonError("profile_not_found",404);
   if (grade < 6) return jsonError("assistant_age_restricted", 403);
@@ -56,6 +56,9 @@ export async function assistantPost(request: NextRequest) {
     return NextResponse.json({conversation_id:conversationId,...previous.rows[0],source_type:assistantSourceType(previous.rows[0].sources),replayed:true});
    }
   }
+  await consumeLimit(query,`assistant:minute:${ownerKey}`,60,6);
+  // Aggregate anonymous traffic independently of a school NAT; session creation has its own global/IP budgets.
+  if(!accountId) await consumeLimit(query,"assistant:anonymous:global",60,600);
   const daily = positiveSetting(process.env,"ASSISTANT_DAILY_LIMIT",60,60);
   const concurrent = positiveSetting(process.env,"ASSISTANT_MAX_CONCURRENT",5,20);
   const retention = positiveSetting(process.env,"ASSISTANT_RETENTION_DAYS",30,365);
@@ -80,7 +83,6 @@ export async function assistantPost(request: NextRequest) {
    const active=await client.query("SELECT count(*)::int AS count, bool_or(owner_key=$1) AS owned FROM assistant_request_leases",[ownerKey]);
    if(active.rows[0].count>=concurrent || active.rows[0].owned) throw new CapacityError(10);
    const q = (sql:string,args?:unknown[])=>client.query(sql,args);
-   await consumeLimit(q,`assistant:minute:${ownerKey}`,60,6);
    const usage=await q(`INSERT INTO assistant_profession_usage(session_id,profession_id,used) VALUES($1,$2,1)
     ON CONFLICT(session_id,profession_id) DO UPDATE SET used=assistant_profession_usage.used+1 WHERE assistant_profession_usage.used<$3 RETURNING used`,[body.session_id,body.profession_id,accountId?15:3]);
    if(!usage.rowCount) { await client.query("ROLLBACK"); return jsonError("assistant_profession_limit",429); }
@@ -97,10 +99,10 @@ export async function assistantPost(request: NextRequest) {
      return NextResponse.json({error:"assistant_daily_limit"},{status:429,headers:{"Retry-After":String(next.rows[0].seconds)}});
     }
    }
-   await client.query("INSERT INTO assistant_request_leases(owner_key,request_id,expires_at) VALUES($1,$2,now()+interval '60 seconds')",[ownerKey,body.request_id]);
+   const reserved=await client.query("INSERT INTO assistant_request_leases(owner_key,request_id,expires_at) VALUES($1,$2,now()+interval '60 seconds') RETURNING lease_nonce",[ownerKey,body.request_id]);
    if(!body.conversation_id) await client.query("INSERT INTO assistant_conversations(id,account_id,profession_id,session_id) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING",[conversationId,accountId,body.profession_id,body.session_id]);
    await client.query("COMMIT");
-   lease={ownerKey,requestId:body.request_id,sessionId:body.session_id,professionId:body.profession_id,accountId,day};
+   lease={ownerKey,requestId:body.request_id,sessionId:body.session_id,professionId:body.profession_id,accountId,day,nonce:String(reserved.rows[0].lease_nonce)};
   } catch(error) {await client.query("ROLLBACK");throw error;} finally {client.release();}
   const history=await query(`SELECT question,answer FROM assistant_messages WHERE conversation_id=$1
    AND status IN ('success','insufficient_data') AND created_at>now()-($2*interval '1 day') ORDER BY created_at DESC,id DESC LIMIT 3`,[conversationId,retention]);
@@ -137,7 +139,7 @@ export async function assistantPost(request: NextRequest) {
   const finalClient=await pool.connect();
   try {
    await finalClient.query("BEGIN");
-   const fence=await finalClient.query("SELECT owner_key FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2 AND expires_at>now() FOR UPDATE",[ownerKey,body.request_id]);
+   const fence=await finalClient.query("SELECT owner_key FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2 AND lease_nonce=$3 AND expires_at>now() FOR UPDATE",[ownerKey,body.request_id,lease!.nonce]);
    if(!fence.rowCount) { await finalClient.query("ROLLBACK"); charged=true; return jsonError("assistant_request_expired",503); }
    await finalClient.query("INSERT INTO assistant_messages(conversation_id,request_id,question,answer,sources,status) VALUES($1,$2,$3,$4,$5::jsonb,$6)",[conversationId,body.request_id,body.question,answer,JSON.stringify(sources),status]);
    await finalClient.query("UPDATE assistant_conversations SET updated_at=now() WHERE id=$1",[conversationId]);
@@ -154,7 +156,7 @@ export async function assistantPost(request: NextRequest) {
      }
     }
    }
-   await finalClient.query("DELETE FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2",[ownerKey,body.request_id]);
+   await finalClient.query("DELETE FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2 AND lease_nonce=$3",[ownerKey,body.request_id,lease!.nonce]);
    await finalClient.query("COMMIT");
    charged=true;lease=undefined;
   } catch(error) {await finalClient.query("ROLLBACK");throw error;} finally {finalClient.release();}
@@ -166,13 +168,13 @@ export async function assistantPost(request: NextRequest) {
   const client=await pool.connect();
   try {
    await client.query('BEGIN');
-   const current=await client.query("SELECT owner_key FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2 FOR UPDATE",[lease.ownerKey,lease.requestId]);
+   const current=await client.query("SELECT owner_key FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2 AND lease_nonce=$3 FOR UPDATE",[lease.ownerKey,lease.requestId,lease.nonce]);
    if(!charged && current.rowCount) {
     await client.query('UPDATE assistant_profession_usage SET used=GREATEST(used-1,0) WHERE session_id=$1 AND profession_id=$2',[lease.sessionId,lease.professionId]);
     if(lease.accountId) await client.query('UPDATE assistant_account_profession_usage SET used=GREATEST(used-1,0) WHERE account_id=$1 AND profession_id=$2',[lease.accountId,lease.professionId]);
     if(lease.accountId) await client.query('UPDATE assistant_daily_usage SET used=GREATEST(used-1,0) WHERE account_id=$1 AND day=$2',[lease.accountId,lease.day]);
    }
-   await client.query('DELETE FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2',[lease.ownerKey,lease.requestId]);
+   await client.query('DELETE FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2 AND lease_nonce=$3',[lease.ownerKey,lease.requestId,lease.nonce]);
    await client.query('COMMIT');
   } catch {await client.query('ROLLBACK');} finally {client.release();}
  }}
@@ -183,7 +185,7 @@ async function assistantQuota(request:NextRequest,accountId:string|null,sessionI
  if(process.env.ASSISTANT_ENABLED!=="true" || !process.env.ASSISTANT_RETENTION_DAYS)return jsonError("assistant_policy_not_configured",503);
  const proof=ownsAnonymousSession(sessionId,request.cookies.get(sessionProofCookieName(sessionId))?.value);
  const owned=await query(`SELECT p.school_grade FROM sessions s JOIN profiles p ON p.session_id=s.id
-   WHERE s.id=$1 AND (s.account_id=$2::uuid OR (s.account_id IS NULL AND $3)) AND (s.expires_at IS NULL OR s.expires_at>now())`,[sessionId,accountId,proof]);
+   WHERE s.id=$1 AND (s.account_id=$2::uuid OR (s.account_id IS NULL AND $3)) AND (s.account_id IS NOT NULL OR s.expires_at IS NULL OR s.expires_at>now())`,[sessionId,accountId,proof]);
  const grade=owned.rows[0]?.school_grade;
  if(!Number.isInteger(grade) || grade<1 || grade>11)return jsonError("profile_not_found",404);
  if(grade<6)return jsonError("assistant_age_restricted",403);
@@ -217,7 +219,7 @@ export async function assistantHistory(request:NextRequest, remove=false) {
    if(!live.rowCount)return jsonError('session_not_found',404);
   }
   const requestedProfession=request.nextUrl.searchParams.get('profession_id');
-  if(!remove && requestedProfession!==null)return assistantQuota(request,accountId,sessionId,requestedProfession);
+  if(!remove && requestedProfession!==null)return await assistantQuota(request,accountId,sessionId,requestedProfession);
   const id=request.nextUrl.searchParams.get('conversation_id');
   if(id && !/^[0-9a-f-]{36}$/i.test(id))return jsonError('invalid_conversation_id',400);
   const ownerSql='account_id IS NOT DISTINCT FROM $2::uuid AND ($2::uuid IS NOT NULL OR session_id=$3)';

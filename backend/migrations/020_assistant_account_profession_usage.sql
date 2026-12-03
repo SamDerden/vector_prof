@@ -10,3 +10,6 @@ INSERT INTO assistant_account_profession_usage(account_id,profession_id,used)
  FROM assistant_profession_usage u JOIN sessions s ON s.id=u.session_id
  WHERE s.account_id IS NOT NULL GROUP BY s.account_id,u.profession_id
  ON CONFLICT(account_id,profession_id) DO NOTHING;
+
+-- Fence a delayed completion even if the same request_id is retried after lease expiry.
+ALTER TABLE assistant_request_leases ADD COLUMN IF NOT EXISTS lease_nonce UUID NOT NULL DEFAULT gen_random_uuid();

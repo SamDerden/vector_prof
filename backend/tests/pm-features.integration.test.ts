@@ -128,7 +128,8 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   assert.equal((await assistantPost(req({...body,request_id:randomUUID()}))).status,429);
   const secondProfession=loadRuntimeCatalog().catalog.professions[1].profession_id;
   await q('UPDATE assistant_daily_usage SET used=60 WHERE account_id=$1',[account]);
-  assert.equal((await assistantPost(req({...body,profession_id:secondProfession,request_id:randomUUID()}))).status,429);
+  await q('DELETE FROM request_budgets WHERE key=$1',[`assistant:minute:${`account:${account}`}`]);
+  const dailyDenied=await assistantPost(req({...body,profession_id:secondProfession,request_id:randomUUID()}));assert.equal(dailyDenied.status,429);assert.equal((await dailyDenied.json()).error,'assistant_daily_limit');assert.ok(Number(dailyDenied.headers.get('Retry-After'))>0);
   assert.equal((await q('SELECT used FROM assistant_profession_usage WHERE session_id=$1 AND profession_id=$2',[session,secondProfession])).rowCount,0,'daily rejection rolls back the reserved profession quota');
   const anon=randomUUID();await q("INSERT INTO sessions(id,track_type) VALUES($1,'explore')",[anon]);await q('INSERT INTO profiles(session_id,school_grade) VALUES($1,9)',[anon]);
   const anonCookie=`${sessionProofCookieName(anon)}=${issueSessionProof(anon)}`;
