@@ -72,7 +72,7 @@
 | GET | `/api/account` | cookie аккаунта | — | `user`, `sessions`, `profile`, `limits` | 200 | `backend/app/api/account/route.ts` | `lib/auth-api.ts` `fetchAccount` |
 | DELETE | `/api/account` | cookie аккаунта + CSRF | JSON: `password` | `{ status: deleted }` | 200 | `backend/app/api/account/route.ts` | `lib/auth-api.ts` `deleteAccount` |
 | POST | `/api/feedback` | `X-Session-ID`; proof при флаге | JSON: четыре оценки, `request_id` | `{ status: saved, replayed }` | 201 или 200 | `backend/app/api/feedback/route.ts` | `app/RouteActions.tsx` |
-| GET | `/api/profession-assistant/conversations` | cookie аккаунта | query `conversation_id` необязателен | `{ data }` | 200 | `backend/app/api/profession-assistant/conversations/route.ts` | вызова из `app/` и `lib/` нет |
+| GET | `/api/profession-assistant/conversations` | cookie аккаунта либо подтверждённая анонимная сессия | query `conversation_id` или `profession_id` для квоты | `{ data }` или `{ quota }` | 200 | `backend/app/api/profession-assistant/conversations/route.ts` | `app/WorkshopChat.tsx`, `lib/workshop.ts` |
 | DELETE | `/api/profession-assistant/conversations` | cookie аккаунта + CSRF | query `conversation_id` обязателен | пустое тело | 204 | `backend/app/api/profession-assistant/conversations/route.ts` | вызова из `app/` и `lib/` нет |
 | POST | `/api/profession-assistant/message` | cookie аккаунта + CSRF | JSON: `profession_id`, `session_id`, `request_id`, `question` | `conversation_id`, `status`, `answer`, `sources`, `source_type` | 200 | `backend/app/api/profession-assistant/message/route.ts` | вызова из `app/` и `lib/` нет |
 | GET | `/api/route/export/pdf` | cookie аккаунта | query `route_id` обязателен, `version` необязателен | байты PDF | 200 | `backend/app/api/route/export/pdf/route.ts` | `app/RouteActions.tsx` |
@@ -558,3 +558,6 @@ BE-11: режим OOD по умолчанию `rules`; `shadow` вызывает
 - Лимиты регистрации, входа и повторной отправки кодов используют PostgreSQL request_budgets с хэшированными ключами, вместо сбрасывающихся при создании API in-memory счётчиков. Это фиксированные интервалы; прежние количества и длительности сохранены.
 - GET /api/diagnostic/latest выбирает уточнения по идентификатору возвращаемой диагностики. Полная история попыток и единый маршрут требуют отдельной приёмки.
 - Промпты nav-5-8 и nav-9-11 версии 1.0.6 допускают пять уникальных профессий одной отрасли. Недостаточная выдача не заполняется случайными профессиями.
+
+### Дополнение OOD (кандидат)
+`POST /api/profession-assistant/message` может вернуть `status=safety_support`: только статическое сообщение помощи, conversation_id равен request_id и не является сохранённым диалогом. Не сохраняется и не передаётся LLM; не изменяет карьерную квоту. Не использовать этот ID для следующего сообщения. Для обычной генерации обязательна семантическая проверка; при отказе проверки 502 с прежним контрактом ошибки.

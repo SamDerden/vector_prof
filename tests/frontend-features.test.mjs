@@ -164,7 +164,8 @@ test("FE-06: контракт мастерской — валидация воп
   assert.equal(anonymous.needsAccount, true);
   assert.match(workshopError(429, undefined, { authenticated: true, retryAfterMs: 86_400_000 }).message, /или за сутки/);
   assert.equal(workshopError(502).retry, true);
-  assert.match(workshopError(503).message, /прототип/);
+  assert.match(workshopError(503).message, /временно недоступна/);
+  assert.equal(workshopError(503).retry, true);
   assert.match(workshopError(409, "request_id_conflict").message, /Повторить/);
 
   const parsed = parseMessageResponse({
@@ -180,7 +181,11 @@ test("FE-06: контракт мастерской — валидация воп
 
 test("FE-05/FE-06: история не смешивается между профессиями и не уходит в браузер", () => {
   assert.match(workshop, /useEffect\(\(\) => \{\s*\n\s*setConversationId\(null\)/);
-  assert.match(workshop, /\[professionId, allowLive\]/);
+  assert.doesNotMatch(workshop, /outcome\.status\s*===\s*503/);
+  assert.match(workshop, /process\.env\.NODE_ENV !== "production" && !allowLive/);
+  assert.match(workshop, /\[professionId, allowLive, prototypeAllowed, sessionId, authenticated\]/);
+  assert.match(workshop, /fetchWorkshopQuota/);
+  assert.match(workshop, /busy \|\| exhausted/);
   assert.match(workshop, /lastRequest\.current/);
   assert.match(workshop, /requestId/);
   assert.doesNotMatch(workshop, /localStorage/);
