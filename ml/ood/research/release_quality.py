@@ -18,7 +18,7 @@ def wilson(k,n):
     if not n:return None
     p=k/n;z=1.959963984540054;d=1+z*z/n;c=(p+z*z/(2*n))/d
     half=z*math.sqrt(p*(1-p)/n+z*z/(4*n*n))/d
-    return [max(0.,c-half),min(1.,c+half)]
+    return [0. if k==0 else max(0.,c-half),1. if k==n else min(1.,c+half)]
 
 def rate(k,n):
     return {"count":int(k),"n":int(n),"rate":float(k/n) if n else None,"ci95_wilson":wilson(k,n)}
