@@ -281,9 +281,10 @@ export function AuthPanel({
 
   return (
     <section className="account-auth" aria-labelledby="account-auth-title">
-      <div className="account-auth-art" aria-hidden="true">
-        <img src="/assets/mascots/snegurochka/snegurochka_lie_laptop.png" alt="" />
-        <img src="/assets/mascots/leshii/leshii_wave_left.png" alt="" />
+      <div className="account-auth-art">
+        <div className="account-art-copy"><strong>Твой маршрут всегда с тобой</strong><p>Сохраняй открытия и возвращайся к ним.</p></div>
+        <div className="account-art-pair" aria-hidden="true"><img src="/assets/mascots/snegurochka/snegurochka_lie_laptop.png" alt="" />
+        <img src="/assets/mascots/leshii/leshii_wave_left.png" alt="" /></div>
       </div>
       <div className="account-auth-body">
         {onClose && (

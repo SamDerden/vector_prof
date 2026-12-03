@@ -114,6 +114,10 @@ export function importErrorText(status: number, code?: string): string {
   switch (code) {
     case "unsupported_media_type":
       return "Сервер принимает только PDF. Проверьте формат файла и выберите документ заново.";
+    case "password_protected":
+      return "PDF защищён паролем. Сохрани документ без защиты и загрузи заново.";
+    case "empty_pdf":
+      return "PDF пустой. Выбери исходный отчёт.";
     case "corrupted_pdf":
       return "Файл повреждён и не читается. Откройте его на устройстве или скачайте документ заново.";
     case "not_bvb_document":
@@ -153,7 +157,7 @@ export function readImportResponse(status: number, body: unknown, fallbackError?
   if ([405, 501, 502, 503].includes(status)) {
     return { kind: "unavailable", message: UNAVAILABLE_MESSAGE };
   }
-  if (status === 404) return {kind:"rejected",message:"Сессия или документ не найдены. Начни импорт заново."};
+  if (status === 404) return asRecord(body) ? {kind:"rejected",message:"Сессия или документ не найдены. Начни импорт заново."} : {kind:"unavailable",message:UNAVAILABLE_MESSAGE};
   // Тело с понятным SA-02 кодом важнее кода статуса: пользователю нужен совет.
   const maybeError = asRecord(body);
   if (status >= 400 && maybeError && typeof maybeError.code === "string") {

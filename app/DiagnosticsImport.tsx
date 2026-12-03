@@ -76,13 +76,13 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
         });
         const body = await response.json().catch(() => null);
         if (!response.ok) {
-          if (response.status === 404 || response.status === 503) {
+          if (response.status === 502 || response.status === 503 || response.status === 504) {
             setPhase("unavailable");
-            setMessage("Сервер перестал отвечать по импорту. Ответы не потеряны — можно пройти обычную диагностику.");
+            setMessage("Сервис импорта временно недоступен. Можно повторить позже или пройти анкету.");
             return;
           }
           setPhase("failed");
-          setMessage(importErrorText(response.status, typeof body?.code === "string" ? body.code : undefined));
+          setMessage(response.status === 404 ? "Документ не найден. Начни импорт заново." : importErrorText(response.status, typeof body?.code === "string" ? body.code : undefined));
           return;
         }
         const parsed = parseImportBody(body);
@@ -190,7 +190,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
       }
       setPhase("failed");
       setAttempts((value) => value + 1);
-      setMessage("Нет связи с сервером. Проверьте интернет и повторите — файл не отправлен.");
+      setMessage("Нет связи с сервером. Проверь интернет и повтори. Статус отправки не подтверждён.");
     }
   }
 

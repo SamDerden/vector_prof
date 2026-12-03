@@ -39,11 +39,10 @@ test("FE-01: главная ведёт в выбор из трёх входов 
   for (const entry of ["Пройти анкету", "Посмотреть демо", "Загрузить PDF"]) {
     assert.ok(start.includes(entry), `нет входа: ${entry}`);
   }
-  // Для каждого входа есть объяснение, ожидаемый результат и следующие шаги.
-  assert.match(start, /<dt>Что получишь<\/dt>/);
-  assert.match(start, /<dt>Что нужно<\/dt>/);
-  assert.match(start, /Дальше: \{entry\.next\.join\(" → "\)\}/);
-  assert.match(start, /start-age-grid/);
+  // Три кратких входа, один выбор класса; возраст вычисляется из класса.
+  assert.match(start, /start-grade/);
+  assert.match(start, /onGradeChange\(Number\(event.target.value\)\)/);
+  assert.doesNotMatch(start, /start-age-grid|Что получишь|Что нужно/);
 });
 
 // ---- FE-02 --------------------------------------------------------------
@@ -92,6 +91,9 @@ test("FE-02: коды SA-02 дают понятные тексты, а недо�
 
 test("FE-02: отсутствие эндпоинта импорта не выдаётся за успех", () => {
   assert.equal(readImportResponse(404, null).kind, "unavailable");
+  assert.equal(readImportResponse(404, {error:"Session not found"}).kind, "rejected");
+  assert.match(importErrorText(403), /Сессия/);
+  assert.match(importErrorText(401), /сессию/);
   assert.equal(readImportResponse(503, { error: "not_implemented" }).kind, "unavailable");
   assert.equal(readImportResponse(500, "<html>").kind, "unavailable");
   assert.equal(readImportResponse(504, null).kind, "unavailable");
@@ -243,8 +245,8 @@ test("FE-01: возрастные тиры 1–5 / 6–8 / 9–11 согласо
   assert.match(bandExplanation(10), /9–11/);
 
   // В интерфейсе новые группы и общее пояснение вместо литералов.
-  assert.match(start, /1–5 классы/);
-  assert.match(start, /6–8 классы/);
+  assert.match(page, /1–5 классы/);
+  assert.match(page, /6–8 классы/);
   assert.match(page, /bandExplanation\(grade\)/);
   assert.doesNotMatch(page, /Для 1–4 классов показываем/);
   assert.match(page, /showsProfessions\(grade\) && <WorkshopChat/);
