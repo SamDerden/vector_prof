@@ -16,7 +16,7 @@ function aiConfigured() {
   );
 }
 
-export async function GET(request?:NextRequest) {
+export async function GET(request:NextRequest) {
   if(request?.nextUrl.searchParams.get("assistant_metrics")==="1")return assistantMonitor(request);
   try {
     await query("SELECT 1");
