@@ -9,7 +9,7 @@ import DiagnosticsImport from "./DiagnosticsImport";
 import WorkshopChat from "./WorkshopChat";
 import SelfGuidedTrial from "./SelfGuidedTrial";
 import FlowCrumbs from "./FlowCrumbs";
-import { browserStorage, browserSessionId, readGenerationRequest, readSessionId, rotateSessionId } from "@/lib/session-store";
+import { browserStorage, browserSessionId, readSessionId, rotateSessionId } from "@/lib/session-store";
 import {catalogPrograms} from "@/lib/catalog-program-types";
 import {professionImage} from "@/lib/profession-images";
 import {imageSize} from "@/lib/image-sizes";
@@ -64,7 +64,7 @@ export default function Home(){
    const url=new URL(window.location.href);
    if(["analysis","profile","results","nextSteps","opportunities","route"].includes(next))url.searchParams.set("resume","1");
    else url.searchParams.delete("resume");
-   if(next!=="home")url.hash="";
+   url.hash="";
    window.history.replaceState(window.history.state,"",url);
    setViewState(next);
  }
@@ -72,7 +72,7 @@ export default function Home(){
    const url=new URL(window.location.href);
    url.searchParams.set("resume","1");url.hash="";
    window.history.replaceState(window.history.state,"",url);
-   setResumeRequested(true);
+   setError("");setResumeRequested(true);
  }
  useEffect(()=>{
    try{
