@@ -73,7 +73,7 @@ export default function WorkshopChat({
   const [messages, setMessages] = useState<WorkshopMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [banner, setBanner] = useState<Banner>({ tone: "mock", text: "", retry: false });
+  const [banner, setBanner] = useState<Banner>({ tone: "notice", text: "", retry: false });
   const [fieldError, setFieldError] = useState("");
   const [mode, setMode] = useState<"unknown" | "live" | "prototype">(prototypeAllowed ? "prototype" : "unknown");
   const [restored, setRestored] = useState(false);
@@ -109,7 +109,7 @@ export default function WorkshopChat({
     setFieldError("");
     setRestored(false);
     setMode(prototypeAllowed ? "prototype" : "unknown");
-    setBanner({ tone: "mock", text: "Начни с рекомендованного вопроса или напиши свой. Ответы появятся здесь.", retry: false });
+    setBanner({ tone: "notice", text: "Начни с рекомендованного вопроса или напиши свой. Ответы появятся здесь.", retry: false });
     lastRequest.current = null;
   }, [professionId, allowLive, prototypeAllowed, sessionId, authenticated]);
 
@@ -286,7 +286,7 @@ export default function WorkshopChat({
     setRestored(false);
     lastRequest.current = null;
     setFieldError("");
-    setBanner({ tone: "mock", text: "Начат новый диалог по этой профессии.", retry: false });
+    setBanner({ tone: "notice", text: "Начат новый диалог по этой профессии.", retry: false });
     setMode((current) => (current === "prototype" ? "prototype" : "unknown"));
   }
 
