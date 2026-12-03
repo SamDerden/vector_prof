@@ -5,6 +5,7 @@ import { ownsAnonymousSession, sessionProofCookieName } from "./session-proof";
 import { requireAccount } from "./auth/require-account";
 import { handleError, jsonError } from "./http";
 import { consumeLimit, CapacityError } from "./request-limits";
+import { logEvent, countMetric } from "./observe";
 import { loadRuntimeCatalog } from "./runtime-catalog";
 import { OpenAICompatibleClient } from "./ai/llm/openaiCompatible";
 import { classifyAssistant, externalSearchTopic, externalSources, type ExternalSource } from "./assistant-ai";
@@ -45,7 +46,7 @@ export async function assistantPost(request: NextRequest) {
   if (!profession) return jsonError("profession_not_found",404);
   const conversationId = body.conversation_id ?? body.request_id;
   {
-   const found = await query("SELECT id FROM assistant_conversations WHERE id=$1 AND account_id IS NOT DISTINCT FROM $2::uuid AND profession_id=$3 AND (session_id=$4 OR session_id IS NULL)",[conversationId,accountId,body.profession_id,body.session_id]);
+   const found = await query("SELECT id FROM assistant_conversations WHERE id=$1 AND account_id IS NOT DISTINCT FROM $2::uuid AND profession_id=$3 AND ($2::uuid IS NOT NULL OR session_id=$4)",[conversationId,accountId,body.profession_id,body.session_id]);
    if (!found.rowCount && body.conversation_id) return jsonError("conversation_not_found",404);
    const collision = await query("SELECT id FROM assistant_conversations WHERE id=$1",[conversationId]);
    if(collision.rowCount && !found.rowCount) return jsonError("conversation_not_found",404);
@@ -63,6 +64,12 @@ export async function assistantPost(request: NextRequest) {
   try {
    await client.query("BEGIN");
    await client.query("SELECT pg_advisory_xact_lock(714113,1)");
+   const lockedOwner=await client.query("SELECT id FROM assistant_conversations WHERE id=$1 AND account_id IS NOT DISTINCT FROM $2::uuid AND profession_id=$3 AND ($2::uuid IS NOT NULL OR session_id=$4)",[conversationId,accountId,body.profession_id,body.session_id]);
+   const existingId=await client.query("SELECT id FROM assistant_conversations WHERE id=$1",[conversationId]);
+   if((existingId.rowCount || body.conversation_id) && !lockedOwner.rowCount) {
+    await client.query("ROLLBACK");
+    return jsonError("conversation_not_found",404);
+   }
    const replay=await client.query('SELECT question,answer,sources,status FROM assistant_messages WHERE conversation_id=$1 AND request_id=$2',[conversationId,body.request_id]);
    if(replay.rowCount) {
     await client.query('COMMIT');
@@ -76,15 +83,19 @@ export async function assistantPost(request: NextRequest) {
    await consumeLimit(q,`assistant:minute:${ownerKey}`,60,6);
    const usage=await q(`INSERT INTO assistant_profession_usage(session_id,profession_id,used) VALUES($1,$2,1)
     ON CONFLICT(session_id,profession_id) DO UPDATE SET used=assistant_profession_usage.used+1 WHERE assistant_profession_usage.used<$3 RETURNING used`,[body.session_id,body.profession_id,accountId?15:3]);
-   if(!usage.rowCount) throw new CapacityError(86400);
+   if(!usage.rowCount) { await client.query("ROLLBACK"); return jsonError("assistant_profession_limit",429); }
    const day=String((await q("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day);
    if(accountId) {
     const accountUsage=await q(`INSERT INTO assistant_account_profession_usage(account_id,profession_id,used) VALUES($1,$2,1)
      ON CONFLICT(account_id,profession_id) DO UPDATE SET used=assistant_account_profession_usage.used+1 WHERE assistant_account_profession_usage.used<15 RETURNING used`,[accountId,body.profession_id]);
-    if(!accountUsage.rowCount) throw new CapacityError(86400);
+    if(!accountUsage.rowCount) { await client.query("ROLLBACK"); return jsonError("assistant_profession_limit",429); }
     const dailyUsage=await q(`INSERT INTO assistant_daily_usage(account_id,day,used) VALUES($1,$2,1)
      ON CONFLICT(account_id,day) DO UPDATE SET used=assistant_daily_usage.used+1 WHERE assistant_daily_usage.used<$3 RETURNING used`,[accountId,day,daily]);
-    if(!dailyUsage.rowCount) throw new CapacityError(86400);
+    if(!dailyUsage.rowCount) {
+     const next=await q("SELECT GREATEST(1,ceil(extract(epoch FROM (((date_trunc('day',now() AT TIME ZONE 'UTC')+interval '1 day') AT TIME ZONE 'UTC')-now()))))::int AS seconds");
+     await client.query("ROLLBACK");
+     return NextResponse.json({error:"assistant_daily_limit"},{status:429,headers:{"Retry-After":String(next.rows[0].seconds)}});
+    }
    }
    await client.query("INSERT INTO assistant_request_leases(owner_key,request_id,expires_at) VALUES($1,$2,now()+interval '60 seconds')",[ownerKey,body.request_id]);
    if(!body.conversation_id) await client.query("INSERT INTO assistant_conversations(id,account_id,profession_id,session_id) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING",[conversationId,accountId,body.profession_id,body.session_id]);
@@ -123,24 +134,40 @@ export async function assistantPost(request: NextRequest) {
     } catch {return jsonError("assistant_provider_unavailable",502);}
    }
   }
-  await query("INSERT INTO assistant_messages(conversation_id,request_id,question,answer,sources,status) VALUES($1,$2,$3,$4,$5::jsonb,$6)",[conversationId,body.request_id,body.question,answer,JSON.stringify(sources),status]);
-  await query("UPDATE assistant_conversations SET updated_at=now() WHERE id=$1",[conversationId]);
-  charged=true;
-  if(status==='needs_clarification') {
-   const free=await query(`INSERT INTO request_budgets(key,window_start,used)
-    VALUES($1,date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',1)
-    ON CONFLICT(key) DO UPDATE SET window_start=EXCLUDED.window_start,used=1
-    WHERE request_budgets.window_start<>EXCLUDED.window_start RETURNING used`,
-    [`assistant:clarify:${ownerKey}:${body.profession_id}`]);
-   charged=!free.rowCount;
-  }
+  const finalClient=await pool.connect();
+  try {
+   await finalClient.query("BEGIN");
+   const fence=await finalClient.query("SELECT owner_key FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2 AND expires_at>now() FOR UPDATE",[ownerKey,body.request_id]);
+   if(!fence.rowCount) { await finalClient.query("ROLLBACK"); charged=true; return jsonError("assistant_request_expired",503); }
+   await finalClient.query("INSERT INTO assistant_messages(conversation_id,request_id,question,answer,sources,status) VALUES($1,$2,$3,$4,$5::jsonb,$6)",[conversationId,body.request_id,body.question,answer,JSON.stringify(sources),status]);
+   await finalClient.query("UPDATE assistant_conversations SET updated_at=now() WHERE id=$1",[conversationId]);
+   if(status==='needs_clarification') {
+    const free=await finalClient.query(`INSERT INTO request_budgets(key,window_start,used)
+     VALUES($1,date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',1)
+     ON CONFLICT(key) DO UPDATE SET window_start=EXCLUDED.window_start,used=1
+     WHERE request_budgets.window_start<>EXCLUDED.window_start RETURNING used`,[`assistant:clarify:${ownerKey}:${body.profession_id}`]);
+    if(free.rowCount) {
+     await finalClient.query('UPDATE assistant_profession_usage SET used=GREATEST(used-1,0) WHERE session_id=$1 AND profession_id=$2',[body.session_id,body.profession_id]);
+     if(accountId) {
+      await finalClient.query('UPDATE assistant_account_profession_usage SET used=GREATEST(used-1,0) WHERE account_id=$1 AND profession_id=$2',[accountId,body.profession_id]);
+      await finalClient.query('UPDATE assistant_daily_usage SET used=GREATEST(used-1,0) WHERE account_id=$1 AND day=$2',[accountId,lease!.day]);
+     }
+    }
+   }
+   await finalClient.query("DELETE FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2",[ownerKey,body.request_id]);
+   await finalClient.query("COMMIT");
+   charged=true;lease=undefined;
+  } catch(error) {await finalClient.query("ROLLBACK");throw error;} finally {finalClient.release();}
+  countMetric("assistant.status."+status);
+  logEvent("assistant_completed",{status});
   return NextResponse.json({conversation_id:conversationId,status,answer,sources,source_type:assistantSourceType(sources)});
  } catch(error) {if(error instanceof SyntaxError) return jsonError("invalid_json",400); return handleError(error);}
  finally {if(lease) {
   const client=await pool.connect();
   try {
    await client.query('BEGIN');
-   if(!charged) {
+   const current=await client.query("SELECT owner_key FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2 FOR UPDATE",[lease.ownerKey,lease.requestId]);
+   if(!charged && current.rowCount) {
     await client.query('UPDATE assistant_profession_usage SET used=GREATEST(used-1,0) WHERE session_id=$1 AND profession_id=$2',[lease.sessionId,lease.professionId]);
     if(lease.accountId) await client.query('UPDATE assistant_account_profession_usage SET used=GREATEST(used-1,0) WHERE account_id=$1 AND profession_id=$2',[lease.accountId,lease.professionId]);
     if(lease.accountId) await client.query('UPDATE assistant_daily_usage SET used=GREATEST(used-1,0) WHERE account_id=$1 AND day=$2',[lease.accountId,lease.day]);
@@ -149,6 +176,33 @@ export async function assistantPost(request: NextRequest) {
    await client.query('COMMIT');
   } catch {await client.query('ROLLBACK');} finally {client.release();}
  }}
+}
+
+async function assistantQuota(request:NextRequest,accountId:string|null,sessionId:string|null,requested:string) {
+ if(!sessionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId))return jsonError("session_not_found",404);
+ if(process.env.ASSISTANT_ENABLED!=="true" || !process.env.ASSISTANT_RETENTION_DAYS)return jsonError("assistant_policy_not_configured",503);
+ const proof=ownsAnonymousSession(sessionId,request.cookies.get(sessionProofCookieName(sessionId))?.value);
+ const owned=await query(`SELECT p.school_grade FROM sessions s JOIN profiles p ON p.session_id=s.id
+   WHERE s.id=$1 AND (s.account_id=$2::uuid OR (s.account_id IS NULL AND $3)) AND (s.expires_at IS NULL OR s.expires_at>now())`,[sessionId,accountId,proof]);
+ const grade=owned.rows[0]?.school_grade;
+ if(!Number.isInteger(grade) || grade<1 || grade>11)return jsonError("profile_not_found",404);
+ if(grade<6)return jsonError("assistant_age_restricted",403);
+ let professionId=requested;
+ if(!/^prof_\d{3,4}$/.test(professionId)) {
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(professionId))return jsonError("profession_not_found",404);
+  const mapped=await query("SELECT graph_profession_id FROM professions WHERE id=$1",[professionId]);
+  professionId=String(mapped.rows[0]?.graph_profession_id??"");
+ }
+ if(!loadRuntimeCatalog().catalog.professions.some(p=>p.profession_id===professionId))return jsonError("profession_not_found",404);
+ const daily=positiveSetting(process.env,"ASSISTANT_DAILY_LIMIT",60,60);
+ await consumeLimit(query,`assistant:read:${accountId?"account:"+accountId:"session:"+sessionId}`,60,240);
+ const usage=await query(`SELECT COALESCE((SELECT used FROM assistant_profession_usage WHERE session_id=$1 AND profession_id=$2),0) AS session_used,
+   COALESCE((SELECT used FROM assistant_account_profession_usage WHERE account_id=$3::uuid AND profession_id=$2),0) AS account_used,
+   COALESCE((SELECT used FROM assistant_daily_usage WHERE account_id=$3::uuid AND day=(now() AT TIME ZONE 'UTC')::date),0) AS daily_used`,[sessionId,professionId,accountId]);
+ const row=usage.rows[0];
+ const limit=accountId?15:3;
+ return NextResponse.json({quota:{profession_limit:limit,profession_remaining:Math.max(0,limit-Math.max(Number(row.session_used),Number(row.account_used))),
+  daily_limit:accountId?daily:null,daily_remaining:accountId?Math.max(0,daily-Number(row.daily_used)):null}},{headers:{"Cache-Control":"no-store"}});
 }
 
 export async function assistantHistory(request:NextRequest, remove=false) {
@@ -162,6 +216,8 @@ export async function assistantHistory(request:NextRequest, remove=false) {
    const live=await query('SELECT id FROM sessions WHERE id=$1 AND account_id IS NULL AND (expires_at IS NULL OR expires_at>now())',[sessionId]);
    if(!live.rowCount)return jsonError('session_not_found',404);
   }
+  const requestedProfession=request.nextUrl.searchParams.get('profession_id');
+  if(!remove && requestedProfession!==null)return assistantQuota(request,accountId,sessionId,requestedProfession);
   const id=request.nextUrl.searchParams.get('conversation_id');
   if(id && !/^[0-9a-f-]{36}$/i.test(id))return jsonError('invalid_conversation_id',400);
   const ownerSql='account_id IS NOT DISTINCT FROM $2::uuid AND ($2::uuid IS NOT NULL OR session_id=$3)';

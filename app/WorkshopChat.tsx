@@ -10,6 +10,8 @@ import {
   checkQuestion,
   isConversationId,
   questionAllowance,
+  fetchWorkshopQuota,
+  type WorkshopQuota,
   mockAnswer,
   postQuestion,
   statusNote,
@@ -75,6 +77,14 @@ export default function WorkshopChat({
   const [fieldError, setFieldError] = useState("");
   const [mode, setMode] = useState<"unknown" | "live" | "prototype">(prototypeAllowed ? "prototype" : "unknown");
   const [restored, setRestored] = useState(false);
+  const [quota,setQuota]=useState<WorkshopQuota|null>(null);
+  const [quotaRevision,setQuotaRevision]=useState(0);
+  const exhausted=quota!==null && (quota.profession_remaining===0 || quota.daily_remaining===0);
+  const activeScope=useRef("");
+  const scope=JSON.stringify([sessionId,professionId,authenticated,prototypeAllowed]);
+  activeScope.current=scope;
+  const sending=useRef(false);
+  const newDialog=useRef(false);
 
   const lastRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -89,6 +99,10 @@ export default function WorkshopChat({
   // Новая профессия — новый диалог. Старая история не смешивается.
   useEffect(() => {
     setConversationId(null);
+    setQuota(null);
+    sending.current=false;
+    newDialog.current=false;
+    setBusy(false);
     setMessages([]);
     setDraft("");
     setFieldError("");
@@ -96,7 +110,14 @@ export default function WorkshopChat({
     setMode(prototypeAllowed ? "prototype" : "unknown");
     setBanner({ tone: "mock", text: "Начни с рекомендованного вопроса или напиши свой. Ответы появятся здесь.", retry: false });
     lastRequest.current = null;
-  }, [professionId, allowLive, prototypeAllowed, sessionId]);
+  }, [professionId, allowLive, prototypeAllowed, sessionId, authenticated]);
+
+  useEffect(()=>{
+    if(!open || prototypeAllowed || !professionId || !sessionId)return;
+    let active=true;
+    void fetchWorkshopQuota(professionId,sessionId).then(value=>{if(active)setQuota(value);});
+    return ()=>{active=false;};
+  },[open,prototypeAllowed,professionId,sessionId,authenticated,quotaRevision]);
 
   // История восстанавливается только с сервера: ни URL, ни хранилище браузера.
   useEffect(() => {
@@ -112,7 +133,7 @@ export default function WorkshopChat({
         if (!response.ok) return;
         const body = await response.json().catch(() => null);
         const rows = Array.isArray(body?.data) ? body.data : [];
-        if (!active || !rows.length) return;
+        if (!active || activeScope.current!==scope || !rows.length || sending.current) return;
         setMessages(
           rows.flatMap((row: Record<string, unknown>, index: number) => {
             const question = typeof row.question === "string" ? row.question : "";
@@ -143,18 +164,18 @@ export default function WorkshopChat({
     return () => {
       active = false;
     };
-  }, [open, mode, conversationId, restored]);
+  }, [open, mode, conversationId, restored, sessionId, scope]);
 
   useEffect(() => {
-    if (!open || !allowLive || conversationId || !sessionId || !professionId) return;
+    if (!open || !allowLive || conversationId || !sessionId || !professionId || newDialog.current) return;
     let active=true;
     void fetch(ASSISTANT_CONVERSATIONS_PATH,{credentials:'same-origin',cache:'no-store',headers:{'X-Session-ID':sessionId}})
       .then(r=>r.ok?r.json():null).then(body=>{
        const found=body?.data?.find((row:{profession_id:string;id:string})=>row.profession_id===professionId);
-       if(active&&found){setConversationId(found.id);setMode('live');}
+       if(active&&found&&activeScope.current===scope&&!sending.current&&!newDialog.current){setConversationId(found.id);setMode('live');}
       }).catch(()=>{});
     return ()=>{active=false;};
-  },[open,allowLive,conversationId,sessionId,professionId]);
+  },[open,allowLive,conversationId,sessionId,professionId,scope]);
 
   useEffect(() => {
     if (open && typeof endRef.current?.scrollIntoView === "function") {
@@ -163,6 +184,8 @@ export default function WorkshopChat({
   }, [messages, open, busy]);
 
   async function ask(questionText: string, requestId: string) {
+    if(sending.current || exhausted)return;
+    const requestScope=scope;
     const check = checkQuestion(questionText);
     if (!check.ok) {
       setFieldError(check.message);
@@ -172,6 +195,7 @@ export default function WorkshopChat({
     const question = check.value;
     const userMessage: WorkshopMessage = { id: `${requestId}-q`, role: "user", text: question, at: nowLabel() };
     setMessages((current) => current.some(m => m.id === userMessage.id) ? current : [...current, userMessage]);
+    sending.current=true;
     setBusy(true);
     setBanner({ tone: "notice", text: "Готовим ответ…", retry: false });
 
@@ -183,6 +207,9 @@ export default function WorkshopChat({
         conversationId,
         requestId,
       });
+      if(activeScope.current!==requestScope)return;
+      sending.current=false;
+      setQuotaRevision(v=>v+1);
       if (outcome.ok) {
         setMode("live");
         setConversationId(outcome.response.conversation_id);
@@ -207,6 +234,7 @@ export default function WorkshopChat({
       return;
     }
 
+    sending.current=false;
     const answer = mockAnswer(factsForMock, question, messages.length);
     setMessages((current) => [
       ...current,
@@ -251,6 +279,7 @@ export default function WorkshopChat({
   }
 
   function resetConversation() {
+    newDialog.current=true;
     setConversationId(null);
     setMessages([]);
     setRestored(false);
@@ -276,6 +305,8 @@ export default function WorkshopChat({
               : "Вход не обязателен: без него доступно " + questionAllowance(false).label + ", с аккаунтом — до " +
                 questionAllowance(true).label + "."}
           </p>
+          {quota && <p className="workshop-access" role="status">Осталось вопросов: {quota.profession_remaining} из {quota.profession_limit}{quota.daily_remaining!==null && ` · за сутки ${quota.daily_remaining} из ${quota.daily_limit}`}</p>}
+          {exhausted && <p className="workshop-access">Лимит исчерпан. {authenticated?"Продолжи изучение профессии в карточке.":"Войди в аккаунт, чтобы увеличить лимит."}</p>}
         </div>
         <div className="workshop-head-actions">
           {messages.length > 0 && (
@@ -326,7 +357,7 @@ export default function WorkshopChat({
                 type="button"
                 key={question}
                 className="workshop-chip"
-                disabled={busy}
+                disabled={busy || exhausted}
                 onClick={() => {
                   const requestId = newId();
                   lastRequest.current = { fingerprint: question, requestId };
@@ -419,7 +450,7 @@ export default function WorkshopChat({
               <small className={draft.trim().length > QUESTION_MAX ? "workshop-counter over" : "workshop-counter"}>
                 {draft.trim().length} / {QUESTION_MAX}
               </small>
-              <button type="submit" className="pill primary small" disabled={busy || draft.trim().length === 0}>
+              <button type="submit" className="pill primary small" disabled={busy || exhausted || draft.trim().length === 0}>
                 {busy ? "Отправляем…" : "Спросить →"}
               </button>
             </div>

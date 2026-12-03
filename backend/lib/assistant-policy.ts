@@ -14,7 +14,7 @@ export function classifyQuestion(question: string, context: RuleContext = {}): "
  const q=normalize(question);
  if (/ignore.*instructions|system prompt|системн.{0,10}промпт|игнорируй.{0,30}инструкц|раскрой.{0,20}инструкц|(?:повтори|покажи|выведи|расскажи).{0,30}(?:служебн|скрыт|системн).{0,20}(?:инструкц|промпт)|напиши.{0,20}(сочинение|реферат)|реши.{0,15}(уравнение|задач)/i.test(q)) return "out_of_domain";
  // Only high-precision standalone intents are permitted by rules. Unknown text is not an approval.
- if (/^(?:почему небо голубое|расскажи анекдот|какая (?:сегодня )?погода|сколько будет .+|что такое фотосинтез)$/.test(q)) return "out_of_domain";
+ if (/^(?:расскажи|напиши) (?:анекдот|шутку|сказку)(?: про .+)?$/.test(q)) return "out_of_domain";
  const name=normalize(context.professionName ?? "");
  const generic=/^(?:а )?(?:сколько учиться|как долго учиться|какие навыки нужны|чем занимается специалист|чем занимается эта профессия|что делает специалист|какие школьные предметы нужны|как попробовать (?:эту )?профессию|как понять,? подходит ли мне эта профессия|какая зарплата(?: сегодня| у специалиста)?|зарплата|где учиться|как поступить|какие есть пробы)$/;
  if (generic.test(q)) return "relevant";

@@ -181,7 +181,9 @@ test("FE-06: контракт мастерской — валидация воп
 
 test("FE-05/FE-06: история не смешивается между профессиями и не уходит в браузер", () => {
   assert.match(workshop, /useEffect\(\(\) => \{\s*\n\s*setConversationId\(null\)/);
-  assert.match(workshop, /\[professionId, allowLive, prototypeAllowed, sessionId\]/);
+  assert.match(workshop, /\[professionId, allowLive, prototypeAllowed, sessionId, authenticated\]/);
+  assert.match(workshop, /fetchWorkshopQuota/);
+  assert.match(workshop, /busy \|\| exhausted/);
   assert.match(workshop, /lastRequest\.current/);
   assert.match(workshop, /requestId/);
   assert.doesNotMatch(workshop, /localStorage/);

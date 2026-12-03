@@ -117,6 +117,13 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   assert.equal((await assistantPost(req({...body,request_id:randomUUID()}))).status,502);
   assert.equal((await q('SELECT * FROM assistant_request_leases')).rowCount,0);
   assert.equal((await q('SELECT used FROM assistant_profession_usage WHERE session_id=$1 AND profession_id=$2',[session,profession])).rows[0].used,3,'provider failure refunded; OOD counts');
+  const quotaRequest=req(undefined,{method:'GET',url:`http://localhost/api/profession-assistant/conversations?profession_id=${profession}`});
+  const quotaResponse=await assistantHistory(quotaRequest);assert.equal(quotaResponse.status,200);
+  assert.deepEqual((await quotaResponse.json()).quota,{profession_limit:15,profession_remaining:12,daily_limit:60,daily_remaining:57});
+  await q('UPDATE assistant_account_profession_usage SET used=15 WHERE account_id=$1 AND profession_id=$2',[account,profession]);
+  const newSession=randomUUID();await q("INSERT INTO sessions(id,track_type,account_id) VALUES($1,'explore',$2)",[newSession,account]);await q('INSERT INTO profiles(session_id,school_grade) VALUES($1,9)',[newSession]);
+  const newSessionResponse=await assistantPost(req({...body,session_id:newSession,request_id:randomUUID()}));assert.equal(newSessionResponse.status,429);
+  assert.equal((await newSessionResponse.json()).error,'assistant_profession_limit');
   await q('UPDATE assistant_profession_usage SET used=15 WHERE session_id=$1 AND profession_id=$2',[session,profession]);
   assert.equal((await assistantPost(req({...body,request_id:randomUUID()}))).status,429);
   const secondProfession=loadRuntimeCatalog().catalog.professions[1].profession_id;
@@ -134,6 +141,12 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   const readAnon=new NextRequest(`http://localhost/api/profession-assistant/conversations?conversation_id=${anonId}`,{headers:{cookie:anonCookie,'x-session-id':anon}});
   assert.equal((await assistantHistory(readAnon)).status,200);
   assert.equal((await assistantHistory(req(undefined,{method:'GET',url:`http://localhost/api/profession-assistant/conversations?conversation_id=${anonId}`}))).status,404);
+  const anon2=randomUUID();await q("INSERT INTO sessions(id,track_type) VALUES($1,'explore')",[anon2]);await q('INSERT INTO profiles(session_id,school_grade) VALUES($1,9)',[anon2]);
+  const anon2Cookie=`${sessionProofCookieName(anon2)}=${issueSessionProof(anon2)}`;
+  const clarification=()=>assistantPost(new NextRequest('http://localhost/api/profession-assistant/message',{method:'POST',headers:{cookie:anon2Cookie,'x-session-id':anon2,'content-type':'application/json'},body:JSON.stringify({...body,session_id:anon2,request_id:randomUUID(),question:'А где?'})}));
+  for(let i=0;i<4;i++){const result=await clarification();assert.equal(result.status,200);assert.equal((await result.json()).status,'needs_clarification');}
+  assert.equal((await clarification()).status,429,'only one free clarification per day');
+  await q('DELETE FROM sessions WHERE id=$1',[anon2]);
   await q('DELETE FROM sessions WHERE id=$1',[anon]);
   const history=await assistantHistory(req(undefined,{method:'GET',url:`http://localhost/api/profession-assistant/conversations?conversation_id=${requestId}`}));assert.equal(history.status,200);assert.equal((await history.json()).data.length,5);
   const routeInput=educationRouteSchema.parse({professionKey:profession,completed:[0,2],saved:[],version:null});

@@ -119,6 +119,7 @@ export function workshopError(
   }
   if (status === 422) return { message: "Сервер не принял вопрос. Проверь текст и длину (до 500 символов).", retry: false, needsAccount: false };
   if (status === 429) {
+    if(text==="assistant_profession_limit" || text==="assistant_daily_limit") return {message:text==="assistant_daily_limit"?"Дневной лимит вопросов исчерпан. Возвращайся завтра.":authenticated?"Лимит вопросов по профессии исчерпан.":"Лимит вопросов по профессии исчерпан. Войди в аккаунт, чтобы продолжить.",retry:false,needsAccount:!authenticated};
     if (!options.retryAfterMs || options.retryAfterMs <= 60_000) {
       return { message: "Слишком много запросов подряд. Подожди немного и попробуй ещё раз.", retry: true, needsAccount: false };
     }
@@ -134,6 +135,23 @@ export function workshopError(
     return { message: "Мастерская временно недоступна. Попробуй позже. Ответ не был сформирован.", retry: true, needsAccount: false };
   }
   return { message: "Не удалось получить ответ. Проверь связь и повтори.", retry: true, needsAccount: false };
+}
+
+export type WorkshopQuota = { profession_limit:number; profession_remaining:number; daily_limit:number|null; daily_remaining:number|null };
+export function parseWorkshopQuota(value:unknown):WorkshopQuota|null {
+ const q=record(record(value)?.quota);
+ if(!q)return null;
+ const bounded=(n:unknown,min:number,max:number):n is number=>typeof n==="number"&&Number.isInteger(n)&&n>=min&&n<=max;
+ if(!bounded(q.profession_limit,1,15)||!bounded(q.profession_remaining,0,q.profession_limit))return null;
+ if(q.daily_limit===null&&q.daily_remaining===null)return {profession_limit:q.profession_limit,profession_remaining:q.profession_remaining,daily_limit:null,daily_remaining:null};
+ if(!bounded(q.daily_limit,1,60)||!bounded(q.daily_remaining,0,q.daily_limit))return null;
+ return {profession_limit:q.profession_limit,profession_remaining:q.profession_remaining,daily_limit:q.daily_limit,daily_remaining:q.daily_remaining};
+}
+export async function fetchWorkshopQuota(professionId:string,sessionId:string):Promise<WorkshopQuota|null> {
+ try {
+  const response=await fetch(ASSISTANT_CONVERSATIONS_PATH+"?profession_id="+encodeURIComponent(professionId),{credentials:"same-origin",cache:"no-store",headers:{"X-Session-ID":sessionId}});
+  return response.ok?parseWorkshopQuota(await response.json()):null;
+ }catch{return null;}
 }
 
 export type MessageResponse = {
