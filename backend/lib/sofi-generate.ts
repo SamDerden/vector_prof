@@ -1,3 +1,7 @@
+import { bvbDiagnosticAnswers } from "./bvb/adapter.ts";
+import { checkBvbClarifications, missingClarificationIds } from "./bvb/clarifications.ts";
+import type { BvbImportDocument } from "./bvb/contract.ts";
+import { deriveBvbV31Readiness } from "./bvb/v31.ts";
 import { CapacityError } from "./request-limits.ts";
 import type { PoolClient } from "pg";
 import { loadRuntimeCatalog } from "./runtime-catalog.ts";
@@ -307,7 +311,8 @@ export async function executeGenerate(input: {
     };
   }
 
-  const diagnostic = await input.deps.query(
+  const bvbMode = Boolean(parsedBody.data.importId);
+  const diagnostic = bvbMode ? { rowCount: 0, rows: [] as Array<Record<string, unknown>> } : await input.deps.query(
     `SELECT
        d.id,
        json_agg(
@@ -328,16 +333,41 @@ export async function executeGenerate(input: {
      LIMIT 1`,
     parsedBody.data.diagnosticId ? [input.sessionId, parsedBody.data.diagnosticId] : [input.sessionId]
   );
-    if (!diagnostic.rowCount) {
-    return {
-      ok: false,
-      status: 409,
-      error: "Complete the diagnostic before generating recommendations",
-      details: { code: "diagnostic_required" },
-    };
+  let diagnosticRow = diagnostic.rows[0];
+  let importedGrade: number | null = null;
+  let importedClarification: DbQueryResult | null = null;
+  if (bvbMode) {
+    // The import is explicit and session-owned. Never fall back to another attempt.
+    const imported = await input.deps.query(
+      `SELECT id, profile, clarification_status, extraction_status, updated_at
+       FROM bvb_imports WHERE session_id = $1 AND id = $2`,
+      [input.sessionId, parsedBody.data.importId],
+    );
+    const row = imported.rows[0];
+    if (!row) return { ok: false, status: 404, error: "Import not found", details: { code: "import_not_found" } };
+    if (row.clarification_status !== "completed") {
+      const answered = await input.deps.query(
+        `SELECT question_id FROM bvb_import_clarification_answers WHERE import_id = $1`, [row.id]);
+      return { ok: false, status: 409, error: "Answer all six clarification questions before generating recommendations",
+        details: { code: "clarifications_incomplete", missingQuestionIds: missingClarificationIds(answered.rows.map(item => String(item.question_id ?? ""))) } };
+    }
+    const importedProfile = row.profile as BvbImportDocument;
+    const readiness = importedProfile ? deriveBvbV31Readiness({ ...importedProfile, clarification_status: "completed" }) : "insufficient_data";
+    if (readiness !== "ready" && readiness !== "ready_limited") {
+      return { ok: false, status: 409, error: "The imported profile does not contain enough data", details: { code: readiness } };
+    }
+    importedGrade = importedProfile.student_context.grade;
+    importedClarification = await input.deps.query(
+      `SELECT COALESCE(json_agg(json_build_object('questionId', question_id, 'answer', answer) ORDER BY question_id), '[]'::json) AS answers
+       FROM bvb_import_clarification_answers WHERE import_id = $1`, [row.id]);
+    const stored = importedClarification.rows[0]?.answers;
+    const validated = checkBvbClarifications(Array.isArray(stored) ? stored : []);
+    if (!validated.ok) return { ok: false, status: 409, error: validated.message, details: { code: validated.code, missingQuestionIds: validated.missingQuestionIds } };
+    diagnosticRow = { id: row.id, answers: bvbDiagnosticAnswers(importedProfile), submitted_at: row.updated_at };
+  } else if (!diagnostic.rowCount) {
+    return { ok: false, status: 409, error: "Complete the diagnostic before generating recommendations", details: { code: "diagnostic_required" } };
   }
 
-  const diagnosticRow = diagnostic.rows[0];
   if (parsedBody.data.clarificationAnswers) {
     const clarificationErrors = validateClarificationAnswers(
       parsedBody.data.clarificationAnswers
@@ -360,7 +390,7 @@ export async function executeGenerate(input: {
     }
   }
 
-  const clarification = await input.deps.query(CLARIFICATION_LOAD_SQL, [input.sessionId, String(diagnosticRow.id)]);
+  const clarification = importedClarification ?? await input.deps.query(CLARIFICATION_LOAD_SQL, [input.sessionId, String(diagnosticRow.id)]);
 
   const profileResult = await input.deps.query(
     `SELECT school_grade, municipality
@@ -369,7 +399,7 @@ export async function executeGenerate(input: {
     [input.sessionId]
   );
   const profile = profileResult.rows[0];
-  const schoolGrade = profile?.school_grade;
+  const schoolGrade = bvbMode ? importedGrade : profile?.school_grade;
   if (typeof schoolGrade !== "number" || !Number.isFinite(schoolGrade)) {
     return {
       ok: false,
@@ -452,8 +482,8 @@ export async function executeGenerate(input: {
   if (input.idempotencyKey) {
     const [trackRow, diagnosticVersion, clarificationVersion] = await Promise.all([
       input.deps.query(TRACK_SQL, [input.sessionId]),
-      input.deps.query(DIAGNOSTIC_VERSION_SQL, [String(diagnosticRow.id), input.sessionId]),
-      input.deps.query(CLARIFICATION_VERSION_SQL, [input.sessionId, String(diagnosticRow.id)]),
+      bvbMode ? Promise.resolve({ rows: [{ submitted_at: diagnosticRow.submitted_at }] }) : input.deps.query(DIAGNOSTIC_VERSION_SQL, [String(diagnosticRow.id), input.sessionId]),
+      bvbMode ? Promise.resolve({ rows: [{ id: diagnosticRow.id, submitted_at: diagnosticRow.submitted_at }] }) : input.deps.query(CLARIFICATION_VERSION_SQL, [input.sessionId, String(diagnosticRow.id)]),
     ]);
     const snapshot: GenerationInputSnapshot = {
       schemaVersion: 1,

@@ -122,6 +122,12 @@ export function importErrorText(status: number, code?: string): string {
       return "В PDF нет текстового слоя — похоже, это скан. Импорт возможен только для текстовых документов.";
     case "file_too_large":
       return `Файл больше ${formatBytes(IMPORT_LIMITS.maxBytes)} или в нём больше ${IMPORT_LIMITS.maxPages} страниц.`;
+    case "source_file_expired":
+      return "Исходный PDF не хранится на сервере. Выбери файл и загрузи его заново.";
+    case "grade_required":
+    case "grade_invalid":
+    case "grade_conflict":
+      return "Проверь класс: импорт поддерживает 6–11 классы. Если класс изменился, начни новый импорт.";
     case "rate_limited":
       return "Слишком много попыток импорта. Подождите немного и повторите.";
     default:

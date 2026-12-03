@@ -24,6 +24,7 @@ type Props = {
   sessionId: string;
   grade: number;
   onGradeChange: (grade: number) => void;
+  onContinueImport: (importId: string) => void;
   /** Возврат к обычной диагностике — единственный доступный путь, пока импорт не включён. */
   onStartQuestionnaire: () => void;
   /** Демо-режим: тоже обычный путь, но без анкеты. */
@@ -39,7 +40,7 @@ function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 }
 
-export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onStartQuestionnaire, onOpenDemo }: Props) {
+export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onContinueImport, onStartQuestionnaire, onOpenDemo }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [fileError, setFileError] = useState("");
@@ -132,7 +133,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onS
       setFileError("Сначала выберите PDF-файл.");
       return;
     }
-    if (!(grade >= 1 && grade <= 11)) {
+    if (!(grade >= 6 && grade <= 11)) {
       setFileError("Укажите класс: без него импорт не продолжится.");
       return;
     }
@@ -145,8 +146,12 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onS
     abortRef.current = controller;
     const form = new FormData();
     form.append(IMPORT_LIMITS.field, file, file.name);
-    form.append("school_grade", String(grade));
+    form.append("grade", String(grade));
+    form.append("gradeProvenance", "confirmed_by_user");
     try {
+      if (!sessionId) throw new Error("Сессия ещё не создана");
+      const setup = await fetch("/api/track/select", { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json", "X-Session-ID": sessionId }, body: JSON.stringify({ trackType: "explore", schoolGrade: grade }), signal: controller.signal });
+      if (!setup.ok) { setPhase("failed"); setMessage("Не удалось создать сессию для импорта. Попробуй начать заново."); return; }
       const response = await fetch(importPath(), {
         method: "POST",
         body: form,
@@ -245,7 +250,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onS
   }
 
   const working = phase === "uploading" || phase === "tracking";
-  const readyToContinue = phase === "done" && (current?.profileReadiness === "ready" || current?.profileReadiness === "ready_limited");
+  const readyToContinue = phase === "done" && (current?.profileReadiness === "needs_clarification" || current?.profileReadiness === "ready" || current?.profileReadiness === "ready_limited");
 
   return (
     <section className="import-card" aria-labelledby="import-title">
@@ -274,10 +279,10 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onS
 
       <div className="import-grade">
         <label htmlFor="import-grade">В каком ты классе?</label>
-        <select id="import-grade" value={grade} onChange={(event) => onGradeChange(Number(event.target.value))} disabled={working}>
-          {Array.from({ length: 11 }, (_, index) => (
-            <option key={index} value={index + 1}>
-              {index + 1} класс
+        <select id="import-grade" value={grade} onChange={(event) => onGradeChange(Number(event.target.value))} disabled={working || Boolean(current)}>
+          {Array.from({ length: 6 }, (_, index) => (
+            <option key={index} value={index + 6}>
+              {index + 6} класс
             </option>
           ))}
         </select>
@@ -396,7 +401,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onS
           {phase === "done" && (
             <div className="import-continue">
               {readyToContinue ? (
-                <button type="button" className="pill primary small" onClick={onStartQuestionnaire}>
+                <button type="button" className="pill primary small" onClick={() => current && onContinueImport(current.importId)}>
                   Продолжить к уточняющим вопросам →
                 </button>
               ) : (
@@ -404,7 +409,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onS
                   Продолжить с анкетой →
                 </button>
               )}
-              <span className="import-muted">Данные импорта сохраняются на сервере — продолжить можно после перезагрузки.</span>
+              <span className="import-muted">Данные импорта сохранены на сервере. Продолжи к шести уточнениям.</span>
             </div>
           )}
           <div className="import-status-actions">
@@ -448,7 +453,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onS
       </div>
 
       <p className="import-footnote">
-        Документ обрабатывается на сервере «Вектора» и не публикуется. Импорт доступен после входа в аккаунт; заменить или отменить
+        Документ обрабатывается на сервере «Вектора» и не публикуется. Для хранения истории в кабинете войди в аккаунт и привяжи диагностику; заменить или отменить
         загрузку можно в любой момент — пройденные ответы при этом не теряются.
       </p>
     </section>

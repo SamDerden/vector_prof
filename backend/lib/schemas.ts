@@ -92,7 +92,10 @@ export const clarificationSubmitSchema = z.object({
 
 export const generateRecommendationsSchema = z.object({
   diagnosticId: z.string().uuid().optional(),
+  importId: z.string().uuid().optional(),
   clarificationAnswers: clarificationSubmitSchema.shape.answers.optional(),
+}).refine(value => !value.importId || (!value.diagnosticId && !value.clarificationAnswers), {
+  message: "Select either diagnosticId or importId; save import clarifications separately",
 });
 
 export const reflectionSchema = z.object({
