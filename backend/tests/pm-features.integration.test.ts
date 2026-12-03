@@ -126,6 +126,17 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   const quotaRequest=req(undefined,{method:'GET',url:`http://localhost/api/profession-assistant/conversations?profession_id=${profession}`});
   const quotaResponse=await assistantHistory(quotaRequest);assert.equal(quotaResponse.status,200);
   assert.deepEqual((await quotaResponse.json()).quota,{profession_limit:15,profession_remaining:12,daily_limit:60,daily_remaining:57});
+  // Crash fixture: a charged reservation survives process death, with no message.
+  const day=String((await q("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day);
+  await q('UPDATE assistant_profession_usage SET used=used+1 WHERE session_id=$1 AND profession_id=$2',[session,profession]);
+  await q('UPDATE assistant_account_profession_usage SET used=used+1 WHERE account_id=$1 AND profession_id=$2',[account,profession]);
+  await q('UPDATE assistant_daily_usage SET used=used+1 WHERE account_id=$1 AND day=$2',[account,day]);
+  await q("INSERT INTO assistant_request_leases(owner_key,request_id,expires_at,session_id,profession_id,account_id,quota_day) VALUES($1,$2,now()-interval '1 second',$3,$4,$5,$6)",["account:"+account,randomUUID(),session,profession,account,day]);
+  for(let i=0;i<2;i++){
+   const recovered=await assistantHistory(quotaRequest);assert.equal(recovered.status,200);
+   assert.deepEqual((await recovered.json()).quota,{profession_limit:15,profession_remaining:12,daily_limit:60,daily_remaining:57});
+  }
+  assert.equal((await q('SELECT * FROM assistant_request_leases')).rowCount,0,'abandoned reservation refunded exactly once');
   await q('UPDATE assistant_account_profession_usage SET used=15 WHERE account_id=$1 AND profession_id=$2',[account,profession]);
   const newSession=randomUUID();await q("INSERT INTO sessions(id,track_type,account_id) VALUES($1,'explore',$2)",[newSession,account]);await q('INSERT INTO profiles(session_id,school_grade) VALUES($1,9)',[newSession]);
   const newSessionResponse=await assistantPost(req({...body,session_id:newSession,request_id:randomUUID()}));assert.equal(newSessionResponse.status,429);

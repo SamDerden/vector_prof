@@ -7,7 +7,7 @@ export type ExternalSource = {id:string;title:string;url:string;accessed_at:stri
 export type ExternalSearchTopic = 'salary' | 'vacancies' | 'cost' | 'admission_dates' | 'current_information';
 
 export function externalSearchTopic(question: string): ExternalSearchTopic | null {
- if (/зарплат|заработ/i.test(question)) return 'salary';
+ if (/зарплат|заработ|сколько.{0,18}(?:получают|получает|платят)/i.test(question)) return 'salary';
  if (/ваканси/i.test(question)) return 'vacancies';
  if (/стоимость|цен[аыу]/i.test(question)) return 'cost';
  if (/срок.{0,15}при[её]м/i.test(question)) return 'admission_dates';

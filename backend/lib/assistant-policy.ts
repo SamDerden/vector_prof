@@ -53,7 +53,7 @@ export function professionContext(p: NormalizedProfession, grade: number) {
 }
 export function restrictJuniorAnswer(grade: number, question: string) {
  if (grade >= 9) return false;
- return /зарплат|заработ|оплат.{0,12}труд|сколько.{0,18}плат|доход|оклад|вуз|колледж|университет|бакалавриат|техникум|проходн.{0,6}балл/iu.test(question);
+ return /зарплат|заработ|оплат.{0,12}труд|сколько.{0,18}(?:плат|получа)|доход|оклад|вуз|колледж|университет|бакалавриат|техникум|проходн.{0,6}балл/iu.test(question);
 }
 export function safeAssistantAnswer(text: string) {
  // Links come exclusively from server-selected sources, never from generated text.

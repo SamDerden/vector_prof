@@ -7,6 +7,7 @@ import { handleError, jsonError } from "./http";
 import { consumeLimit, CapacityError } from "./request-limits";
 import { logEvent, countMetric, observeDuration, collectAssistantMetrics, recordAssistantCost, recordAssistantUsage } from "./observe";
 import { persistAssistantMetrics } from "./assistant-monitor";
+import { recoverExpiredAssistantLeases } from "./assistant-lease-recovery";
 import { safetyConcern, SAFETY_SUPPORT } from "./assistant-safety";
 import { verifyAssistantAnswer } from "./assistant-answer-guard";
 import { loadRuntimeCatalog } from "./runtime-catalog";
@@ -104,7 +105,8 @@ async function assistantPostCore(request:NextRequest) {
     if(replay.rows[0].question!==body.question)return jsonError('request_id_conflict',409);
     return NextResponse.json({conversation_id:conversationId,...replay.rows[0],source_type:assistantSourceType(replay.rows[0].sources),replayed:true});
    }
-   await client.query("DELETE FROM assistant_request_leases WHERE expires_at<=now()");
+   const recovered=await recoverExpiredAssistantLeases((sql,args)=>client.query(sql,args));
+   if(recovered.refunded||recovered.legacy)logEvent("assistant_lease_recovery",recovered);
    const active=await client.query("SELECT count(*)::int AS count, bool_or(owner_key=$1) AS owned FROM assistant_request_leases",[ownerKey]);
    if(active.rows[0].count>=concurrent || active.rows[0].owned) throw new CapacityError(10);
    const q = (sql:string,args?:unknown[])=>client.query(sql,args);
@@ -125,7 +127,7 @@ async function assistantPostCore(request:NextRequest) {
      return NextResponse.json({error:"assistant_daily_limit"},{status:429,headers:{"Retry-After":String(next.rows[0].seconds)}});
     }
    }
-   const reserved=await client.query("INSERT INTO assistant_request_leases(owner_key,request_id,expires_at) VALUES($1,$2,now()+interval '60 seconds') RETURNING lease_nonce",[ownerKey,body.request_id]);
+   const reserved=await client.query("INSERT INTO assistant_request_leases(owner_key,request_id,expires_at,session_id,profession_id,account_id,quota_day) VALUES($1,$2,now()+interval '60 seconds',$3,$4,$5,$6) RETURNING lease_nonce",[ownerKey,body.request_id,body.session_id,body.profession_id,accountId,day]);
    if(!body.conversation_id) await client.query("INSERT INTO assistant_conversations(id,account_id,profession_id,session_id) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO NOTHING",[conversationId,accountId,body.profession_id,body.session_id]);
    await client.query("COMMIT");
    lease={ownerKey,requestId:body.request_id,sessionId:body.session_id,professionId:body.profession_id,accountId,day,nonce:String(reserved.rows[0].lease_nonce)};
@@ -171,7 +173,7 @@ async function assistantPostCore(request:NextRequest) {
   try {
    await finalClient.query("BEGIN");
    const fence=await finalClient.query("SELECT owner_key FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2 AND lease_nonce=$3 AND expires_at>now() FOR UPDATE",[ownerKey,body.request_id,lease!.nonce]);
-   if(!fence.rowCount) { await finalClient.query("ROLLBACK"); charged=true; return jsonError("assistant_request_expired",503); }
+   if(!fence.rowCount) { await finalClient.query("ROLLBACK"); return jsonError("assistant_request_expired",503); }
    await finalClient.query("INSERT INTO assistant_messages(conversation_id,request_id,question,answer,sources,status) VALUES($1,$2,$3,$4,$5::jsonb,$6)",[conversationId,body.request_id,body.question,answer,JSON.stringify(sources),status]);
    await finalClient.query("UPDATE assistant_conversations SET updated_at=now() WHERE id=$1",[conversationId]);
    if(status==='needs_clarification') {
@@ -229,6 +231,12 @@ async function assistantQuota(request:NextRequest,accountId:string|null,sessionI
  if(!loadRuntimeCatalog().catalog.professions.some(p=>p.profession_id===professionId))return jsonError("profession_not_found",404);
  const daily=positiveSetting(process.env,"ASSISTANT_DAILY_LIMIT",60,60);
  await consumeLimit(query,`assistant:read:${accountId?"account:"+accountId:"session:"+sessionId}`,60,240);
+ const key=accountId?"account:"+accountId:"session:"+sessionId;
+ if((await query("SELECT 1 FROM assistant_request_leases WHERE owner_key=$1 AND expires_at<=now()",[key])).rowCount){
+  const client=await pool.connect();
+  try{await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(714113,1)");await recoverExpiredAssistantLeases((sql,args)=>client.query(sql,args),key);await client.query("COMMIT");}
+  catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
+ }
  const usage=await query(`SELECT COALESCE((SELECT used FROM assistant_profession_usage WHERE session_id=$1 AND profession_id=$2),0) AS session_used,
    COALESCE((SELECT used FROM assistant_account_profession_usage WHERE account_id=$3::uuid AND profession_id=$2),0) AS account_used,
    COALESCE((SELECT used FROM assistant_daily_usage WHERE account_id=$3::uuid AND day=(now() AT TIME ZONE 'UTC')::date),0) AS daily_used`,[sessionId,professionId,accountId]);

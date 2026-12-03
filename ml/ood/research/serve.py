@@ -4,6 +4,8 @@ import hmac
 import importlib.metadata
 import json
 import logging
+import math
+import re
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,6 +26,34 @@ MAX_BODY = 65536
 
 class OodHTTPServer(ThreadingHTTPServer):
     request_queue_size = 32
+    # Bound connection threads independently of the eight inference slots.
+    # No extra worker or provider capacity is provisioned.
+    def __init__(self,*args,**kwargs):
+        self.connection_slots=BoundedSemaphore(32)
+        super().__init__(*args,**kwargs)
+
+    def process_request(self,request,client_address):
+        if not self.connection_slots.acquire(blocking=False):
+            try:
+                request.settimeout(.1)
+                body=b'{"error":"connection_capacity"}'
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "+str(len(body)).encode()+b"\r\nRetry-After: 1\r\n\r\n"+body)
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request,client_address)
+        except Exception:
+            self.connection_slots.release()
+            raise
+
+    def process_request_thread(self,request,client_address):
+        try:
+            super().process_request_thread(request,client_address)
+        finally:
+            self.connection_slots.release()
 
 
 class Classifier:
@@ -34,6 +64,11 @@ class Classifier:
                     "sklearn_version": importlib.metadata.version("scikit-learn")}
         if any(manifest.get(key) != value for key, value in expected.items()):
             raise ValueError("Artifact, catalog, schema or scikit-learn version mismatch")
+        if (type(manifest.get("accepted")) is not bool or type(manifest.get("context")) is not bool
+                or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}",str(manifest.get("model_version","")))
+                or not isinstance(manifest.get("temperature"),(int,float)) or not math.isfinite(manifest["temperature"]) or manifest["temperature"]<=0
+                or not isinstance(manifest.get("threshold"),(int,float)) or not 0<=manifest["threshold"]<=1):
+            raise ValueError("Invalid manifest policy fields")
         # Load only the artifact generated from this trusted checkout.
         self.model = joblib.load(path)
         self.manifest = manifest
@@ -119,6 +154,9 @@ def make_handler(classifier, token, slots):
                 result = classifier.classify(json.loads(self.rfile.read(int(n))))
             except (ValueError, TimeoutError):
                 return self.respond(422, {"error": "invalid_input"})
+            except Exception as error:
+                LOG.warning("classifier_failure type=%s",type(error).__name__)
+                return self.respond(503, {"error": "classifier_unavailable"})
             finally:
                 slots.release()
             LOG.info("prediction label=%s model=%s elapsed_ms=%.2f",

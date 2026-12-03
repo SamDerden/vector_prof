@@ -135,3 +135,12 @@ test('unknown classifier contract and public production endpoints cannot enforce
  assert.equal(await classifyAssistant(context,env,response),'relevant');assert.equal(called,false);
  assert.equal(await classifyAssistant(context,{...env,ASSISTANT_OOD_URL:'http://ood.railway.internal:8090/classify'},response),'relevant');assert.equal(called,true);
 });
+
+import { readJsonBody } from '../lib/read-json-body.ts';
+import { NextRequest } from 'next/server';
+test('malformed UTF-8 rejected before JSON interpretation',async()=>{
+ const data=Uint8Array.from([123,34,120,34,58,34,255,34,125]);
+ await assert.rejects(readJsonBody(new NextRequest('http://localhost/api',{method:'POST',body:data})),/invalid_json/);
+ assert.equal(externalSearchTopic('А сколько получают?'),'salary');
+ assert.equal(restrictJuniorAnswer(7,'А сколько получают?'),true);
+});

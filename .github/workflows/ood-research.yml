@@ -28,6 +28,8 @@ jobs:
         run: python ml/ood/research/next_experiment.py --output /tmp/ood-research
       - name: Real local HTTP protocol and 200 calls
         run: python ml/ood/research/check_service.py --artifact /tmp/ood-research --requests 200 --output /tmp/ood-research/http-check.json
+      - name: Local HTTP load matrix 1–500 clients
+        run: python ml/ood/research/load_matrix.py --artifact /tmp/ood-research --output /tmp/ood-research/load-matrix.json
       - name: Acceptance report (must stay unapproved without independent Challenge)
         run: python ml/ood/research/acceptance.py --results /tmp/ood-research --external ml/ood/research/mixed/external.jsonl.gz --output /tmp/ood-research/acceptance.json
       - uses: actions/upload-artifact@v6
