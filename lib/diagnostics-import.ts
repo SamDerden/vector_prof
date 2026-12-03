@@ -133,6 +133,8 @@ export function importErrorText(status: number, code?: string): string {
     default:
       break;
   }
+  if (status === 401) return "Не удалось подтвердить сессию. Войди в аккаунт или начни диагностику заново.";
+  if (status === 403 || status === 410) return "Сессия недоступна или истекла. Начни диагностику заново.";
   if (status === 413) return `Файл слишком большой: до ${formatBytes(IMPORT_LIMITS.maxBytes)} и до ${IMPORT_LIMITS.maxPages} страниц.`;
   if (status === 415) return "Сервер принимает только PDF.";
   if (status === 422) return "Документ не удалось разобрать. Проверьте файл или пройдите анкету.";
@@ -141,19 +143,20 @@ export function importErrorText(status: number, code?: string): string {
 }
 
 const UNAVAILABLE_MESSAGE =
-  "Импорт PDF пока не включён на сервере. Ответы не потеряны — можно пройти обычную диагностику: это займёт несколько минут.";
+  "Импорт PDF временно недоступен. Попробуй позже или пройди обычную анкету.";
 
 /**
  * Ответ сервера → исход. 404/405/501/502/503 и не-JSON успешный ответ означают,
  * что функция ещё не развёрнута; выдавать их за ошибку пользователя нельзя.
  */
 export function readImportResponse(status: number, body: unknown, fallbackError?: string): ImportOutcome {
-  if ([404, 405, 501, 502, 503].includes(status)) {
+  if ([405, 501, 502, 503].includes(status)) {
     return { kind: "unavailable", message: UNAVAILABLE_MESSAGE };
   }
+  if (status === 404) return {kind:"rejected",message:"Сессия или документ не найдены. Начни импорт заново."};
   // Тело с понятным SA-02 кодом важнее кода статуса: пользователю нужен совет.
   const maybeError = asRecord(body);
-  if (maybeError && typeof maybeError.code === "string") {
+  if (status >= 400 && maybeError && typeof maybeError.code === "string") {
     return {
       kind: "rejected",
       message: importErrorText(status, maybeError.code),

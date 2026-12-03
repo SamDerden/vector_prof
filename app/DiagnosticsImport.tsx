@@ -113,6 +113,9 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
     setMessage("");
     if (!next) {
       setFile(null);
+      setCurrent(null);
+      setPhase("idle");
+      setAttempts(0);
       return;
     }
     const check = checkPdfFile(next);
@@ -129,6 +132,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
   }
 
   async function send() {
+    if (phase === "uploading" || phase === "tracking" || phase === "done") return;
     if (!file) {
       setFileError("Сначала выберите PDF-файл.");
       return;
@@ -257,25 +261,24 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
       <header className="import-head">
         <div>
           <span className="import-eyebrow">ВХОД · ИМПОРТ ДОКУМЕНТА</span>
-          <h1 id="import-title">Загрузить результат «Билета в будущее»</h1>
+          <h1 id="import-title">Загрузи результаты «Билета в будущее»</h1>
           <p>
-            Если ты уже проходил диагностику на платформе «Билет в будущее», загрузи PDF с результатами — мы прочитаем ответы и
-            продолжим с уточняющих вопросов. Анкету заново проходить не нужно.
+            Используй готовые результаты диагностики, чтобы не проходить анкету заново.
           </p>
         </div>
         <Image src="/assets/mascots/leshii/leshii_checklist.png" alt="" width={1312} height={1199} sizes="(max-width: 700px) 40vw, 260px" />
       </header>
 
-      <div className="import-limits" role="note">
-        <b>Что можно загрузить</b>
+      <details className="import-limits">
+        <summary>Какой PDF подойдёт?</summary>
         <ul>
           <li>файл PDF до {formatBytes(IMPORT_LIMITS.maxBytes)};</li>
           <li>не больше {IMPORT_LIMITS.maxPages} страниц;</li>
           <li>только документ с текстовым слоем — сканы и фото не подойдут;</li>
           <li>документ с результатами «Билет в будущее», а не справка или скриншот.</li>
         </ul>
-        <small>Лимиты проверяются до отправки: неподходящий файл не уйдёт на сервер.</small>
-      </div>
+        <small>Тип и размер проверяются до отправки, текстовый слой и число страниц — на сервере.</small>
+      </details>
 
       <div className="import-grade">
         <label htmlFor="import-grade">В каком ты классе?</label>
@@ -441,7 +444,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
       )}
 
       <div className="import-actions">
-        <button type="button" className="pill primary" onClick={() => void send()} disabled={working || !file}>
+        <button type="button" className="pill primary" onClick={() => void send()} disabled={working || !file || phase === "done"}>
           {phase === "uploading" ? "Загружаем…" : "Прочитать документ →"}
         </button>
         <button type="button" className="pill outline" onClick={onStartQuestionnaire}>
