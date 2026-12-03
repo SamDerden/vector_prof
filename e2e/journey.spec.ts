@@ -252,6 +252,7 @@ test("opening the plain homepage never automatically resumes a saved result or p
     localStorage.setItem("vector-generation-request-own",JSON.stringify({requestId:"12345678-1234-4234-8234-123456789013",state:"open"}));
   });
   let resumes=0;
+  await page.route("**/api/recommendations/jobs/**",route=>route.fulfill({status:404,json:{error:"not found"}}));
   await page.route("**/api/session",async route=>{
     resumes++;
     await route.fulfill({status:200,json:{recommendation:{summary:"saved result",hypotheses:[]}}});
@@ -269,4 +270,31 @@ test("opening the plain homepage never automatically resumes a saved result or p
   await page.reload();
   await expect(page.locator(".hero")).toBeVisible();
   expect(resumes).toBe(1);
+});
+
+
+test("compact clarification screen shows the question and controls without unexpected scroll", async ({page},testInfo) => {
+  guardLocal(page);
+  await page.setViewportSize({width:1366,height:768});
+  await page.goto("/");
+  await page.locator(".age-card").first().scrollIntoViewIfNeeded();
+  await page.getByRole("button",{name:/Демо: 15 профилей/}).click();
+  await expect(page.getByRole("heading",{name:/выбери профиль ученика/})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThan(4);
+  await page.getByRole("button",{name:/Пройти 6 вопросов/}).click();
+  for(let n=0;n<6;n++){
+    const heading=page.locator(".demo-quiz-heading h2");
+    const options=page.locator(".illustrated-option");
+    const next=page.locator(".demo-quiz-actions .primary");
+    await expect(options.first()).toBeVisible();
+    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThan(4);
+    await expect(heading).toBeInViewport();
+    await expect(next).toBeInViewport();
+    const last=await options.last().boundingBox();
+    expect(last).not.toBeNull();
+    expect(last!.y+last!.height).toBeLessThanOrEqual(768);
+    await page.screenshot({path:testInfo.outputPath("question-"+(n+1)+"-1366.png"),fullPage:true});
+    await options.first().click();
+    if(n<5)await next.click();
+  }
 });
