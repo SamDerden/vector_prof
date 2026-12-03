@@ -247,6 +247,7 @@ export async function resumeStoredGeneration(
 
 export async function generateDemoWithBackend(input: {
   dossier?: StudentDossier;
+  importId?: string;
   grade: number;
   track: string;
   diagnosticAnswers?: Array<{ questionId: string; answer: unknown }>;
@@ -285,7 +286,7 @@ export async function generateDemoWithBackend(input: {
     ...(input.dossier ? { demoStudentId: input.dossier.studentId } : {}),
   };
   try {
-    await request("/api/track/select", session, trackBody);
+    if (!input.importId) await request("/api/track/select", session, trackBody);
   } catch (error) {
     const status = error instanceof Error ? (error as Error & { status?: number }).status : undefined;
     if (status !== 409 && status !== 410 && status !== 403) throw error;
@@ -297,25 +298,29 @@ export async function generateDemoWithBackend(input: {
   const answers = input.dossier?.answers.map(({ questionId, answer }) => ({ questionId, answer }))
     ?? input.diagnosticAnswers
     ?? [];
-  if (!answers.length) throw new Error("Не заполнена исходная диагностика");
+  if (!input.importId && !answers.length) throw new Error("Не заполнена исходная диагностика");
   // A 410 at any stage means the server rejected the expired session.
   // Recreate the session and replay the user's already supplied answers once.
   // Never retry a 409 from generation: that can be an idempotency conflict.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (input.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     try {
-      const diagnostic = await request<{ diagnosticId: string }>("/api/diagnostic/submit", session, {
-        answers, clarificationAnswers: input.clarificationAnswers,
-      });
-      if (typeof diagnostic.diagnosticId !== "string" || !diagnostic.diagnosticId) {
-        throw new Error("Сервер не подтвердил сохранение диагностики");
+      let generationBody: { diagnosticId: string } | { importId: string };
+      if (input.importId) {
+        const confirmed = await request<{ importId: string; profileReadiness: string }>(`/api/diagnostics/import/${encodeURIComponent(input.importId)}/clarifications`, session, { answers: input.clarificationAnswers.map(item => ({ questionId: item.questionId, answer: item.answer.length === 1 ? item.answer[0] : { values: item.answer } })) });
+        if (confirmed.importId !== input.importId || !["ready", "ready_limited"].includes(confirmed.profileReadiness)) throw new Error("Импортированный профиль не готов. Проверь документ и уточнения.");
+        generationBody = { importId: input.importId };
+      } else {
+        const diagnostic = await request<{ diagnosticId: string }>("/api/diagnostic/submit", session, { answers, clarificationAnswers: input.clarificationAnswers });
+        if (typeof diagnostic.diagnosticId !== "string" || !diagnostic.diagnosticId) throw new Error("Сервер не подтвердил сохранение диагностики");
+        generationBody = { diagnosticId: diagnostic.diagnosticId };
       }
       const requestId = openGenerationRequest(scope, storage);
       const response = await fetchImpl(`${API_BASE}/api/recommendations/generate`, {
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json", "X-Session-ID": session, "Idempotency-Key": requestId },
-        body: JSON.stringify({ diagnosticId: diagnostic.diagnosticId }),
+        body: JSON.stringify(generationBody),
         signal: input.signal,
       });
       if (response.status === 410) {
@@ -345,7 +350,7 @@ export async function generateDemoWithBackend(input: {
       return { result: presented.body, notice: presented.notice };
     } catch (error) {
       const status = error instanceof Error ? (error as Error & { status?: number }).status : undefined;
-      if (status !== 410 || attempt !== 0 || input.signal?.aborted) throw error;
+      if (input.importId || status !== 410 || attempt !== 0 || input.signal?.aborted) throw error;
       session = rotateSessionId(scope, storage);
       await request("/api/track/select", session, trackBody);
     }

@@ -1,4 +1,8 @@
 export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { logRuntimeConfig } = await import("./lib/runtime-config");
+    logRuntimeConfig();
+  }
   if (process.env.NEXT_RUNTIME === 'nodejs' && process.env.GENERATION_WORKER_ENABLED === 'true') {
     const { pool } = await import('./lib/db');
     const { startGenerationWorker } = await import('./lib/generation-worker');

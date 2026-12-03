@@ -1,10 +1,16 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import tls from "node:tls";
 
-export type EmailPurpose = "verify" | "reset" | "login";
+export type EmailPurpose = "verify" | "reset" | "login" | "report";
+
+export type EmailAttachment = {
+  filename: string;
+  contentType: string;
+  bytes: Uint8Array;
+};
 
 export type EmailMessage = {
   to: string;
@@ -12,6 +18,7 @@ export type EmailMessage = {
   code: string;
   subject?: string;
   text?: string;
+  attachment?: EmailAttachment;
 };
 
 export type EmailPlan =
@@ -68,7 +75,9 @@ export function emailTransportPlan(env: NodeJS.ProcessEnv): EmailPlan {
 
 export function productionDeliveryReady(env: NodeJS.ProcessEnv) {
   const plan = emailTransportPlan(env);
-  return plan.transport === "http" || plan.transport === "smtp";
+  if (plan.transport === "http") return true;
+  if (plan.transport === "smtp") return Boolean(plan.user && plan.password);
+  return false;
 }
 
 async function wait(ms: number) {
@@ -118,6 +127,48 @@ async function sendHttp(plan: Extract<EmailPlan, { transport: "http" }>, message
 function sendFile(plan: Extract<EmailPlan, { transport: "file" }>, message: EmailMessage) {
   mkdirSync(plan.directory, { recursive: true });
   writeFileSync(path.join(plan.directory, fileName(message)), message.code, { mode: 0o600 });
+}
+
+function safeAttachmentName(filename: string) {
+  return filename === "vector-route.pdf" ? filename : "vector-route.pdf";
+}
+
+function wrapBase64(bytes: Uint8Array) {
+  const raw = Buffer.from(bytes).toString("base64");
+  return raw.replace(/.{1,76}/g, (line) => `${line}\r\n`).trimEnd();
+}
+
+export function reportDataPayload(message: EmailMessage) {
+  const attachment = message.attachment;
+  if (!attachment) return null;
+  const boundary = `vector_${createHash("sha256").update(attachment.bytes).digest("hex").slice(0, 16)}`;
+  const text = (message.text ?? "").replace(/\r?\n/g, "\r\n").replace(/^\./gm, "..");
+  const filename = safeAttachmentName(attachment.filename);
+  return [
+    `MIME-Version: 1.0`,
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    ``,
+    `--${boundary}`,
+    `Content-Type: text/plain; charset=utf-8`,
+    `Content-Transfer-Encoding: 8bit`,
+    ``,
+    text,
+    `--${boundary}`,
+    `Content-Type: application/pdf`,
+    `Content-Disposition: attachment; filename="${filename}"`,
+    `Content-Transfer-Encoding: base64`,
+    ``,
+    wrapBase64(attachment.bytes),
+    `--${boundary}--`,
+  ].join("\r\n");
+}
+
+function sendReportFile(plan: Extract<EmailPlan, { transport: "file" }>, message: EmailMessage) {
+  if (!message.attachment) throw new DeliveryError(false, "protocol");
+  mkdirSync(plan.directory, { recursive: true });
+  const stamp = `${Date.now()}-${randomBytes(4).toString("hex")}`;
+  const name = fileName(message).replace(/\.txt$/, `-${stamp}.pdf`);
+  writeFileSync(path.join(plan.directory, name), message.attachment.bytes, { mode: 0o600 });
 }
 
 type SmtpSocket = {
@@ -205,10 +256,13 @@ export async function smtpExchange(socket: SmtpSocket, plan: Extract<EmailPlan, 
   const subject = message.subject ?? (
     message.purpose === "reset" ? "Код для нового пароля"
       : message.purpose === "login" ? "Код для входа"
-        : "Код подтверждения"
+        : message.purpose === "report" ? "Вектор — индивидуальный маршрут"
+          : "Код подтверждения"
   );
+  const reportBody = reportDataPayload(message);
   const text = (message.text ?? message.code).replace(/\r?\n/g, "\r\n").replace(/^\./gm, "..");
-  socket.write(`Subject: ${headerValue(subject)}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n.\r\n`);
+  const payload = reportBody ?? `Content-Type: text/plain; charset=utf-8\r\n\r\n${text}`;
+  socket.write(`Subject: ${headerValue(subject)}\r\n${payload}\r\n.\r\n`);
   await expect((line) => line.startsWith("250"));
   socket.write("QUIT\r\n");
 }
@@ -246,11 +300,26 @@ async function openSmtp(plan: Extract<EmailPlan, { transport: "smtp" }>): Promis
   };
 }
 
+export async function deliverReportEmail(env: NodeJS.ProcessEnv, message: EmailMessage) {
+  if (!message.attachment || message.purpose !== "report") throw new DeliveryError(false, "protocol");
+  const plan = emailTransportPlan(env);
+  if (plan.transport === "file") {
+    sendReportFile(plan, message);
+    return;
+  }
+  if (plan.transport === "smtp") {
+    await deliverSmtpOnce(plan, message);
+    return;
+  }
+  throw new DeliveryError(false, "unconfigured");
+}
+
 export function createEmailDelivery(env: NodeJS.ProcessEnv, fetchImpl: FetchLike = fetch) {
   const plan = emailTransportPlan(env);
   return {
     plan,
     async send(message: EmailMessage) {
+      if (message.attachment) throw new DeliveryError(false, "protocol");
       if (plan.transport === "unconfigured") throw new DeliveryError(false);
       await sendWithRetry(async () => {
         if (plan.transport === "http") await sendHttp(plan, message, fetchImpl);

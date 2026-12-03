@@ -195,6 +195,25 @@ test("login attempts are limited and missing registration settings fail closed",
   assert.equal(blocked.status, 503);
   assert.equal((await blocked.json() as { error: string }).error, "registration_not_configured");
 
+  const productionClosed = createAccountApi({
+    store,
+    env: {
+      NODE_ENV: "production",
+      AUTH_REGISTRATION_ENABLED: "true",
+      AUTH_CHALLENGE_SECRET: "pepper-at-least-thirty-two-bytes-ok",
+      AUTH_EMAIL_TRANSPORT: "smtp",
+      SMTP_HOST: "smtp.mail.ru",
+      SMTP_PORT: "465",
+      SMTP_SECURE: "true",
+    },
+    now: () => clock.now,
+  });
+  const noFrom = await productionClosed.register(request("http://localhost/api/auth/register", {
+    body: { email: "smtp@example.test", password: PASSWORD },
+  }));
+  assert.equal(noFrom.status, 503);
+  assert.equal((await noFrom.json() as { error: string }).error, "registration_not_configured");
+
   const deletion = await api.remove(request("http://localhost/api/account", {
     method: "DELETE",
     body: { password: PASSWORD },
