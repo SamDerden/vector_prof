@@ -5,8 +5,8 @@
  *   POST /api/profession-assistant/message
  *   GET  /api/profession-assistant/conversations[?conversation_id=uuid]
  *
- * Пока ASSISTANT_ENABLED не выставлен на сервере, интерфейс работает как
- * прототип на mock (приёмка FE-05). Прототип помечен в UI плашкой, ответы
+ * Ошибка production API никогда не включает прототип. Только явный режим разработки
+ * допускает mock. Прототип помечен в UI плашкой, ответы
  * строятся только из полей каталога, источники — тот же «Каталог Вектора».
  * История хранится только в состоянии компонента: ни URL, ни localStorage.
  */
@@ -131,7 +131,7 @@ export function workshopError(
     return { message: "Не успел ответить — попробуй ещё раз. Лимит за этот вопрос не списан.", retry: true, needsAccount: false };
   }
   if (status === 503) {
-    return { message: "Мастерская пока выключена на сервере. Ниже работает прототип — он показывает, как будет выглядеть диалог.", retry: false, needsAccount: false };
+    return { message: "Мастерская временно недоступна. Попробуй позже. Ответ не был сформирован.", retry: true, needsAccount: false };
   }
   return { message: "Не удалось получить ответ. Проверь связь и повтори.", retry: true, needsAccount: false };
 }
@@ -155,7 +155,8 @@ export function parseMessageResponse(value: unknown): MessageResponse | null {
   const answer = typeof body.answer === "string" ? body.answer : "";
   if (!conversationId || !answer) return null;
   const statuses: AssistantStatus[] = ["success", "out_of_domain", "needs_clarification", "insufficient_data"];
-  const status = statuses.includes(body.status as AssistantStatus) ? (body.status as AssistantStatus) : "success";
+  if (!statuses.includes(body.status as AssistantStatus)) return null;
+  const status = body.status as AssistantStatus;
   const sources = Array.isArray(body.sources)
     ? body.sources
         .map((item) => record(item))

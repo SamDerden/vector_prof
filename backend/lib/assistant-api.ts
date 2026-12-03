@@ -79,6 +79,9 @@ export async function assistantPost(request: NextRequest) {
    if(!usage.rowCount) throw new CapacityError(86400);
    const day=String((await q("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day);
    if(accountId) {
+    const accountUsage=await q(`INSERT INTO assistant_account_profession_usage(account_id,profession_id,used) VALUES($1,$2,1)
+     ON CONFLICT(account_id,profession_id) DO UPDATE SET used=assistant_account_profession_usage.used+1 WHERE assistant_account_profession_usage.used<15 RETURNING used`,[accountId,body.profession_id]);
+    if(!accountUsage.rowCount) throw new CapacityError(86400);
     const dailyUsage=await q(`INSERT INTO assistant_daily_usage(account_id,day,used) VALUES($1,$2,1)
      ON CONFLICT(account_id,day) DO UPDATE SET used=assistant_daily_usage.used+1 WHERE assistant_daily_usage.used<$3 RETURNING used`,[accountId,day,daily]);
     if(!dailyUsage.rowCount) throw new CapacityError(86400);
@@ -89,9 +92,9 @@ export async function assistantPost(request: NextRequest) {
    lease={ownerKey,requestId:body.request_id,sessionId:body.session_id,professionId:body.profession_id,accountId,day};
   } catch(error) {await client.query("ROLLBACK");throw error;} finally {client.release();}
   const history=await query(`SELECT question,answer FROM assistant_messages WHERE conversation_id=$1
-   AND created_at>now()-($2*interval '1 day') ORDER BY created_at DESC,id DESC LIMIT 3`,[conversationId,retention]);
+   AND status IN ('success','insufficient_data') AND created_at>now()-($2*interval '1 day') ORDER BY created_at DESC,id DESC LIMIT 3`,[conversationId,retention]);
   const pastTurns=history.rows.reverse().map(h=>({question:String(h.question),answer:String(h.answer)}));
-  const classification=await classifyAssistant({question:body.question,profession_id:body.profession_id,grade,history:pastTurns});
+  const classification=await classifyAssistant({question:body.question,profession_id:body.profession_id,grade,history:pastTurns,professionName:profession.name});
   let status: string=classification==='relevant'?'success':classification;
   let answer=classification==='out_of_domain'?'Я помогу разобраться в этой профессии, обучении и первых пробах. Что из этого тебе интересно?':'Уточни, пожалуйста, что ты хочешь узнать об этой профессии.';
   let sources: AssistantSource[]=[];
@@ -122,7 +125,15 @@ export async function assistantPost(request: NextRequest) {
   }
   await query("INSERT INTO assistant_messages(conversation_id,request_id,question,answer,sources,status) VALUES($1,$2,$3,$4,$5::jsonb,$6)",[conversationId,body.request_id,body.question,answer,JSON.stringify(sources),status]);
   await query("UPDATE assistant_conversations SET updated_at=now() WHERE id=$1",[conversationId]);
-  charged=status!=='needs_clarification';
+  charged=true;
+  if(status==='needs_clarification') {
+   const free=await query(`INSERT INTO request_budgets(key,window_start,used)
+    VALUES($1,date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',1)
+    ON CONFLICT(key) DO UPDATE SET window_start=EXCLUDED.window_start,used=1
+    WHERE request_budgets.window_start<>EXCLUDED.window_start RETURNING used`,
+    [`assistant:clarify:${ownerKey}:${body.profession_id}`]);
+   charged=!free.rowCount;
+  }
   return NextResponse.json({conversation_id:conversationId,status,answer,sources,source_type:assistantSourceType(sources)});
  } catch(error) {if(error instanceof SyntaxError) return jsonError("invalid_json",400); return handleError(error);}
  finally {if(lease) {
@@ -131,6 +142,7 @@ export async function assistantPost(request: NextRequest) {
    await client.query('BEGIN');
    if(!charged) {
     await client.query('UPDATE assistant_profession_usage SET used=GREATEST(used-1,0) WHERE session_id=$1 AND profession_id=$2',[lease.sessionId,lease.professionId]);
+    if(lease.accountId) await client.query('UPDATE assistant_account_profession_usage SET used=GREATEST(used-1,0) WHERE account_id=$1 AND profession_id=$2',[lease.accountId,lease.professionId]);
     if(lease.accountId) await client.query('UPDATE assistant_daily_usage SET used=GREATEST(used-1,0) WHERE account_id=$1 AND day=$2',[lease.accountId,lease.day]);
    }
    await client.query('DELETE FROM assistant_request_leases WHERE owner_key=$1 AND request_id=$2',[lease.ownerKey,lease.requestId]);

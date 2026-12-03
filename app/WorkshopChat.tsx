@@ -65,6 +65,7 @@ export default function WorkshopChat({
   allowLive = true,
   authenticated = false,
 }: Props) {
+  const prototypeAllowed = process.env.NODE_ENV !== "production" && !allowLive;
   const [open, setOpen] = useState(defaultOpen);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<WorkshopMessage[]>([]);
@@ -72,7 +73,7 @@ export default function WorkshopChat({
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Banner>({ tone: "mock", text: "", retry: false });
   const [fieldError, setFieldError] = useState("");
-  const [mode, setMode] = useState<"unknown" | "live" | "prototype">(allowLive ? "unknown" : "prototype");
+  const [mode, setMode] = useState<"unknown" | "live" | "prototype">(prototypeAllowed ? "prototype" : "unknown");
   const [restored, setRestored] = useState(false);
 
   const lastRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
@@ -92,10 +93,10 @@ export default function WorkshopChat({
     setDraft("");
     setFieldError("");
     setRestored(false);
-    setMode(allowLive ? "unknown" : "prototype");
+    setMode(prototypeAllowed ? "prototype" : "unknown");
     setBanner({ tone: "mock", text: "Начни с рекомендованного вопроса или напиши свой. Ответы появятся здесь.", retry: false });
     lastRequest.current = null;
-  }, [professionId, allowLive]);
+  }, [professionId, allowLive, prototypeAllowed, sessionId]);
 
   // История восстанавливается только с сервера: ни URL, ни хранилище браузера.
   useEffect(() => {
@@ -170,11 +171,11 @@ export default function WorkshopChat({
     setFieldError("");
     const question = check.value;
     const userMessage: WorkshopMessage = { id: `${requestId}-q`, role: "user", text: question, at: nowLabel() };
-    setMessages((current) => [...current, userMessage]);
+    setMessages((current) => current.some(m => m.id === userMessage.id) ? current : [...current, userMessage]);
     setBusy(true);
     setBanner({ tone: "notice", text: "Готовим ответ…", retry: false });
 
-    if (mode !== "prototype") {
+    if (!prototypeAllowed) {
       const outcome = await postQuestion({
         professionId: professionId || "",
         sessionId,
@@ -201,14 +202,9 @@ export default function WorkshopChat({
         return;
       }
       const info = workshopError(outcome.status, outcome.code, { authenticated, retryAfterMs: outcome.retryAfterMs });
-      if (outcome.status === 503) {
-        // Сервер явно сказал, что функция выключена — переходим в прототип.
-        setMode("prototype");
-      } else {
-        setBusy(false);
-        setBanner({ tone: "error", text: info.message, retry: info.retry });
-        return;
-      }
+      setBusy(false);
+      setBanner({ tone: "error", text: info.message, retry: info.retry });
+      return;
     }
 
     const answer = mockAnswer(factsForMock, question, messages.length);
@@ -247,6 +243,7 @@ export default function WorkshopChat({
   }
 
   function retry() {
+    if (busy) return;
     const pending = lastRequest.current;
     if (!pending) return;
     setBanner({ tone: "notice", text: "Повторяем запрос…", retry: false });
@@ -299,7 +296,7 @@ export default function WorkshopChat({
 
       {open && (
         <div className="workshop-body">
-          {(mode === "prototype" || messages.some((item) => item.prototype)) && (
+          {prototypeAllowed && (mode === "prototype" || messages.some((item) => item.prototype)) && (
             <div className="workshop-banner workshop-banner-mock" role="status">
               <b>Прототип на mock-данных</b>
               <span>
@@ -408,7 +405,7 @@ export default function WorkshopChat({
             <textarea
               id="workshop-question"
               value={draft}
-              maxLength={2200}
+              maxLength={QUESTION_MAX}
               rows={3}
               placeholder="Например: какие пробы помогут понять, подходит ли мне эта профессия?"
               onChange={(event) => {

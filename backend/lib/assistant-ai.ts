@@ -2,7 +2,7 @@ import { classifyQuestion } from './assistant-policy';
 import { logEvent } from './observe';
 
 export type OodLabel = 'relevant'|'out_of_domain'|'needs_clarification';
-export type AssistantContext = {question:string;profession_id:string;grade:number;history:Array<{question:string;answer:string}>};
+export type AssistantContext = {question:string;profession_id:string;grade:number;history:Array<{question:string;answer:string}>;professionName?:string};
 export type ExternalSource = {id:string;title:string;url:string;accessed_at:string;verified:false};
 export type ExternalSearchTopic = 'salary' | 'vacancies' | 'cost' | 'admission_dates' | 'current_information';
 
@@ -16,11 +16,11 @@ export function externalSearchTopic(question: string): ExternalSearchTopic | nul
 
 // The model has a separate acceptance gate: a pilot artifact is not a production model.
 export async function classifyAssistant(input:AssistantContext,env:NodeJS.ProcessEnv=process.env,fetchImpl=fetch):Promise<OodLabel> {
- const rule=classifyQuestion(input.question);
+ const rule=classifyQuestion(input.question,{professionName:input.professionName,history:input.history});
  if(rule==='out_of_domain' || !['shadow','enforce'].includes(env.ASSISTANT_OOD_MODE??''))return rule;
  if(!env.ASSISTANT_OOD_URL)return rule;
  try {
-  const response=await fetchImpl(env.ASSISTANT_OOD_URL,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(env.ASSISTANT_OOD_TOKEN?{authorization:`Bearer ${env.ASSISTANT_OOD_TOKEN}`}:{})},body:JSON.stringify(input),signal:AbortSignal.timeout(2500)});
+  const response=await fetchImpl(env.ASSISTANT_OOD_URL,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(env.ASSISTANT_OOD_TOKEN?{authorization:`Bearer ${env.ASSISTANT_OOD_TOKEN}`}:{})},body:JSON.stringify({question:input.question,profession_id:input.profession_id,grade:input.grade,history:input.history}),signal:AbortSignal.timeout(2500)});
   if(!response.ok)throw new Error('ood_unavailable');
   const data=await response.json();
   const actions = {relevant: 'answer', out_of_domain: 'redirect', needs_clarification: 'clarify'} as const;

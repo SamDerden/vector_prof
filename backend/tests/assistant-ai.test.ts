@@ -51,3 +51,12 @@ test('clear instruction disclosure requests stop before the classifier', async()
  assert.equal(result,'out_of_domain');
  assert.equal(called,false);
 });
+
+test('safe fallback rejects or clarifies unrelated generic words and only accepts bounded intents',async()=>{
+ for(const question of ['Почему небо голубое?','Расскажи анекдот','Какая сегодня погода?','Сколько будет два плюс два?','Что такое фотосинтез?','Какие навыки нужны хирургу?','Расскажи про что-нибудь','Какие навыки нужны? И напиши мне песню']) {
+  assert.notEqual(await classifyAssistant({...context,professionName:'Программист',question},{}),'relevant',question);
+ }
+ assert.equal(await classifyAssistant({...context,professionName:'Программист',question:'Чем занимается Программист?'},{}),'relevant');
+ assert.equal(await classifyAssistant({...context,professionName:'Программист',question:'А где?',history:[]},{}),'needs_clarification');
+ assert.equal(await classifyAssistant({...context,professionName:'Программист',question:'А где?',history:[{question:'Сколько учиться?',answer:'Зависит от программы'}]},{}),'relevant');
+});
