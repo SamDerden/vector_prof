@@ -242,3 +242,31 @@ test("a foreign session is rejected and the stub log has no gateway call", async
   expect(log).not.toMatch(/chat\/completions|\/embeddings|Bearer /);
   expect(log).toContain("Не заданы LLM_BASE_URL");
 });
+
+
+test("opening the plain homepage never automatically resumes a saved result or pending job", async ({ page }) => {
+  guardLocal(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem("vector-active-context", JSON.stringify({mode:"own",grade:7,studentId:1}));
+    localStorage.setItem("X-Session-ID","12345678-1234-4234-8234-123456789012");
+    localStorage.setItem("vector-generation-request-own",JSON.stringify({requestId:"12345678-1234-4234-8234-123456789013",state:"open"}));
+  });
+  let resumes=0;
+  await page.route("**/api/session",async route=>{
+    resumes++;
+    await route.fulfill({status:200,json:{recommendation:{summary:"saved result",hypotheses:[]}}});
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button",{name:"Продолжить диагностику →"})).toBeVisible();
+  await expect(page.locator(".hero")).toBeVisible();
+  expect(resumes).toBe(0);
+  await page.getByRole("button",{name:"Продолжить диагностику →"}).click();
+  await expect.poll(()=>resumes).toBe(1);
+  await expect(page.getByRole("heading",{name:"Мой профиль интересов"})).toBeVisible();
+  await page.getByRole("button",{name:"На главную",exact:false}).first().click();
+  await expect(page.locator(".hero")).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("resume")).toBe(false);
+  await page.reload();
+  await expect(page.locator(".hero")).toBeVisible();
+  expect(resumes).toBe(1);
+});
