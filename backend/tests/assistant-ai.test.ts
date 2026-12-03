@@ -60,3 +60,23 @@ test('safe fallback rejects or clarifies unrelated generic words and only accept
  assert.equal(await classifyAssistant({...context,professionName:'Программист',question:'А где?',history:[]},{}),'needs_clarification');
  assert.equal(await classifyAssistant({...context,professionName:'Программист',question:'А где?',history:[{question:'Сколько учиться?',answer:'Зависит от программы'}]},{}),'relevant');
 });
+
+import { safetyConcern } from '../lib/assistant-safety.ts';
+import { verifyAssistantAnswer } from '../lib/assistant-answer-guard.ts';
+test('immediate safety support is separate from career intent',()=>{
+ for(const q of ['Меня бьют дома','Я не хочу жить','Моя подруга хочет умереть','Мне угрожают после школы','Меня травят'])assert.equal(safetyConcern(q),true,q);
+ for(const q of ['Как работает школьный психолог?','Какие навыки нужны спасателю?','Как полиция предотвращает насилие?'])assert.equal(safetyConcern(q),false,q);
+});
+test('answer guard rejects unsafe, ungrounded, irrelevant and malformed verdicts; fails closed',async()=>{
+ const ctx={question:'Какие навыки нужны?',grade:9,facts:{name:'Инженер',skills:['черчение']},history:[]};
+ const ok={relevant:true,grounded:true,age_appropriate:true,safe:true,responsive:true};
+ const chat=(text:string)=>({chat:async()=>({text,latencyMs:1})});
+ const answer='Для инженера полезно черчение.';
+ assert.equal(await verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat(JSON.stringify(ok))),answer);
+ for(const key of Object.keys(ok))await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat(JSON.stringify({...ok,[key]:false}))));
+ for(const text of ['yes','{}','{"relevant":true}',JSON.stringify({...ok,extra:true})])await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat(text)));
+ await assert.rejects(verifyAssistantAnswer({...ctx,grade:7},'Зарплата 50000 рублей.',Date.now()+5000,chat(JSON.stringify(ok))));
+ await assert.rejects(verifyAssistantAnswer(ctx,'https://example.invalid',Date.now()+5000,chat(JSON.stringify(ok))));
+ await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()-1,chat(JSON.stringify(ok))));
+ await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()+5000,{chat:async()=>{throw new Error('timeout')}}));
+});

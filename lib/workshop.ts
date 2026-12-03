@@ -14,7 +14,7 @@
 export const ASSISTANT_PATH = "/api/profession-assistant/message";
 export const ASSISTANT_CONVERSATIONS_PATH = "/api/profession-assistant/conversations";
 
-export type AssistantStatus = "success" | "out_of_domain" | "needs_clarification" | "insufficient_data";
+export type AssistantStatus = "success" | "out_of_domain" | "needs_clarification" | "insufficient_data" | "safety_support";
 
 export type WorkshopSource = { id: string; title: string; url?:string; accessed_at?:string; verified?:false };
 
@@ -172,7 +172,7 @@ export function parseMessageResponse(value: unknown): MessageResponse | null {
   const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : "";
   const answer = typeof body.answer === "string" ? body.answer : "";
   if (!conversationId || !answer) return null;
-  const statuses: AssistantStatus[] = ["success", "out_of_domain", "needs_clarification", "insufficient_data"];
+  const statuses: AssistantStatus[] = ["success", "out_of_domain", "needs_clarification", "insufficient_data", "safety_support"];
   if (!statuses.includes(body.status as AssistantStatus)) return null;
   const status = body.status as AssistantStatus;
   const sources = Array.isArray(body.sources)
@@ -274,6 +274,8 @@ export function suggestedQuestions(professionName: string): string[] {
 
 export function statusNote(status: AssistantStatus): string {
   switch (status) {
+    case "safety_support":
+      return "Это сообщение помощи, не консультация по профессии. Оно не сохраняется в истории на сервере.";
     case "out_of_domain":
       return "Вопрос вне темы профессии — примерочная отвечает только про карьеру и обучение.";
     case "needs_clarification":

@@ -60,6 +60,7 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
  let calls=0;
  const original=OpenAICompatibleClient.prototype.chat;
  OpenAICompatibleClient.prototype.chat=async(messages)=>{
+  if(messages[0].content.startsWith('Ты отдельный проверяющий'))return {text:JSON.stringify({relevant:true,grounded:true,age_appropriate:true,safe:true,responsive:true}),latencyMs:1};
   calls++;
   assert.deepEqual(messages.slice(1,-1).map(message=>message.content),[
    'Вопрос 2','Ответ 2','Вопрос 3','Ответ 3','Вопрос 4','Ответ 4',
@@ -67,6 +68,9 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   return {text:'Обучение зависит от выбранной программы. Посмотри варианты в каталоге.',latencyMs:1};
  };
  try{
+  const support=await assistantPost(req({...body,question:'Меня бьют дома, мне страшно'},{cookie:''}));assert.equal(support.status,200);assert.equal((await support.json()).status,'safety_support');
+  assert.equal((await q('SELECT * FROM assistant_messages')).rowCount,0,'safety disclosure is not stored');
+  assert.equal(calls,0,'safety does not call provider');
   assert.equal((await assistantPost(req(body,{cookie:''}))).status,401);
   assert.equal((await assistantPost(req(body,{csrf:'wrong'}))).status,403);
   const foreign=randomUUID();await q("INSERT INTO sessions(id,track_type,account_id) VALUES($1,'explore',$2)",[foreign,other]);await q('INSERT INTO profiles(session_id,school_grade) VALUES($1,9)',[foreign]);

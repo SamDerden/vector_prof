@@ -55,6 +55,7 @@ const statusBadge: Record<AssistantStatus, { label: string; tone: string } | nul
   out_of_domain: { label: "Вне темы профессии", tone: "warn" },
   needs_clarification: { label: "Нужно уточнение", tone: "info" },
   insufficient_data: { label: "Нет подтверждённых данных", tone: "warn" },
+  safety_support: {label:"Помощь при угрозе безопасности",tone:"info"},
 };
 
 export default function WorkshopChat({
@@ -213,7 +214,8 @@ export default function WorkshopChat({
       setQuotaRevision(v=>v+1);
       if (outcome.ok) {
         setMode("live");
-        setConversationId(outcome.response.conversation_id);
+        if(outcome.response.status!=="safety_support")setConversationId(outcome.response.conversation_id);
+        else {setMessages(current=>current.filter(m=>m.id!==userMessage.id));lastRequest.current=null;}
         setBanner({ tone: "notice", text: "", retry: false });
         setMessages((current) => [
           ...current,
@@ -307,6 +309,7 @@ export default function WorkshopChat({
                 questionAllowance(true).label + "."}
           </p>
           {quota && <p className="workshop-access" role="status">Осталось вопросов: {quota.profession_remaining} из {quota.profession_limit}{quota.daily_remaining!==null && ` · за сутки ${quota.daily_remaining} из ${quota.daily_limit}`}</p>}
+          <details className="workshop-access"><summary>Если тебе угрожает опасность</summary><p>Обратись к взрослому, которому доверяешь. Если тебе или кому-то рядом сейчас угрожает опасность, по возможности перейди в безопасное место и позвони 112 в России. Мастерская не может вызвать помощь за тебя. Не указывай здесь личные данные.</p></details>
           {exhausted && <p className="workshop-access">Лимит исчерпан. {authenticated?"Продолжи изучение профессии в карточке.":"Войди в аккаунт, чтобы увеличить лимит."}</p>}
         </div>
         <div className="workshop-head-actions">

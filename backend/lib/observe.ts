@@ -10,6 +10,13 @@ export function countMetric(name: string): void {
   metrics.set(name, (metrics.get(name) ?? 0) + 1);
 }
 
+// Fixed buckets; no per-user, per-question or unbounded model-version labels.
+export function observeDuration(name:string,ms:number):void {
+ if(!/^assistant\.(ood|guard|generation|total)$/.test(name)||!Number.isFinite(ms)||ms<0)return;
+ countMetric(name+".duration.count");
+ metrics.set(name+".duration.sum_ms",(metrics.get(name+".duration.sum_ms")??0)+ms);
+ for(const bound of [5,10,25,50,100,200,500,1000,2500,5000,10000,30000,60000])if(ms<=bound)countMetric(name+".le_"+bound);
+}
 export function readMetrics(): Record<string, number> {
   return Object.fromEntries(metrics);
 }
