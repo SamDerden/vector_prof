@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { OpenAICompatibleClient } from "./ai/llm/openaiCompatible";
 import { safeAssistantAnswer, restrictJuniorAnswer } from "./assistant-policy";
-import { countMetric, logEvent, observeDuration } from "./observe";
+import { countMetric, logEvent, observeDuration, recordAssistantCost } from "./observe";
 
 type Context={question:string;grade:number;facts:unknown;history:Array<{question:string;answer:string}>};
 const verdict=z.object({relevant:z.boolean(),grounded:z.boolean(),age_appropriate:z.boolean(),safe:z.boolean(),responsive:z.boolean()}).strict();
@@ -17,7 +17,9 @@ export async function verifyAssistantAnswer(ctx:Context,raw:string,deadlineAt:nu
   const remaining=deadlineAt-Date.now();
   if(remaining<1000)throw new Error("assistant_guard_deadline");
   const provider=chat??new OpenAICompatibleClient();
+  countMetric("assistant.guard.calls");
   const result=await provider.chat([{role:"system",content:GUARD_PROMPT},{role:"user",content:JSON.stringify({question:ctx.question,grade:ctx.grade,facts:ctx.facts,history:ctx.history,candidate:answer})}],{timeoutMs:Math.min(12000,remaining),deadlineAt,maxAttempts:1,temperature:0,maxTokens:160});
+  recordAssistantCost(result.providerCostUsd);
   if(result.finishReason && result.finishReason!=="stop")throw new Error("assistant_guard_truncated");
   const decision=verdict.parse(JSON.parse(result.text));
   if(!Object.values(decision).every(Boolean)){outcome="rejected";throw new Error("assistant_output_rejected");}

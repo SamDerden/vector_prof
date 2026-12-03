@@ -80,3 +80,16 @@ test('answer guard rejects unsafe, ungrounded, irrelevant and malformed verdicts
  await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()-1,chat(JSON.stringify(ok))));
  await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()+5000,{chat:async()=>{throw new Error('timeout')}}));
 });
+
+import { authorizedMonitor, summarizeAssistantMetrics } from '../lib/assistant-monitor.ts';
+test('monitor credentials are separate and summary detects technical failures without claiming quality',()=>{
+ const token='monitor-fixture-only-'.repeat(2);
+ assert.equal(authorizedMonitor(token,'Bearer '+token),true);
+ assert.equal(authorizedMonitor(token,'Bearer other'),false);
+ assert.equal(authorizedMonitor(undefined,'Bearer '+token),false);
+ const metrics={'assistant.ood.attempt':40,'assistant.ood.fallback':10,'assistant.ood.error':4,'assistant.ood.disagree':30,'assistant.ood.agree':10,'assistant.ood.model.out_of_domain':40,'assistant.ood.duration.count':40,'assistant.ood.le_200':20,'assistant.ood.le_500':40,'assistant.request.owned':40,'assistant.http.429':15};
+ const result=summarizeAssistantMetrics(metrics,{'assistant.ood.model.relevant':40});
+ assert.equal(result.latency.ood.p95_upper_ms,500);
+ for(const alert of ['fallback_rate_high','ood_error_rate_high','shadow_disagreement_high','ood_http_p95_high','capacity_rejection_high','prediction_distribution_shift'])assert.ok(result.alerts.includes(alert),alert);
+ assert.equal(result.distribution_shift_is_quality_measure,false);
+});

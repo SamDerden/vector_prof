@@ -70,6 +70,7 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
  try{
   const support=await assistantPost(req({...body,question:'Меня бьют дома, мне страшно'},{cookie:''}));assert.equal(support.status,200);assert.equal((await support.json()).status,'safety_support');
   assert.equal((await q('SELECT * FROM assistant_messages')).rowCount,0,'safety disclosure is not stored');
+  assert.equal((await q('SELECT * FROM assistant_metric_buckets')).rowCount,0,'safety branch has no durable event');
   assert.equal(calls,0,'safety does not call provider');
   assert.equal((await assistantPost(req(body,{cookie:''}))).status,401);
   assert.equal((await assistantPost(req(body,{csrf:'wrong'}))).status,403);
@@ -87,6 +88,7 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   }
   const response=await assistantPost(req(body));assert.equal(response.status,200);const answer=await response.json();assert.equal(answer.conversation_id,requestId);assert.equal(answer.sources[0].id,profession);
   assert.equal((await assistantPost(req(body))).status,200);assert.equal(calls,1,'retry must not call provider');
+  const metricRows=await q("SELECT metric,value FROM assistant_metric_buckets WHERE metric='assistant.guard.approved'");assert.equal(Number(metricRows.rows[0].value),1);
   assert.equal((await assistantPost(req({...body,question:'Другая работа?'}))).status,409);
   assert.equal((await assistantPost(req({...body,conversation_id:requestId,profession_id:loadRuntimeCatalog().catalog.professions[1].profession_id}))).status,404);
   await q("INSERT INTO assistant_request_leases(owner_key,request_id,expires_at) VALUES($1,$2,now()+interval '1 minute')",[`account:${account}`,randomUUID()]);

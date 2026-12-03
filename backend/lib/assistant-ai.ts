@@ -21,6 +21,7 @@ export async function classifyAssistant(input:AssistantContext,env:NodeJS.Proces
  countMetric('assistant.ood.rule.'+rule);
  if(rule==='out_of_domain' || !['shadow','enforce'].includes(mode))return rule;
  const started=Date.now();
+ countMetric('assistant.ood.attempt');
  if(!env.ASSISTANT_OOD_URL){countMetric('assistant.ood.fallback');return rule;}
  try {
   const response=await fetchImpl(env.ASSISTANT_OOD_URL,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(env.ASSISTANT_OOD_TOKEN?{authorization:`Bearer ${env.ASSISTANT_OOD_TOKEN}`}:{})},body:JSON.stringify({question:input.question,profession_id:input.profession_id,grade:input.grade,history:input.history}),signal:AbortSignal.timeout(2500)});
@@ -40,6 +41,7 @@ export async function classifyAssistant(input:AssistantContext,env:NodeJS.Proces
     latency_ms: Math.round(data.latency_ms), agreement: label === rule});
   if (env.ASSISTANT_OOD_MODE === 'enforce' && data.accepted &&
       env.ASSISTANT_OOD_ACCEPTED_VERSION === data.model_version) return label;
+  if(mode==='shadow')return rule; // Shadow is not a fallback.
   if(mode==='enforce')countMetric('assistant.ood.version_or_acceptance_mismatch');
  } catch(error) {
   countMetric('assistant.ood.error');

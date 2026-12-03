@@ -1,20 +1,37 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 const SENSITIVE_KEY = /answer|comment|prompt|secret|token|password|authorization|cookie|api[-_]?key|proof|snapshot|body|input|dossier|text/i;
 const SECRET_VALUE = /bearer\s+[a-z0-9._~+/-]+=*/i;
 
 export type LogFields = Record<string, unknown>;
 
 const metrics = new Map<string, number>();
+const assistantScope=new AsyncLocalStorage<Map<string,number>>();
+function addMetric(name:string,value:number) {
+ if(!Number.isFinite(value)||value<0)return;
+ metrics.set(name,(metrics.get(name)??0)+value);
+ const current=assistantScope.getStore();
+ if(current && name.startsWith("assistant."))current.set(name,(current.get(name)??0)+value);
+}
+export async function collectAssistantMetrics<T>(run:()=>Promise<T>) {
+ const local=new Map<string,number>();
+ const result=await assistantScope.run(local,run);
+ return {result,metrics:Object.fromEntries(local)};
+}
+export function recordAssistantCost(value:unknown) {
+ if(typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=100){addMetric("assistant.gateway.reported_cost_usd",value);countMetric("assistant.gateway.cost_reported");}
+ else countMetric("assistant.gateway.cost_unreported");
+}
 
 export function countMetric(name: string): void {
   if (!/^[a-z0-9_.:-]{1,64}$/i.test(name)) return;
-  metrics.set(name, (metrics.get(name) ?? 0) + 1);
+  addMetric(name,1);
 }
 
 // Fixed buckets; no per-user, per-question or unbounded model-version labels.
 export function observeDuration(name:string,ms:number):void {
  if(!/^assistant\.(ood|guard|generation|total)$/.test(name)||!Number.isFinite(ms)||ms<0)return;
  countMetric(name+".duration.count");
- metrics.set(name+".duration.sum_ms",(metrics.get(name+".duration.sum_ms")??0)+ms);
+ addMetric(name+".duration.sum_ms",ms);
  for(const bound of [5,10,25,50,100,200,500,1000,2500,5000,10000,30000,60000])if(ms<=bound)countMetric(name+".le_"+bound);
 }
 export function readMetrics(): Record<string, number> {
