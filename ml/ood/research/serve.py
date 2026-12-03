@@ -37,6 +37,8 @@ class Classifier:
         # Load only the artifact generated from this trusted checkout.
         self.model = joblib.load(path)
         self.manifest = manifest
+        if manifest.get("representation_version", "legacy") not in ("legacy", "context-v2"):
+            raise ValueError("Unsupported model representation")
         self.professions = catalog()
         if list(self.model.classes_) != manifest["labels"]:
             raise ValueError("Unexpected artifact labels")
@@ -63,8 +65,8 @@ class Classifier:
                 if not isinstance(value, str):
                     raise ValueError("invalid_history_value")
                 turns.append({"role": role, "content": value[:limit]})
-        row = {"question": question, "profession_name": self.professions[profession]["name"], "dialogue_history": turns}
-        scores = softmax(self.model.decision_function([text(row, self.manifest["context"])]) /
+        row = {"question": question, "profession_id": profession, "profession_name": self.professions[profession]["name"], "dialogue_history": turns}
+        scores = softmax(self.model.decision_function([text(row, self.manifest["context"], self.manifest.get("representation_version", "legacy"))]) /
                          self.manifest["temperature"], axis=1)
         picked = int(decide(scores, self.manifest["threshold"])[0])
         label = self.manifest["labels"][picked]

@@ -13,3 +13,7 @@ python ml/ood/research/review.py agreement --review-a review-a.csv --review-b re
 python ml/ood/research/review.py adjudicate --review-a review-a.csv --review-b review-b.csv --decisions decisions.csv --output reviewed-overlay.json
 python ml/ood/research/review.py challenge --challenge frozen-challenge.jsonl --output challenge-manifest.json
 ```
+
+## Комплект независимого Challenge (этап OOD 03.12)
+
+`python ml/ood/research/challenge_kit.py --output /tmp/ood-review` формирует 2 000 пустых слотов автора, включая 200 контрастных пар, с покрытием 152 профессий; отдельные CSV A/B по 600 строк из текущего корпуса предназначены для ревью обучающих данных. Они не заменяют независимо написанные вопросы Challenge. Реальный автор и два разметчика необходимы; до разрешения расхождений и фиксации контрольной суммы приёмка заблокирована.
