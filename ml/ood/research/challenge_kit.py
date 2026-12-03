@@ -28,9 +28,9 @@ def run(output):
     assert len(slots)==2000 and len({s[0] for s in slots})==152
     with (output/"challenge-authoring.csv").open("w",encoding="utf-8-sig",newline="") as file:
         w=csv.writer(file)
-        w.writerow(["sample_id","profession_id","profession_name","age_group","intent","contrast_group_id","question","dialogue_history_json","author_note","source_ref"])
+        w.writerow(["sample_id","profession_id","profession_name","age_group","intent","contrast_group_id","question","dialogue_history_json","author_note","source_ref","author_id"])
         for i,(pid,age,intent,pair) in enumerate(slots):
-            w.writerow([f"challenge-{i+1:04d}",pid,professions[pid]["name"],age,intent,pair,"","[]","",""])
+            w.writerow([f"challenge-{i+1:04d}",pid,professions[pid]["name"],age,intent,pair,"","[]","","",""])
     base=read_rows(HERE/"corpus.jsonl.gz")
     external=read_rows(HERE/"mixed/external.jsonl.gz")
     n=blind_export(base+external,output/"training-review",200)

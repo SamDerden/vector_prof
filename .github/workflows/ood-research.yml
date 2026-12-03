@@ -22,8 +22,11 @@ jobs:
           python-version: '3.12'
       - name: Install pinned research dependencies
         run: python -m pip install -r ml/ood/research/requirements.txt
-      - name: Prepare review kit
-        run: python ml/ood/research/challenge_kit.py --output /tmp/ood-review
+      - name: Prepare review kit and test human review tooling
+        run: |
+          python ml/ood/research/challenge_kit.py --output /tmp/ood-review
+          python ml/ood/research/challenge_human_review.py self-test
+          cp ml/ood/research/REVIEW_GUIDE.md /tmp/ood-review/REVIEW_GUIDE.md
       - name: Audit and train two offline candidates
         run: python ml/ood/research/next_experiment.py --output /tmp/ood-research
       - name: Real local HTTP protocol and 200 calls
