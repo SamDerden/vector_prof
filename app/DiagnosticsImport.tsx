@@ -22,6 +22,8 @@ import "./import.css";
 
 type Props = {
   sessionId: string;
+  initialImportId?: string | null;
+  onForgetImport: () => void;
   grade: number;
   onGradeChange: (grade: number) => void;
   onContinueImport: (importId: string) => void;
@@ -31,7 +33,7 @@ type Props = {
   onOpenDemo: () => void;
 };
 
-type Phase = "idle" | "uploading" | "tracking" | "done" | "failed" | "unavailable";
+type Phase = "idle" | "restoring" | "uploading" | "tracking" | "done" | "failed" | "unavailable";
 
 const POLL_DELAY = 2500;
 const POLL_LIMIT = 60;
@@ -40,9 +42,9 @@ function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 }
 
-export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onContinueImport, onStartQuestionnaire, onOpenDemo }: Props) {
+export default function DiagnosticsImport({ sessionId, initialImportId, onForgetImport, grade, onGradeChange, onContinueImport, onStartQuestionnaire, onOpenDemo }: Props) {
   const [file, setFile] = useState<File | null>(null);
-  const [phase, setPhase] = useState<Phase>("idle");
+  const [phase, setPhase] = useState<Phase>(initialImportId ? "restoring" : "idle");
   const [fileError, setFileError] = useState("");
   const [message, setMessage] = useState("");
   const [attempts, setAttempts] = useState(0);
@@ -55,6 +57,36 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
   const pollsRef = useRef(0);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // On returning from clarification, reload only the owned parsed result.
+  // The original PDF is intentionally not kept by the server.
+  useEffect(() => {
+    if (!initialImportId || !sessionId) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setPhase("restoring");
+    void (async () => {
+      try {
+        const response = await fetch(importPath(initialImportId), {
+          credentials: "same-origin", cache: "no-store",
+          headers: { "X-Session-ID": sessionId }, signal: controller.signal,
+        });
+        const body = await response.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        const outcome = readImportResponse(response.status, body);
+        if (outcome.kind !== "imported" || outcome.import.importId !== initialImportId) {
+          setPhase("failed");
+          setMessage("Не удалось восстановить документ. Можно вернуться позже или выбрать новый PDF.");
+          return;
+        }
+        setCurrent(outcome.import);
+        setPhase(outcome.import.status === "completed" ? "done" : outcome.import.status === "failed" ? "failed" : "tracking");
+      } catch {
+        if (!controller.signal.aborted) { setPhase("failed"); setMessage("Не удалось восстановить документ. Проверь связь и попробуй снова."); }
+      }
+    })();
+    return () => controller.abort();
+  }, [initialImportId, sessionId]);
 
   // Опрос статуса: только пока документ в работе и пользователь не отменил импорт.
   useEffect(() => {
@@ -108,6 +140,9 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
   }, [phase, current, sessionId]);
 
   function pick(next: File | null) {
+    onForgetImport();
+    setCurrent(null);
+    setAttempts(0);
     setFileError("");
     setNotice("");
     setMessage("");
@@ -132,7 +167,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
   }
 
   async function send() {
-    if (phase === "uploading" || phase === "tracking" || phase === "done") return;
+    if (phase === "restoring" || phase === "uploading" || phase === "tracking" || phase === "done") return;
     if (!file) {
       setFileError("Сначала выберите PDF-файл.");
       return;
@@ -230,6 +265,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
   async function cancelImport() {
     abortRef.current?.abort();
     const target = current;
+    onForgetImport();
     setCurrent(null);
     setPhase("idle");
     setMessage("");
@@ -241,19 +277,20 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
     );
     if (target) {
       try {
-        await fetch(importPath(target.importId), {
+        const response = await fetch(importPath(target.importId), {
           method: "DELETE",
           credentials: "same-origin",
           cache: "no-store",
           headers: sessionId ? { "X-Session-ID": sessionId } : {},
         });
+        if (!response.ok) setNotice("Импорт закрыт на экране, но удаление на сервере не подтверждено. Можно продолжить с анкетой.");
       } catch {
-        // Отмена импорта не должна ломать сценарий: сессия остаётся рабочей.
+        setNotice("Импорт закрыт на экране, но удаление на сервере не подтверждено. Можно продолжить с анкетой.");
       }
     }
   }
 
-  const working = phase === "uploading" || phase === "tracking";
+  const working = phase === "restoring" || phase === "uploading" || phase === "tracking";
   const readyToContinue = phase === "done" && (current?.profileReadiness === "needs_clarification" || current?.profileReadiness === "ready" || current?.profileReadiness === "ready_limited");
 
   return (
@@ -368,7 +405,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
           <div className="import-progress-bar">
             <span />
           </div>
-          <p>{phase === "uploading" ? "Отправляем документ и читаем его…" : statusLabel(current?.status ?? "processing")}</p>
+          <p>{phase === "restoring" ? "Восстанавливаем сохранённый документ…" : phase === "uploading" ? "Отправляем документ и читаем его…" : statusLabel(current?.status ?? "processing")}</p>
           <button type="button" className="import-link import-link-quiet" onClick={() => void cancelImport()}>
             Отменить импорт
           </button>
@@ -412,7 +449,7 @@ export default function DiagnosticsImport({ sessionId, grade, onGradeChange, onC
                   Продолжить с анкетой →
                 </button>
               )}
-              <span className="import-muted">Данные импорта сохранены на сервере. Продолжи к шести уточнениям.</span>
+              <span className="import-muted">{readyToContinue ? "Данные импорта сохранены на сервере. Продолжи к шести уточнениям." : "Для рекомендаций пока недостаточно данных. Пройди анкету."}</span>
             </div>
           )}
           <div className="import-status-actions">
