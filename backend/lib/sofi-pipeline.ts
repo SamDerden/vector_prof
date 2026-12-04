@@ -122,7 +122,7 @@ export async function runSofiPipeline(
     ])
   );
 
-  let retrieval;
+  let retrieval: RetrievalResult;
   try {
     retrieval = await retrieve(dossier, {
       deadlineAt: Date.now() + ragConfig.embedding_timeout_ms,
