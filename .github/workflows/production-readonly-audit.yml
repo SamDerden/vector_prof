@@ -1,0 +1,30 @@
+name: Production browser read-only audit
+on:
+  push:
+    branches:
+      - audit/production-readonly-2026-12-04
+    paths:
+      - .github/workflows/production-readonly-audit.yml
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TEST_BASE_URL: https://vectorprof-production.up.railway.app
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/responsive-smoke.mjs
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: production-readonly-screenshots
+          path: test-results/responsive/
+          retention-days: 7
