@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -14,7 +14,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: ./node_modules/.bin/playwright install chromium
       - name: Проверка публичного API и интерфейса без записи
         env:
           EXPECTED: a600e0a47d6795710fa1e607b1533f5b2eb976a3
