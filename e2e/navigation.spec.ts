@@ -134,3 +134,29 @@ test("NAV-04: 6–8 grade cannot enter professional education categories",async(
   await page.getByRole("button",{name:"← К профессии",exact:true}).click();
   await expect(page.getByRole("heading",{name:first.title,exact:true})).toBeVisible();
 });
+
+
+test("NAV-05: сохраняется самостоятельное задание и отображается в маршруте; проба без визуальных заглушек",async({page,baseURL})=>{
+  const {routes}=await fixture(page,baseURL!,10);
+  const step=page.locator(".self-guided-card");
+  await step.getByRole("button",{name:"Сохранить задание в маршрут"}).click();
+  await expect.poll(()=>routes.get("prof_001")?.saved).toEqual(["step_001"]);
+  await expect(step.getByRole("button",{name:/Задание в маршруте/})).toHaveAttribute("aria-pressed","true");
+  await step.getByRole("button",{name:"К моему маршруту"}).click();
+  await expect(page.locator(".vector-journey .self-guided-saved")).toContainText("Учебное самостоятельное задание");
+  await page.locator(".vector-journey-nav-actions").getByRole("button",{name:"К профессии",exact:true}).click();
+  await goCategory(page,categories[0]);
+  await page.getByRole("button",{name:"Подробнее о пробе"}).click();
+  const illustration=page.locator(".vector-trial-art img");
+  await expect(illustration).toBeVisible();
+  await expect.poll(()=>illustration.evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth>0)).toBe(true);
+  await expect(page.getByText("Иллюстрация профессиональной пробы появится здесь")).toHaveCount(0);
+  const tabs=page.getByRole("group",{name:"Разделы профессиональной пробы"});
+  await tabs.getByRole("button",{name:"Расписание"}).click();
+  await expect(tabs.getByRole("button",{name:"Расписание"})).toHaveAttribute("aria-pressed","true");
+  await expect(tabs.getByRole("button",{name:"О программе"})).toHaveAttribute("aria-pressed","false");
+  await page.getByRole("button",{name:"← К профессиональным пробам",exact:true}).click();
+  await page.getByRole("button",{name:"← К профессии",exact:true}).click();
+  await step.getByRole("button",{name:/Задание в маршруте/}).click();
+  await expect.poll(()=>routes.get("prof_001")?.saved).toEqual([]);
+});

@@ -20,6 +20,9 @@ type Props = {
   /** Просьба открыть связанную региональную пробу, если она есть. */
   onOpenTrial?: (trialId: string) => void;
   onOpenRoute?: () => void;
+  savedIds?: readonly string[];
+  onToggleSaved?: (id: string) => void;
+  onlySaved?: boolean;
 };
 
 type State =
@@ -29,7 +32,7 @@ type State =
   | { kind: "hidden" }
   | { kind: "error"; message: string };
 
-export default function SelfGuidedTrial({ professionId, professionName, grade, onOpenTrial, onOpenRoute }: Props) {
+export default function SelfGuidedTrial({ professionId, professionName, grade, onOpenTrial, onOpenRoute, savedIds = [], onToggleSaved, onlySaved = false }: Props) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const supported = selfGuidedSupported(grade) && Boolean(professionId);
 
@@ -64,6 +67,8 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
 
   if (!supported || state.kind === "hidden") return null;
 
+  if (onlySaved && state.kind !== "ready") return null;
+
   if (state.kind === "loading") {
     return (
       <section className="self-guided-card self-guided-loading" aria-busy="true" aria-live="polite">
@@ -87,14 +92,19 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
   }
 
   const step = state.step;
+  const saved = savedIds.includes(step.stepId);
+  if (onlySaved && !saved) return null;
+  const taskLines = step.task.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const numberedTask = taskLines.length > 1 && taskLines.every((line, index) => line.startsWith(`${index + 1}. `));
   return (
-    <section className="self-guided-card" aria-labelledby="self-guided-title">
+    <section className={`self-guided-card${onlySaved?" self-guided-saved":""}`} aria-labelledby="self-guided-title">
       <div className="self-guided-head">
-        <span className="self-guided-badge">✦ Самостоятельная проба</span>
+        <span className="self-guided-badge">{onlySaved?"✓ Сохранённое самостоятельное задание":"✦ Самостоятельная проба"}</span>
         <span className="self-guided-note">Без записи и организатора · {step.gradeBand === "9-11" ? "9–11 классы" : "6–8 классы"}</span>
       </div>
       <h2 id="self-guided-title">{step.title}</h2>
-      <p className="self-guided-task">{step.task || "Описание задания уточняется."}</p>
+      {step.safetyRule && <div className="self-guided-safety"><strong>Сначала безопасность</strong><p>{step.safetyRule}</p></div>}
+      {numberedTask ? <ol className="self-guided-task self-guided-task-list">{taskLines.map((line,index)=><li key={index}>{line.replace(/^\d+\.\s+/, "")}</li>)}</ol> : <p className="self-guided-task">{step.task || "Описание задания уточняется."}</p>}
 
       <dl className="self-guided-facts">
         {step.resultArtifact && (
@@ -109,15 +119,10 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
             <dd>{step.materials}</dd>
           </div>
         )}
-        {step.safetyRule && (
-          <div>
-            <dt>Безопасность</dt>
-            <dd>{step.safetyRule}</dd>
-          </div>
-        )}
       </dl>
 
       <div className="self-guided-actions">
+        {onToggleSaved && <button type="button" className={`pill ${saved?"outline":"primary"} small`} aria-pressed={saved} onClick={()=>onToggleSaved(step.stepId)}>{saved?"✓ Задание в маршруте · убрать":"＋ Сохранить задание в маршрут"}</button>}
         {onOpenRoute && <button type="button" className="pill outline small" onClick={onOpenRoute}>К моему маршруту →</button>}
         {step.resourceUrl && (
           <a className="pill outline small" href={step.resourceUrl} target="_blank" rel="noopener noreferrer">

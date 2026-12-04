@@ -1014,3 +1014,10 @@ main>.hero .hero-copy{width:auto;min-width:0}main>.hero .hero-actions{flex-wrap:
 .skip-to-main{position:fixed;top:8px;left:8px;z-index:1000;transform:translateY(-200%);background:#fff;color:#173c83;border:2px solid #2455b7;padding:12px 18px;border-radius:12px;font-weight:700}
 .skip-to-main:focus{transform:none;outline:3px solid #2455b7;outline-offset:2px}
 #main-content{scroll-margin-top:84px}
+
+/* Иллюстрация направления, не фотография конкретного мероприятия. */
+.vector-trial-hero-illustrated{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.35fr) minmax(80px,.45fr);gap:clamp(12px,2vw,24px);align-items:center;min-height:0;padding:clamp(16px,2.4vw,28px)}
+.vector-trial-hero-illustrated .vector-trial-art{margin:0;padding:0;min-height:0;overflow:hidden;align-self:stretch;background:#eaf4fb;justify-content:center;min-width:0}
+.vector-trial-art-frame{position:relative;width:100%;aspect-ratio:4/3;min-height:140px}.vector-trial-art-frame img{object-fit:contain;object-position:center}.vector-trial-art-profession .vector-trial-art-frame img{object-fit:cover}.vector-trial-art figcaption{font-size:12px;color:#435575;background:#f5f9ff;padding:7px;width:100%;text-align:center}
+.vector-trial-hero-illustrated .vector-trial-leshii{width:100%;height:auto;max-height:180px;align-self:end;margin:0}.vector-trial-tabs button{min-height:44px}.vector-trial-aside .vector-trial-action-note{display:block;color:#46567e;font-size:14px;line-height:1.5;border:0;padding:10px 0 0;margin:0}
+@media(max-width:650px){.vector-trial-hero-illustrated{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.vector-trial-hero-illustrated .vector-trial-art{grid-column:1/-1}.vector-trial-hero-illustrated .vector-trial-title{grid-column:1/-1}.vector-trial-hero-illustrated .vector-trial-leshii{display:none}.vector-trial-hero-illustrated .vector-trial-art-frame{aspect-ratio:16/10;max-height:230px}.vector-trial-tabs button{font-size:14px}}
