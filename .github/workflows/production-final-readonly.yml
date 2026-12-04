@@ -1,0 +1,86 @@
+name: Final production read-only acceptance
+on:
+  push:
+    branches: [audit/production-final-2026-12-04]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Проверка публичного API и интерфейса без записи
+        env:
+          EXPECTED: a600e0a47d6795710fa1e607b1533f5b2eb976a3
+          BASE: https://vectorprof-production.up.railway.app
+        run: |
+          mkdir -p test-results/production-final
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+          import { writeFile } from 'node:fs/promises';
+          const base=process.env.BASE;
+          const expected=process.env.EXPECTED;
+          const out={expected,health:null,api:[],screens:[]};
+          let ready=false;
+          for(let i=0;i<30;i++){
+            try{
+              const response=await fetch(base+'/api/health',{signal:AbortSignal.timeout(10000),cache:'no-store',redirect:'error'});
+              const p=await response.json(), x=p.readiness??p.runtime??p.checks??{};
+              out.health={status:response.status,revision:p.revision,database:p.database,generationWorker:p.generationWorker};
+              if(response.ok&&p.revision===expected&&p.database==='connected'&&p.generationWorker===true){ready=true;break;}
+            }catch(e){console.log('health unavailable',e.name);}
+            if(i<29)await new Promise(r=>setTimeout(r,10000));
+          }
+          assert.ok(ready, 'Expected backend revision not confirmed: '+JSON.stringify(out.health));
+          for(const [path,status,count] of [['/api/professions',200,152],['/api/demo/students',200,15],['/api/clarification/questions?grade=7',200,6],['/api/self-guided-steps?grade=10',200,42],['/api/self-guided-steps/step_demo_prof_001?grade=10',404,null]]){
+            const start=performance.now();
+            const r=await fetch(base+path,{signal:AbortSignal.timeout(10000),cache:'no-store',redirect:'error'});
+            const j=await r.json();const n=Array.isArray(j.data)?j.data.length:Array.isArray(j)?j.length:null;
+            out.api.push({path,status:r.status,count:n,ms:Math.round(performance.now()-start)});
+            assert.equal(r.status,status,path);if(count!==null)assert.equal(n,count,path);
+          }
+          const browser=await chromium.launch({headless:true});
+          try{
+            for(const [width,height] of [[390,844],[768,1024],[1440,900]]){
+              const page=await browser.newPage({viewport:{width,height}});
+              const blocked=[];const errors=[];
+              await page.route('**/*',route=>{
+                const q=route.request();
+                if(!['GET','HEAD','OPTIONS'].includes(q.method())){blocked.push(q.method()+' '+new URL(q.url()).pathname);return route.abort();}
+                return route.continue();
+              });
+              page.on('pageerror',e=>errors.push(e.message));
+              await page.goto(base,{waitUntil:'networkidle',timeout:30000});
+              await page.locator('.skip-to-main').waitFor({state:'attached',timeout:10000});
+              await page.keyboard.press('Tab');
+              assert.equal(await page.evaluate(()=>document.activeElement?.className),'skip-to-main');
+              await page.keyboard.press('Enter');
+              assert.equal(await page.evaluate(()=>document.activeElement?.id),'main-content');
+              await page.screenshot({path:'test-results/production-final/home-'+width+'.png',fullPage:true});
+              await page.getByRole('button',{name:/Демо-версия/}).click();
+              await page.locator('.demo-card').first().waitFor();
+              assert.equal(await page.locator('.demo-card').count(),15);
+              await page.locator('.demo-card').nth(1).click();
+              assert.equal(await page.locator('.demo-card').nth(1).getAttribute('aria-pressed'),'true');
+              await page.screenshot({path:'test-results/production-final/demo-'+width+'.png',fullPage:true});
+              const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth+3);
+              assert.equal(overflow,false);assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
+              out.screens.push({width,height,keyboard:true,selection:true,overflow,blocked,errors});
+              await page.close();
+            }
+          }finally{await browser.close();}
+          console.log(JSON.stringify(out,null,2));
+          await writeFile('test-results/production-final/report.json',JSON.stringify(out,null,2));
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-final-readonly
+          path: test-results/production-final/
