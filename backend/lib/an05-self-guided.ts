@@ -50,7 +50,7 @@ function loadAn05Steps(): Map<string, An05SelfGuidedStep> {
       verified_educational_resource_url: text(row.verified_educational_resource_url),
       related_existing_trial_id: text(row.related_existing_trial_id),
       existing_trial_connection: text(row.existing_trial_connection) ?? "",
-      publication_allowed: row.publication_allowed === true,
+      publication_allowed: false,
       review_status: text(row.review_status),
       age_min_grade: grade(row.age_min_grade),
       age_max_grade: grade(row.age_max_grade),
