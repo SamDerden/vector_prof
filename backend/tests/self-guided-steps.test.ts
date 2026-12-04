@@ -6,7 +6,8 @@ import { NextRequest } from "next/server";
 import { GET as listSteps } from "../app/api/self-guided-steps/route.ts";
 import { GET as readStep } from "../app/api/self-guided-steps/[stepId]/route.ts";
 import { GET as getTrials } from "../app/api/trials/route.ts";
-import { selfGuidedCatalog } from "../lib/self-guided-steps.ts";
+import { selfGuidedCatalog, prepareSavedSteps } from "../lib/self-guided-steps.ts";
+import { an05SelfGuidedCatalog } from "../lib/an05-self-guided.ts";
 
 const TASK_5_8 = "Собери в симуляторе батарейку, лампу и выключатель.";
 const TASK_9_11 = "Сравни две виртуальные схемы: последовательную и параллельную; объясни отличие.";
@@ -118,4 +119,17 @@ test("catalog trials stay separate from self-guided steps", async () => {
   assert.equal(body.includes("step_001"), false);
   assert.equal(body.includes("grade_5_8_task"), false);
   assert.equal(body.includes("self_guided"), false);
+});
+
+
+test("all 110 additional AN-05 IDs remain unpublished and cannot be saved in a route", async () => {
+  const active = selfGuidedCatalog();
+  const candidates = [...an05SelfGuidedCatalog().values()].filter(step => !active.byId.has(step.step_id));
+  assert.equal(candidates.length, 110);
+  for (const step of candidates) {
+    assert.equal(step.publication_allowed, false);
+    assert.equal((await stepRequest(step.step_id, "?grade=10")).status, 404);
+    assert.deepEqual(prepareSavedSteps(step.profession_id, [step.step_id]), {ok:false,error:"unknown_step"});
+  }
+  assert.equal(active.steps.length, 42);
 });
