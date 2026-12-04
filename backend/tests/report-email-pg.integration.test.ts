@@ -204,6 +204,19 @@ test("report email uses a temporary database on the isolated stand", { skip: lis
       const { claimReportSend, exportRoutePdf, sendRoutePdf } = await import("../lib/report-delivery.ts");
       const { deliverReportEmail } = await import("../lib/auth/email-delivery.ts");
       appPool = getPool();
+      // Disconnect only the exact idle backend owned by this isolated test.
+      const recoveryPool = getPool();
+      const initialPid = Number((await recoveryPool.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+      assert.ok(Number.isInteger(initialPid));
+      const disconnected = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Idle client disconnect not observed')), 5000);
+        recoveryPool.once('error', () => { clearTimeout(timer); resolve(); });
+      });
+      assert.equal((await setup.query('SELECT pg_terminate_backend($1) AS terminated', [initialPid])).rows[0].terminated, true);
+      await disconnected;
+      const recoveredPid = Number((await recoveryPool.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+      assert.notEqual(recoveredPid, initialPid);
+      console.info('PG_IDLE_CONNECTION_RECOVERED');
       const fileEnv = {
         ...process.env,
         AUTH_EMAIL_TRANSPORT: "file",
