@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const STEP_ID = /^step_\d{3}$/i;
+// Both approved Freeze IDs and AN-05 candidate IDs are valid syntax; only Freeze membership authorizes access.
+const STEP_ID = /^step_(?:\d{3}|demo_prof_\d{3,4})$/i;
 const PROFESSION_ID = /^prof_\d{3,4}$/;
 const TRIAL_ID = /^trial_\d{3,4}$/;
 const FREEZE_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../data/export/navigator.json");
@@ -99,7 +100,7 @@ function loadCatalog(): Catalog {
     const row = record(item, "self_guided_step");
     sameKeys(row, STEP_FIELDS, `step ${String(row.step_id)}`);
     const stepId = text(row.step_id, "step_id");
-    if (!STEP_ID.test(stepId) || stepId !== stepId.toLowerCase()) fail(`step id ${stepId} is not step_###`);
+    if (!STEP_ID.test(stepId) || stepId !== stepId.toLowerCase()) fail(`step id ${stepId} is not a supported step ID`);
     if (stepById.has(stepId)) fail(`duplicate step ${stepId}`);
     stepById.set(stepId, row);
   }
