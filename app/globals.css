@@ -1009,3 +1009,8 @@ main>.hero .hero-copy{width:auto;min-width:0}main>.hero .hero-actions{flex-wrap:
 
 /* Обратимая навигация профессионального маршрута. */
 .vector-category-switch,.vector-journey-nav-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.vector-category-switch{margin:0 0 20px}.vector-category-switch .pill,.vector-journey-nav-actions .pill{white-space:normal;max-width:100%}.vector-profession-route-action{margin:18px 0 0;justify-content:center}@media(max-width:600px){.vector-category-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.vector-category-switch .pill{width:100%;font-size:13px;padding:10px 8px}.vector-journey-nav-actions{width:100%}.vector-journey-nav-actions .pill{flex:1 1 100%}}
+
+/* Keyboard access: visible only when reached by keyboard, above sticky header. */
+.skip-to-main{position:fixed;top:8px;left:8px;z-index:1000;transform:translateY(-200%);background:#fff;color:#173c83;border:2px solid #2455b7;padding:12px 18px;border-radius:12px;font-weight:700}
+.skip-to-main:focus{transform:none;outline:3px solid #2455b7;outline-offset:2px}
+#main-content{scroll-margin-top:84px}
