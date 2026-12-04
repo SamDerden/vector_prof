@@ -1,0 +1,505 @@
+{
+  "1": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "nature",
+        "creative"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "hybrid"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "hands_on"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "art",
+        "volunteer"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "offline"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "needs_helper",
+        "location"
+      ]
+    }
+  ],
+  "2": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "tech",
+        "data"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "solo"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "analytical"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "robotics"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "any"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "needs_helper"
+      ]
+    }
+  ],
+  "3": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "creative",
+        "people"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "hybrid"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "creative"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "art"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "any"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "free_only"
+      ]
+    }
+  ],
+  "4": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "tech",
+        "data"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "solo"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "analytical"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "prog"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "online"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "free_only"
+      ]
+    }
+  ],
+  "5": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "nature",
+        "people"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "hybrid"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "hands_on"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "volunteer"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "offline"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "location"
+      ]
+    }
+  ],
+  "6": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "tech",
+        "data"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "team"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "hands_on"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "robotics"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "offline"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "time_limit"
+      ]
+    }
+  ],
+  "7": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "people",
+        "creative"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "team"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "communicative"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "volunteer"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "any"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "free_only"
+      ]
+    }
+  ],
+  "8": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "nature",
+        "tech"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "hybrid"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "hands_on"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "sports"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "offline"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "location"
+      ]
+    }
+  ],
+  "9": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "tech",
+        "data"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "solo"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "analytical"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "prog"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "online"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "time_limit"
+      ]
+    }
+  ],
+  "10": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "business",
+        "data",
+        "people"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "lead"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "analytical"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "volunteer"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "any"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "can_pay"
+      ]
+    }
+  ],
+  "11": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "creative",
+        "people"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "hybrid"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "creative"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "none"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "any"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "no_constraints"
+      ]
+    }
+  ],
+  "12": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "nature",
+        "people",
+        "data"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "hybrid"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "analytical"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "volunteer"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "offline"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "free_only"
+      ]
+    }
+  ],
+  "13": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "tech",
+        "data"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "team"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "hands_on"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "robotics",
+        "prog"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "offline"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "can_pay",
+        "time_limit"
+      ]
+    }
+  ],
+  "14": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "people",
+        "creative"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "team"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "communicative"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "art",
+        "volunteer"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "any"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "free_only",
+        "location"
+      ]
+    }
+  ],
+  "15": [
+    {
+      "questionId": "agent_q1_likes",
+      "answer": [
+        "tech",
+        "data"
+      ]
+    },
+    {
+      "questionId": "agent_q2_work_style",
+      "answer": "solo"
+    },
+    {
+      "questionId": "agent_q3_tasks",
+      "answer": "analytical"
+    },
+    {
+      "questionId": "agent_q4_experience",
+      "answer": [
+        "prog"
+      ]
+    },
+    {
+      "questionId": "agent_q5_format",
+      "answer": "online"
+    },
+    {
+      "questionId": "agent_q6_constraints",
+      "answer": [
+        "no_constraints"
+      ]
+    }
+  ]
+}

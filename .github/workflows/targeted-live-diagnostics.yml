@@ -1,0 +1,30 @@
+name: Authorized targeted live AI diagnostics
+on:
+  push:
+    branches: [audit/live-ai-diagnostics-2026-12-04]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Четыре последовательных согласованных профиля
+        working-directory: backend
+        env:
+          E2E_BASE_URL: https://vectorprof-production.up.railway.app
+          E2E_CONFIRM_REMOTE_WRITES: 'true'
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/vector-diagnostics
+          node scripts/targeted-live-diagnostics.mjs | tee /tmp/vector-diagnostics/result.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: targeted-live-diagnostics
+          path: /tmp/vector-diagnostics/
