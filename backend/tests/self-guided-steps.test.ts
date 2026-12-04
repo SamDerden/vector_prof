@@ -157,3 +157,18 @@ test("Iteration 5.1 candidate preserves every Freeze link and all 304 instructio
   for(const active of freeze.steps) assert.equal(candidate.get(active.step_id)?.profession_id,active.profession_id);
   assert.equal(freeze.steps.length,42);
 });
+
+
+test("additional review preserves source and corrects both phonetic instructions without approving publication",async()=>{
+  const {readFileSync}=await import("node:fs");const {createHash}=await import("node:crypto");
+  const {applyAn05ReviewPatch}=await import("../lib/an05-self-guided.ts");
+  const raw=readFileSync(new URL("../../docs/source/an05/iteration-5.1/candidate-overlay.json",import.meta.url),"utf8");
+  const patch=readFileSync(new URL("../../docs/source/an05/iteration-5.1/reviewed-patch.json",import.meta.url),"utf8");
+  const result=applyAn05ReviewPatch(raw,patch);
+  assert.equal(createHash("sha256").update(result).digest("hex"),"8f2801d127f684b1aeec0671862941e8dd60cfe522e6d44a3b00a1d1f3fdef7a");
+  const before=JSON.parse(raw),after=JSON.parse(result);assert.deepEqual(before.profession_first_steps,after.profession_first_steps);
+  assert.deepEqual(after.self_guided_steps.filter((row:Record<string,unknown>,i:number)=>JSON.stringify(row)!==JSON.stringify(before.self_guided_steps[i])).map((row:{step_id:string})=>row.step_id),["step_029"]);
+  const step=an05SelfGuidedCatalog().get("step_029");assert.ok(step);assert.equal(step.publication_allowed,false);
+  for(const text of [step.grade_5_8_task,step.grade_9_11_task]){assert.match(text,/«крот»/);assert.match(text,/«мост»/);assert.doesNotMatch(text,/«кит»|«мяч»/);}
+  const tampered=JSON.parse(patch);tampered.publication_allowed=true;assert.throws(()=>applyAn05ReviewPatch(raw,JSON.stringify(tampered)));
+});
