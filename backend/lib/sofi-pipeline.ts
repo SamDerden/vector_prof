@@ -62,6 +62,7 @@ function emptyRetrieval(reason: string) {
     coverageGap: true,
     uncoveredAnswerRefs: [] as string[],
     mode: "lexical" as const,
+    embeddingDurationMs: null,
     warnings: [reason],
   };
 }
