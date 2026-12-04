@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import type { BvbImportDocument } from "../lib/bvb/contract.ts";
 import { parseBvbPdf } from "../lib/bvb/parse.ts";
 
-const aliceDir = "C:/Users/kates/Desktop/архив алиса";
-const goldenPath = `${aliceDir}/VECTOR_BVB_GOLDEN_EXAMPLES.json`;
-const available = existsSync(goldenPath);
+// Версионированный черновик эталона; прохождение теста не означает методологическое утверждение.
+const goldenPath = new URL("./fixtures/bvb/golden-draft.json", import.meta.url);
+const fixturePdf = (grade: number) => new URL(`../../public/assets/pdf_bvb/BVB_grade_${grade}_sample_redacted.pdf`, import.meta.url);
 
 /**
  * Расхождения, которые парсер обязан сохранить, а не подменить эталоном.
@@ -45,11 +45,11 @@ type GoldenExample = {
   };
 };
 
-test("six redacted BvB PDFs match the golden numeric contract", { skip: available ? false : "Alice fixtures are not on this machine" }, async () => {
+test("six redacted BvB PDFs match the versioned draft numeric contract", async () => {
   const golden = JSON.parse(readFileSync(goldenPath, "utf8")) as { examples: GoldenExample[] };
   assert.equal(golden.examples.length, 6);
   for (const example of golden.examples) {
-    const bytes = readFileSync(`${aliceDir}/BVB_grade_${example.grade}_sample_redacted.pdf`);
+    const bytes = readFileSync(fixturePdf(example.grade));
     const parsed = await parseBvbPdf({
       bytes,
       declaredType: "application/pdf",
@@ -101,8 +101,8 @@ test("six redacted BvB PDFs match the golden numeric contract", { skip: availabl
   }
 });
 
-test("the confirmed grade is stored separately from the PDF contents", { skip: available ? false : "Alice fixtures are not on this machine" }, async () => {
-  const bytes = readFileSync(`${aliceDir}/BVB_grade_6_sample_redacted.pdf`);
+test("the confirmed grade is stored separately from the PDF contents", async () => {
+  const bytes = readFileSync(fixturePdf(6));
   const parsed = await parseBvbPdf({
     bytes,
     declaredType: "application/pdf",
