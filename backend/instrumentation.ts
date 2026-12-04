@@ -1,18 +1,20 @@
 import { embeddedGenerationWorkerEnabled, embeddedGenerationWorkerConcurrency } from "./lib/generation-capacity";
 
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { logRuntimeConfig } = await import("./lib/runtime-config");
-  logRuntimeConfig();
-  if (!embeddedGenerationWorkerEnabled()) return;
-  const { pool } = await import("./lib/db");
-  const { startGenerationWorker } = await import("./lib/generation-worker");
-  const { limitedPipeline } = await import("./lib/limited-pipeline");
-  const state = globalThis as typeof globalThis & { vectorWorkerStarted?: boolean };
-  if (state.vectorWorkerStarted) return;
-  state.vectorWorkerStarted = true;
-  // One bounded embedded pool for local/explicitly enabled deployments only.
-  startGenerationWorker({ query: (sql, params) => pool.query(sql, params), connect: () => pool.connect(), pipeline: limitedPipeline,
-    concurrency: embeddedGenerationWorkerConcurrency(),
-    modelName: process.env.LLM_MODEL ?? process.env.AI_MODEL ?? "sofi" });
+  // Next.js compiles this literal positive runtime guard out of the Edge bundle.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { logRuntimeConfig } = await import("./lib/runtime-config");
+    logRuntimeConfig();
+    if (!embeddedGenerationWorkerEnabled()) return;
+    const { pool } = await import("./lib/db");
+    const { startGenerationWorker } = await import("./lib/generation-worker");
+    const { limitedPipeline } = await import("./lib/limited-pipeline");
+    const state = globalThis as typeof globalThis & { vectorWorkerStarted?: boolean };
+    if (state.vectorWorkerStarted) return;
+    state.vectorWorkerStarted = true;
+    // One bounded embedded pool for local/explicitly enabled deployments only.
+    startGenerationWorker({ query: (sql, params) => pool.query(sql, params), connect: () => pool.connect(), pipeline: limitedPipeline,
+      concurrency: embeddedGenerationWorkerConcurrency(),
+      modelName: process.env.LLM_MODEL ?? process.env.AI_MODEL ?? "sofi" });
+  }
 }
