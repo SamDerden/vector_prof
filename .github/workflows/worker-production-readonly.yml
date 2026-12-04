@@ -1,0 +1,40 @@
+name: Worker production read-only verification
+on:
+  push:
+    branches: [audit/worker-production-2026-12-04]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Verify expected backend revision and health, read-only
+        run: |
+          node --input-type=module <<'JS'
+          const base='https://vectorprof-production.up.railway.app';
+          const expected='85c4162704737d9c1169bb8674963fbf284f2567';
+          let observed;
+          for(let i=0;i<36;i++){
+            try{
+              const r=await fetch(base+'/api/health',{signal:AbortSignal.timeout(10000),cache:'no-store',redirect:'error'});
+              const p=await r.json(); const x=p.readiness??{};
+              observed={http:r.status,revision:p.revision,queueEnabled:p.generationWorker,aiConfigured:p.aiConfigured,database:p.database,sessionProofEnforced:x.sessionProofEnforced,sessionProofConfigured:x.sessionProofConfigured,registrationOpen:x.registrationOpen,emailDeliveryReady:x.emailDeliveryReady,embeddingsConfigured:x.embeddingsConfigured,workerMode:x.generationWorker,missingConfigNames:x.missingConfigNames};
+              console.log(JSON.stringify(observed));
+              if(r.ok&&p.revision===expected&&p.database==='connected'&&p.generationWorker===true&&x.generationWorker==='external-process'&&x.sessionProofEnforced===true)break;
+            }catch(e){console.log('health unavailable: '+e.name);}
+            if(i===35)throw new Error('Expected revision and healthy topology not confirmed');
+            await new Promise(resolve=>setTimeout(resolve,10000));
+          }
+          for(const path of ['/','/api/professions','/api/demo/students','/api/diagnostic/questions?grade=7','/api/clarification/questions?grade=7']){
+            const start=performance.now();
+            const r=await fetch(base+path,{signal:AbortSignal.timeout(15000),redirect:'error'});
+            const body=await r.text(); let count=null;
+            if(path!=='/'){try{const p=JSON.parse(body);const candidates=Array.isArray(p)?p:[p.items,p.professions,p.students,p.questions,p.data].find(Array.isArray);if(candidates)count=candidates.length;}catch{}}
+            console.log(JSON.stringify({path,status:r.status,ms:Math.round(performance.now()-start),count}));
+            if(!r.ok)process.exitCode=1;
+          }
+          JS
