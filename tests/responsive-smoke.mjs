@@ -74,6 +74,16 @@ for (const viewport of viewports) {
   const { width } = viewport;
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   const errors = [];
+  // Production audit is strictly read-only; never submit user data.
+  await page.route('**/*', async route => {
+    const request = route.request();
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      errors.push('blocked non-read-only request: ' + request.method() + ' ' + new URL(request.url()).pathname);
+      return route.abort();
+    }
+    return route.continue();
+  });
+
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push('console: ' + message.text()); });
   page.on('response', response => {
