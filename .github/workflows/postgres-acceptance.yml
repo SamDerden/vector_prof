@@ -62,6 +62,11 @@ jobs:
           CONFIRM_CATALOG_SYNC=data_freeze_1_json_v1 node scripts/sync-hybrid-catalog.mjs --apply
       - name: Check exact canonical identities and junctions
         run: npm run db:audit:freeze
+      - name: Backup and restore synthetic database
+        env:
+          DR_CONFIRM_SYNTHETIC: 'true'
+          DR_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: node scripts/dr-isolated-restore.mjs
       - name: Execute each PostgreSQL integration with bounded time
         run: |
           set -o pipefail
