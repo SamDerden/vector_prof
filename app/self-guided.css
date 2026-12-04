@@ -16,3 +16,10 @@
 .self-guided-loading p,.self-guided-empty p{margin:10px 0 0;font-size:13px;line-height:1.55;color:#4a587a}
 .self-guided-empty{background:linear-gradient(140deg,#fff,#f8f9fc)}
 @media(max-width:700px){.self-guided-card{padding:18px 16px;border-radius:20px}.self-guided-actions .pill{width:100%;text-align:center}}
+
+/* Задание — самостоятельный маршрутный шаг, а не мероприятие. */
+.self-guided-card .self-guided-task{white-space:pre-line;overflow-wrap:anywhere;line-height:1.65;color:#263957}
+.self-guided-task-list{padding-left:1.5em;margin-top:16px}.self-guided-task-list li{padding-left:6px;margin-bottom:10px}
+.self-guided-safety{background:#fff5da;border:1px solid #e6ca82;border-radius:14px;padding:12px 15px;color:#60420d;margin:12px 0 16px}.self-guided-safety p{margin:5px 0 0;font-size:14px;line-height:1.5;color:#60420d}
+.self-guided-note,.self-guided-facts dt,.self-guided-origin{color:#4a587a}.self-guided-actions .pill{min-height:44px}.vector-journey-bottom>.self-guided-saved{grid-column:1/-1;margin:0}
+@media(max-width:400px){.self-guided-facts{grid-template-columns:1fr}.self-guided-card .self-guided-task{font-size:14px}}
