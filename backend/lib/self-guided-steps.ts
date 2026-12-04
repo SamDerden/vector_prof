@@ -254,3 +254,17 @@ export function prepareSavedSteps(
   }
   return { ok: true, saved: next };
 }
+
+/** Resolve only existing catalog UUIDs for validation; the persisted route key stays unchanged. */
+export async function prepareSavedStepsForRoute(
+  query: (sql: string, params: unknown[]) => Promise<{rows: Record<string, unknown>[]}>,
+  professionKey: string,
+  saved: string[],
+): Promise<ReturnType<typeof prepareSavedSteps>> {
+  const needsStep = saved.some(id => STEP_ID.test(id));
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!needsStep || !uuid.test(professionKey)) return prepareSavedSteps(professionKey, saved);
+  const result = await query("SELECT graph_profession_id FROM professions WHERE id = $1::uuid", [professionKey]);
+  const graphId = result.rows.length === 1 ? result.rows[0].graph_profession_id : null;
+  return prepareSavedSteps(typeof graphId === "string" ? graphId : "none", saved);
+}
