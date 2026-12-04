@@ -21,7 +21,8 @@ export function generationCapacity(env: NodeJS.ProcessEnv = process.env): Genera
     estimateSeconds: boundedGenerationInteger(env, "GENERATION_ESTIMATE_SECONDS", 25, 5, 120),
   };
 }
-export function approximateQueueWait(position: number, concurrency: number, estimateSeconds: number) {
+/** Approximate wait until start; running jobs occupy the first wave of slots. */
+export function approximateQueueWait(position: number, concurrency: number, estimateSeconds: number, activeJobs = 0) {
   return !Number.isFinite(position) || position < 1 || concurrency < 1 ? 0
-    : Math.floor((position - 1) / concurrency) * estimateSeconds;
+    : Math.floor((position - 1 + Math.max(0, Math.min(concurrency, activeJobs))) / concurrency) * estimateSeconds;
 }
