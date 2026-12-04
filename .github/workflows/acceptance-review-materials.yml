@@ -1,0 +1,69 @@
+name: Acceptance review materials
+on:
+  push:
+    branches: [audit/acceptance-review-materials-2026-12-04]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Extract synthetic training bank and catalog review sources
+        run: |
+          mkdir -p review-output
+          python - <<'PY'
+          import json, csv, gzip, random, hashlib, zipfile, pathlib, collections
+          from pathlib import Path
+          o=Path('review-output')
+          rng=random.Random(27)
+          path=Path('ml/ood/research/corpus.jsonl.gz')
+          rows=[json.loads(line) for line in gzip.open(path,'rt',encoding='utf-8')]
+          manifest=json.loads(Path('ml/ood/research/corpus.jsonl.manifest.json').read_text())
+          assert hashlib.sha256(path.read_bytes()).hexdigest()==manifest['corpus_sha256']
+          buckets=collections.defaultdict(list)
+          for row in rows:
+            if row['split']=='train' and row['is_synthetic'] is True:
+              buckets[row['relevance_label'],row['intent'],row['age_group']].append(row)
+          selected=[]
+          for label,count in [('in_domain',800),('out_of_domain',700),('ambiguous',500)]:
+            pools=[v[:] for k,v in sorted(buckets.items()) if k[0]==label]
+            for pool in pools:rng.shuffle(pool)
+            before=len(selected)
+            while len(selected)-before<count and any(pools):
+              for pool in pools:
+                if pool and len(selected)-before<count:selected.append(pool.pop())
+            assert len(selected)-before==count
+          assert len(selected)==len({r['sample_id'] for r in selected})==2000
+          public=[{k:r[k] for k in ['sample_id','profession_id','profession_name','age_group','question','dialogue_history']} for r in selected]
+          # No existing labels, expected actions, category cues or model predictions in the review files.
+          (o/'training-bank.json').write_text(json.dumps(public,ensure_ascii=False),encoding='utf-8')
+          (o/'training-manifest.json').write_text(json.dumps({'scope':'synthetic train-only, not independent Challenge','rows':len(public),'profession_coverage':len({r['profession_id'] for r in public}),'source_sha256':manifest['corpus_sha256'],'human_labels':0},indent=2),encoding='utf-8')
+          base=json.loads(Path('backend/data/export/navigator.json').read_text())
+          mf=json.loads(Path('docs/source/an05/manifest.json').read_text())
+          with zipfile.ZipFile('docs/source/an05/an05-v16-candidate.zip') as z:
+            for f in mf['files']:
+              name=next(n for n in z.namelist() if Path(n).name==f['name'])
+              data=z.read(name)
+              assert len(data)==f['bytes'] and hashlib.sha256(data).hexdigest()==f['sha256']
+              if f['name']=='navigator.json':candidate=json.loads(data)
+              else:(o/'candidate-navigator_master.xlsx').write_bytes(data)
+          fields=['self_guided_steps','profession_first_steps','professions','trials']
+          # retain only review data, not user data; all files are repository catalog sources
+          for name,d in [('freeze',base),('candidate',candidate)]:
+            out={k:d[k] for k in fields}
+            out['professions']=[{k:p.get(k) for k in ('profession_id','name','industry_id')} for p in d['professions']]
+            out['trials']=[{k:p.get(k) for k in ('trial_id','title')} for p in d['trials']]
+            (o/(name+'.json')).write_text(json.dumps(out,ensure_ascii=False),encoding='utf-8')
+          (o/'candidate-manifest.json').write_text(json.dumps(mf,ensure_ascii=False,indent=2),encoding='utf-8')
+          print('TRAINING',len(public),'COVERAGE',len({r['profession_id'] for r in public}))
+          print('CATALOG',len(base['self_guided_steps']),len(candidate['self_guided_steps']))
+          PY
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vector-acceptance-review-materials
+          path: review-output
