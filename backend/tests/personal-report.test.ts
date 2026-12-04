@@ -351,7 +351,7 @@ test("AN-05.16 candidate has 152 self-guided steps separate from 152 professions
   assert.notEqual(demo.grade_5_8_task, demo.grade_9_11_task);
 });
 
-test("PDF shows a saved AN-05 step id with age task and unpublished status", async () => {
+test("PDF preserves a legacy reference but never exposes an unpublished AN-05 task", async () => {
   const demo = findAn05SelfGuidedStep("step_demo_prof_001");
   assert.ok(demo);
   const model = await loadPersonalReportModel(async () => ({ rowCount: 0, rows: [] }), {
@@ -373,11 +373,13 @@ test("PDF shows a saved AN-05 step id with age task and unpublished status", asy
     trials: [],
   } as unknown as NormalizedCatalog);
   const saved = model.saved.find((item) => item.kind === "step");
-  assert.equal(saved?.label, demo.title);
-  assert.equal(saved?.detail, publicLine(demo.grade_9_11_task, 700));
+  assert.equal(saved?.label, "Самостоятельное задание пока недоступно");
+  assert.equal(saved?.detail, undefined);
+  assert.equal(saved?.url, undefined);
   assert.equal(saved?.unpublished, true);
   const report = buildPersonalReportLines(model).map((line) => line.text).join("\n");
-  assert.match(report, new RegExp(demo.title));
+  assert.equal(report.includes(demo.title), false);
+  assert.equal(report.includes(publicLine(demo.grade_9_11_task, 700) ?? "__missing__"), false);
   assert.match(report, /не опубликовано/);
   const bytes = await renderRoutePdf(buildPersonalReportLines(model));
   assert.ok((await PDFDocument.load(bytes)).getPageCount() >= 1);
