@@ -298,3 +298,26 @@ test("compact clarification screen shows the question and controls without unexp
     if(n<5)await next.click();
   }
 });
+
+
+test("keyboard skip link and selected states are exposed without a mouse", async ({page}) => {
+  guardLocal(page);
+  await page.goto("/");
+  await page.keyboard.press("Tab");
+  const skip=page.getByRole("link",{name:"К основному содержанию"});
+  await expect(skip).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#main-content")).toBeFocused();
+  await page.getByRole("button",{name:/Демо: 15 профилей/}).click();
+  const cards=page.locator(".demo-card");
+  await expect(cards.first()).toBeVisible();
+  await cards.nth(1).focus();
+  await page.keyboard.press("Space");
+  await expect(cards.nth(1)).toHaveAttribute("aria-pressed","true");
+  await expect(cards.first()).toHaveAttribute("aria-pressed","false");
+  await page.getByRole("button",{name:/Пройти 6 вопросов/}).click();
+  const option=page.locator(".illustrated-option").first();
+  await option.focus();
+  await page.keyboard.press("Space");
+  await expect(option).toHaveAttribute("aria-pressed","true");
+});
