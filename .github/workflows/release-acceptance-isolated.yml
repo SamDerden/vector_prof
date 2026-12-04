@@ -1,0 +1,179 @@
+name: Release acceptance isolated
+on:
+  push:
+    branches: [audit/release-acceptance-2026-12-04]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: vector_prof_clean_20261125
+          POSTGRES_USER: generation_stand
+          POSTGRES_PASSWORD: generation_stand_local_only
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U generation_stand -d vector_prof_clean_20261125"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      GENERATION_STAND: isolated
+      GENERATION_STAND_DATABASE_URL: postgresql://generation_stand:generation_stand_local_only@127.0.0.1:55432/vector_prof_clean_20261125
+      DATABASE_URL: postgresql://generation_stand:generation_stand_local_only@127.0.0.1:55432/vector_prof_clean_20261125
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: npm ci --prefix backend
+      - name: Migrate and seed isolated PostgreSQL
+        run: npm run db:migrate --prefix backend && npm run db:seed --prefix backend
+      - name: Real isolated PostgreSQL integration
+        working-directory: backend
+        run: |
+          set -o pipefail
+          node --experimental-strip-types --import ./tests/register-app-alias.mjs --test --test-concurrency=1 tests/account-auth-pg.integration.test.ts tests/account-delete-catalog.integration.test.ts tests/bvb-import.integration.test.ts tests/report-email-pg.integration.test.ts tests/freeze-profession-sync.integration.test.ts | tee /tmp/vector-pg-integration.txt
+      - name: Read-only freeze identity audit
+        if: always()
+        working-directory: backend
+        run: |
+          set -o pipefail
+          npm run db:audit:freeze | tee /tmp/vector-freeze.txt
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: isolated-pg-integration
+          path: /tmp/vector-*.txt
+  mixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: vector_prof_clean_20261125
+          POSTGRES_USER: generation_stand
+          POSTGRES_PASSWORD: generation_stand_local_only
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U generation_stand -d vector_prof_clean_20261125"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      GENERATION_STAND: isolated
+      GENERATION_STAND_DATABASE_URL: postgresql://generation_stand:generation_stand_local_only@127.0.0.1:55432/vector_prof_clean_20261125
+      ASSISTANT_OOD_URL: http://127.0.0.1:8090/classify
+      ASSISTANT_OOD_TOKEN: isolated-stand-ood-token-not-a-secret
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm ci --prefix backend
+      - run: python -m pip install -r ml/ood/research/requirements.txt
+      - name: Real OOD and PostgreSQL, synthetic AI
+        run: |
+          set -o pipefail
+          python ml/ood/research/serve.py --artifact ml/ood/research/mixed/results --host 127.0.0.1 --port 8090 >/tmp/ood-stand.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8090/health >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8090/health
+          cd backend
+          node --experimental-strip-types --import ./tests/register-app-alias.mjs --test tests/ood-joint-stand.integration.test.ts | tee /tmp/vector-mixed.txt
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: isolated-mixed-load
+          path: /tmp/vector-mixed.txt
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit, chromium]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: vector_prof_clean_20261125
+          POSTGRES_USER: generation_stand
+          POSTGRES_PASSWORD: generation_stand_local_only
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U generation_stand -d vector_prof_clean_20261125"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      GENERATION_STAND: isolated
+      GENERATION_STAND_DATABASE_URL: postgresql://generation_stand:generation_stand_local_only@127.0.0.1:55432/vector_prof_clean_20261125
+      DATABASE_URL: postgresql://generation_stand:generation_stand_local_only@127.0.0.1:55432/vector_prof_clean_20261125
+      BACKEND_INTERNAL_URL: http://127.0.0.1:3100
+      NEXT_PUBLIC_API_BASE_URL: ''
+      TEST_BROWSER: ${{ matrix.browser }}
+      TEST_AXE: 'true'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: npm ci && npm ci --prefix backend
+      - run: npm install --no-save --package-lock=false axe-core@4.10.3
+      - run: npm run db:migrate --prefix backend && npm run db:seed --prefix backend
+      - name: Start backend
+        run: |
+          node e2e/start-backend.mjs >/tmp/vector-backend.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3100/api/health >/dev/null && exit 0; sleep 2; done
+          tail -100 /tmp/vector-backend.log
+          exit 1
+      - name: Local HTTP load matrix (not production)
+        if: matrix.browser == 'chromium'
+        env:
+          PERF_TEST_TARGET: http://127.0.0.1:3100
+          PERF_CONFIRM_ISOLATED: 'true'
+        run: |
+          mkdir -p test-results/load
+          for n in 50 100 250 500; do
+            node backend/scripts/performance-http-probe.mjs --users=$n --requests=$n --run > test-results/load/$n.json
+          done
+      - run: ./node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
+      - name: Build and start frontend
+        run: |
+          npm run build
+          npm run start >/tmp/vector-next.log 2>&1 &
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:3001/ >/dev/null && exit 0; sleep 2; done
+          tail -100 /tmp/vector-next.log
+          exit 1
+      - run: node tests/responsive-smoke.mjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: release-browser-${{ matrix.browser }}
+          path: test-results
+  production_readonly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Check production health without credentials or writes
+        run: |
+          node --input-type=module <<'JS'
+          const r=await fetch('https://vectorprof-production.up.railway.app/api/health',{signal:AbortSignal.timeout(15000),redirect:'error',cache:'no-store'});
+          const p=await r.json(); const x=p.readiness??{};
+          console.log(JSON.stringify({http:r.status,revision:p.revision,queueEnabled:p.generationWorker,aiConfigured:p.aiConfigured,database:p.database,sessionProofEnforced:x.sessionProofEnforced,sessionProofConfigured:x.sessionProofConfigured,registrationOpen:x.registrationOpen,emailDeliveryReady:x.emailDeliveryReady,embeddingsConfigured:x.embeddingsConfigured,workerMode:x.generationWorker,missingConfigNames:x.missingConfigNames}));
+          if(!r.ok||p.database!=='connected')process.exitCode=1;
+          JS
