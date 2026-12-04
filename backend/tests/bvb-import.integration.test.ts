@@ -99,7 +99,8 @@ test("bvb import is private to the session and does not replace a diagnostic", {
     assert.equal(stored.ok, true);
     if (!stored.ok) return;
     assert.equal(stored.document.extraction_status, "failed");
-    assert.equal(stored.profileReadiness, "needs_clarification");
+    // v3.1: missing score blocks cannot become ready through clarification alone.
+    assert.equal(stored.profileReadiness, "insufficient_data");
     const own = await readOwnedImport(sql, owner, stored.importId);
     const foreign = await readOwnedImport(sql, stranger, stored.importId);
     assert.ok(own);
