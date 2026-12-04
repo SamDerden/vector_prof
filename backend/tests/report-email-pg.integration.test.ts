@@ -98,7 +98,7 @@ const listening = await probe();
 
 test("report email uses a temporary database on the isolated stand", { skip: listening ? false : "isolated PostgreSQL is not listening on 127.0.0.1:55432" }, async () => {
   const stamp = Date.now();
-  const dbName = `vector_prof_pdf_be1213_${stamp}`;
+  const dbName = `vector_prof_pdf_be1213_${stamp}_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   assert.equal(STAND_HOST, "127.0.0.1");
   assert.equal(STAND_PORT, "55432");
   for (const reserved of [STAND_DATABASE, CLEAN_DATABASE, "postgres", "navigator"]) assert.notEqual(dbName, reserved);
@@ -120,13 +120,7 @@ test("report email uses a temporary database on the isolated stand", { skip: lis
     assert.equal(identity.rows[0].db, "postgres");
     assert.equal(identity.rows[0].usr, STAND_USER);
     assert.notEqual(Number(identity.rows[0].port), 5433);
-    const leftovers = await admin.query("SELECT datname FROM pg_database WHERE datname LIKE 'vector_prof_pdf_be1213_%'");
-    for (const row of leftovers.rows) {
-      const name = String(row.datname);
-      assert.match(name, /^vector_prof_pdf_be1213_\d+$/);
-      await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", [name]);
-      await admin.query(`DROP DATABASE IF EXISTS ${name}`);
-    }
+    // Каждый запуск владеет только своей временной БД. Не завершать чужие подключения.
     await admin.query(`CREATE DATABASE ${dbName} OWNER ${STAND_USER}`);
     const setup = new pg.Pool({
       host: STAND_HOST,
@@ -293,13 +287,13 @@ test("report email uses a temporary database on the isolated stand", { skip: lis
       await setup.end();
     }
   } finally {
-    if (appPool) await appPool.end();
-    delete (globalThis as { pgPool?: unknown }).pgPool;
-    await admin.query(
-      "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
-      [dbName],
-    );
-    await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
-    await admin.end();
+    try {
+      if (appPool) await appPool.end();
+      delete (globalThis as { pgPool?: unknown }).pgPool;
+      // Без принудительного завершения соединений: утечка должна провалить тест.
+      await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
+    } finally {
+      await admin.end();
+    }
   }
 });
