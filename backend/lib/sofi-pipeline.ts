@@ -20,6 +20,7 @@ import { buildPrompt } from "@/lib/ai/prompts";
 import { retrieve, type RetrievalResult } from "@/lib/ai/retrieval";
 import { loadRuntimeCatalog } from "@/lib/runtime-catalog";
 import { extractDigitWhitelist, type ValidationContext } from "@/lib/ai/validate";
+import { juniorResponseContract } from "@/lib/ai/junior-response-contract";
 
 import type { LLMClient } from "./ai/llm/client";
 import type { PreparedSofiInput, SofiModuleResult } from "./sofi-adapter.ts";
@@ -204,7 +205,7 @@ export async function runSofiPipeline(
             ...retrieval.industryIds.slice(0, ragConfig.top_k_industries),
             ...candidateIds.map((id) => candidates[id].industry_id),
           ])];
-      const candidateSet = new Set(candidateIds);
+      const candidateSet = new Set(elementary ? [] : candidateIds);
       const tierCandidates = tier === "1-4"
         ? []
         : candidateIds.flatMap((id) => {
@@ -244,6 +245,7 @@ export async function runSofiPipeline(
         catalogProfessionIds: new Set(Object.keys(candidates)),
         candidateProfessionIds: candidateSet,
         industryIds: new Set(industryCandidateIds),
+        ...(elementary ? {juniorInterestRefs: Object.fromEntries(elementary.targets.map(target => [target.industry_id, new Set(target.evidence_refs)]))} : {}),
         answerRefs: new Set(promptAnswers.map((answer) => answer.ref)),
         activityTypes: new Set(activityOptions.map((trial) => trial.trial_id)),
         candidateEvidenceRefs: Object.fromEntries(tierCandidates.map((p) => [p.profession_id, new Set(p.evidence_refs)])),
@@ -309,7 +311,7 @@ export async function runSofiPipeline(
                 hit_strength: retrieval.industryScores[industryId] ?? 0,
               })),
               candidates: tierCandidates,
-              activity_link_contract: "activity_links[].type must be an activity_id from activity_types; use only supplied evidence refs",
+              ...(elementary ? {junior_response_contract: juniorResponseContract(validationContext)} : {activity_link_contract: "activity_links[].type must be an activity_id from activity_types; use only supplied evidence refs"}),
               activity_types: activityOptions.map((trial) => ({
                 activity_id: trial.trial_id,
                 title: trial.title,
