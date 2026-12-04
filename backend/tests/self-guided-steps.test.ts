@@ -133,3 +133,27 @@ test("all 110 additional AN-05 IDs remain unpublished and cannot be saved in a r
   }
   assert.equal(active.steps.length, 42);
 });
+
+
+test("Iteration 5.1 candidate preserves every Freeze link and all 304 instructions without publication", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { createHash } = await import("node:crypto");
+  const raw = readFileSync(new URL("../../docs/source/an05/iteration-5.1/candidate-overlay.json", import.meta.url));
+  assert.equal(createHash("sha256").update(raw).digest("hex"), "61d3408ca9c01f05b73f827e1a4fceab17b2967c1c943ba6c90c1c63b2c21a2b");
+  const overlay = JSON.parse(raw.toString("utf8"));
+  const candidate = an05SelfGuidedCatalog();
+  const freeze = selfGuidedCatalog();
+  assert.equal(candidate.size,152);
+  assert.equal(overlay.profession_first_steps.length,152);
+  assert.equal(new Set(overlay.profession_first_steps.map((row: { profession_id:string })=>row.profession_id)).size,152);
+  for(const step of candidate.values()) {
+    assert.equal(step.publication_allowed,false);
+    assert.equal(step.age_min_grade,6); assert.equal(step.age_max_grade,11);
+    assert.ok(step.grade_5_8_task && step.grade_9_11_task);
+    assert.notEqual(step.grade_5_8_task,step.grade_9_11_task);
+    assert.equal(overlay.profession_first_steps.find((row:{step_id:string})=>row.step_id===step.step_id)?.profession_id,step.profession_id);
+    assert.ok(freeze.professionIds.has(step.profession_id));
+  }
+  for(const active of freeze.steps) assert.equal(candidate.get(active.step_id)?.profession_id,active.profession_id);
+  assert.equal(freeze.steps.length,42);
+});
