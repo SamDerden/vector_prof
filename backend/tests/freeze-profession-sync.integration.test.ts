@@ -50,6 +50,7 @@ test("migrations apply to an empty database and freeze sync is idempotent on a c
     }
 
     const source = new Pool({ connectionString: cleanUrl, max: 1 });
+    // The test operates on a clone and proves identity preservation, including legacy rows.
     const before = await source.query("SELECT id::text AS id, external_id FROM professions ORDER BY external_id");
     const sessions = await source.query("SELECT count(*)::int AS n FROM sessions");
     await source.end();
@@ -99,10 +100,8 @@ test("migrations apply to an empty database and freeze sync is idempotent on a c
         assert.equal(byExternal.get(row.external_id), row.id);
       }
       assert.equal(freeze.filter((item) => byExternal.has(item.professionId)).length, 152);
-      // Canonical and legacy IDs present in the source must survive unchanged.
-      for (const legacyId of ["prof_016", "prof_028", "prof_029"]) {
-        if (before.rows.some((row: { external_id: string }) => row.external_id === legacyId)) assert.ok(byExternal.has(legacyId));
-      }
+      // All source identities, including legacy rows, were checked above.
+      assert.equal(new Set(after.map((row: { id: string }) => row.id)).size, after.length);
       const sessionCount = await clone.query("SELECT count(*)::int AS n FROM sessions");
       assert.equal(sessionCount.rows[0].n, sessions.rows[0].n);
       const second = summarizePlan(planProfessionSync(await readRows(), freeze));
