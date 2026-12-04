@@ -11,3 +11,17 @@ for(const tier of ['5-8','9-11'] as const) test(`${tier} accepts catalog activit
  const valid=validateResponse(JSON.stringify(data),ctx);assert.equal(valid.success,true,JSON.stringify(valid));
  data.hypotheses[0].activity_links[0].type='invented';assert.equal(validateResponse(JSON.stringify(data),ctx).success,false);
 });
+
+
+test("elementary correction contract excludes profession fields and preserves grounded interests",async()=>{
+ const {elementaryCorrectionContract}=await import("../lib/ai/generate.ts");
+ const ctx={tier:"1-4" as const,catalogProfessionIds:new Set(["prof_001"]),candidateProfessionIds:new Set<string>(),industryIds:new Set(["ind_001","ind_002"]),answerRefs:new Set(["q1","q2"]),industryEvidenceRefs:{ind_001:new Set(["q1"]),ind_002:new Set(["q2"])},activityTypes:new Set(["trial_001"])};
+ const contract=elementaryCorrectionContract(ctx);
+ assert.equal("professions" in contract.allowed_ids,false);
+ assert.deepEqual(contract.allowed_ids.evidence_by_industry,{ind_001:["q1"],ind_002:["q2"]});
+ assert.match(contract.instruction,/10 слов/);assert.match(contract.instruction,/до 3 разных направлений/);
+ const data={schema_version:"1.0.0",status:"ok",summary:"Тебе нравится узнавать новое.",interest_tags:[{industry_id:"ind_001",tag:"Техника",why:"Тебе интересно собирать модели.",evidence_refs:["q1"]}],activity_ids:["trial_001"],next_step:"Попробуй собрать модель вместе со взрослым.",warnings:[]};
+ assert.equal(validateResponse(JSON.stringify(data),ctx).success,true);
+ data.interest_tags[0].evidence_refs=["q2"];assert.equal(validateResponse(JSON.stringify(data),ctx).success,false);
+ data.interest_tags[0].evidence_refs=["q1"];data.interest_tags.push({...data.interest_tags[0]});assert.equal(validateResponse(JSON.stringify(data),ctx).success,false);
+});

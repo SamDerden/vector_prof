@@ -204,7 +204,7 @@ export async function runSofiPipeline(
             ...retrieval.industryIds.slice(0, ragConfig.top_k_industries),
             ...candidateIds.map((id) => candidates[id].industry_id),
           ])];
-      const candidateSet = new Set(candidateIds);
+      const candidateSet = new Set(tier === "1-4" ? [] : candidateIds);
       const tierCandidates = tier === "1-4"
         ? []
         : candidateIds.flatMap((id) => {
@@ -244,6 +244,7 @@ export async function runSofiPipeline(
         catalogProfessionIds: new Set(Object.keys(candidates)),
         candidateProfessionIds: candidateSet,
         industryIds: new Set(industryCandidateIds),
+        ...(elementary ? { industryEvidenceRefs: Object.fromEntries(elementary.targets.map(target => [target.industry_id, new Set(target.evidence_refs)])) } : {}),
         answerRefs: new Set(promptAnswers.map((answer) => answer.ref)),
         activityTypes: new Set(activityOptions.map((trial) => trial.trial_id)),
         candidateEvidenceRefs: Object.fromEntries(tierCandidates.map((p) => [p.profession_id, new Set(p.evidence_refs)])),
@@ -307,9 +308,10 @@ export async function runSofiPipeline(
                 industry_id: industryId,
                 name: industriesMap[industryId] ?? industryId,
                 hit_strength: retrieval.industryScores[industryId] ?? 0,
+                ...(elementary ? { evidence_refs: elementary.targets.find(target => target.industry_id === industryId)?.evidence_refs ?? [] } : {}),
               })),
               candidates: tierCandidates,
-              activity_link_contract: "activity_links[].type must be an activity_id from activity_types; use only supplied evidence refs",
+              activity_link_contract: tier === "1-4" ? "activity_ids must contain only supplied activity_id values; no activity_links field" : "activity_links[].type must be an activity_id from activity_types; use only supplied evidence refs",
               activity_types: activityOptions.map((trial) => ({
                 activity_id: trial.trial_id,
                 title: trial.title,
