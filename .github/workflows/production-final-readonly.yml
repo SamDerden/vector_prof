@@ -32,9 +32,9 @@ jobs:
           for(let i=0;i<30;i++){
             try{
               const response=await fetch(base+'/api/health',{signal:AbortSignal.timeout(10000),cache:'no-store',redirect:'error'});
-              const p=await response.json(), x=p.readiness??p.runtime??p.checks??{};
-              out.health={status:response.status,revision:p.revision,database:p.database,generationWorker:p.generationWorker};
-              if(response.ok&&p.revision===expected&&p.database==='connected'&&p.generationWorker===true){ready=true;break;}
+              const p=await response.json(), x=p.readiness??{};
+              out.health={status:response.status,revision:p.revision,database:p.database,generationWorker:p.generationWorker,workerMode:x.generationWorker,sessionProofEnforced:x.sessionProofEnforced,registrationOpen:x.registrationOpen,aiConfigured:p.aiConfigured,embeddingsConfigured:x.embeddingsConfigured,emailDeliveryReady:x.emailDeliveryReady};
+              if(response.ok&&p.revision===expected&&p.database==='connected'&&p.generationWorker===true&&x.generationWorker==='external-process'&&x.sessionProofEnforced===true&&x.registrationOpen===false){ready=true;break;}
             }catch(e){console.log('health unavailable',e.name);}
             if(i<29)await new Promise(r=>setTimeout(r,10000));
           }
@@ -42,7 +42,7 @@ jobs:
           for(const [path,status,count] of [['/api/professions',200,152],['/api/demo/students',200,15],['/api/clarification/questions?grade=7',200,6],['/api/self-guided-steps?grade=10',200,42],['/api/self-guided-steps/step_demo_prof_001?grade=10',404,null]]){
             const start=performance.now();
             const r=await fetch(base+path,{signal:AbortSignal.timeout(10000),cache:'no-store',redirect:'error'});
-            const j=await r.json();const n=Array.isArray(j.data)?j.data.length:Array.isArray(j)?j.length:null;
+            const j=await r.json();const list=Array.isArray(j)?j:[j.items,j.professions,j.students,j.questions,j.data].find(Array.isArray);const n=list?.length??null;
             out.api.push({path,status:r.status,count:n,ms:Math.round(performance.now()-start)});
             assert.equal(r.status,status,path);if(count!==null)assert.equal(n,count,path);
           }
