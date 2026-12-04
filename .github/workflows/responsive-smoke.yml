@@ -28,6 +28,10 @@ on:
       - '.github/workflows/responsive-smoke.yml'
 jobs:
   responsive:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
@@ -50,6 +54,8 @@ jobs:
       DATABASE_URL: postgresql://generation_stand:generation_stand_local_only@127.0.0.1:55432/vector_prof_clean_20261125
       BACKEND_INTERNAL_URL: http://127.0.0.1:3100
       NEXT_PUBLIC_API_BASE_URL: ''
+      TEST_BROWSER: ${{ matrix.browser }}
+      TEST_AXE: 'true'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -57,6 +63,7 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm ci --prefix backend
+      - run: npm install --no-save --package-lock=false axe-core@4.10.3
       - name: Migrate and seed isolated PostgreSQL
         run: |
           npm run db:migrate --prefix backend
@@ -67,10 +74,8 @@ jobs:
           for i in $(seq 1 60); do curl -fsS http://127.0.0.1:3100/api/health >/dev/null && exit 0; sleep 2; done
           tail -100 /tmp/vector-backend.log
           exit 1
-      # Ставим браузер той версией Playwright, что в package-lock (@playwright/test),
-      # и вместе с headless shell: chromium.launch({headless:true}) использует его.
-      - name: Install Chromium
-        run: ./node_modules/.bin/playwright install chromium
+      - name: Install Playwright browser
+        run: ./node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
       - name: Build and start frontend
         run: |
           npm run build
@@ -92,5 +97,5 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: responsive-screenshots
+          name: responsive-screenshots-${{ matrix.browser }}
           path: test-results/responsive
