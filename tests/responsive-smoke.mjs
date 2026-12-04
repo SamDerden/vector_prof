@@ -4,7 +4,14 @@ if (process.env.NODE_TEST_CONTEXT) {
   process.exit(0);
 }
 
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const browserName = process.env.TEST_BROWSER || 'chromium';
+const engine = { chromium, firefox, webkit }[browserName];
+if (!engine) throw new Error('Unsupported browser');
+const axe = process.env.TEST_AXE === 'true' ? require.resolve('axe-core/axe.min.js') : null;
+const accessibility = [];
 import { mkdir, writeFile } from 'node:fs/promises';
 
 /**
@@ -25,9 +32,9 @@ const failures = [];
 await mkdir('test-results/responsive', { recursive: true });
 // В песочнице без браузера скрипт запускается только через `node --test` по ошибке:
 // сообщаем об этом понятно и выходим, не маскируя отсутствие браузера под провал вёрстки.
-const browser = await chromium.launch({
+const browser = await engine.launch({
   headless: true,
-  ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {}),
+  ...(browserName === 'chromium' && process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {}),
 });
 
 /** Переполнение по горизонтали и «лишние» элементы шире вьюпорта. */
@@ -61,6 +68,12 @@ async function smallButtons(page) {
 
 async function check(page, width, label, { buttons = true } = {}) {
   const dims = await overflow(page);
+  if (axe) {
+    await page.addScriptTag({ path: axe });
+    const result = await page.evaluate(async () => window.axe.run({ runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa'] } }));
+    for (const violation of result.violations) failures.push(`${width}: ${label} WCAG ${violation.id} (${violation.impact ?? 'unknown'})`);
+    accessibility.push({ width, screen: label, violations: result.violations.map(v => ({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))})), incomplete: result.incomplete.map(v=>v.id) });
+  }
   const errorBanner = page.getByText(/Ошибка сервера 5\d\d|Не удалось проверить состояние входа/);
   if (await errorBanner.first().isVisible()) failures.push(`${width}: ${label} неожиданное сообщение об ошибке`);
   if (dims.scroll > dims.viewport + 3) failures.push(`${width}: ${label} горизонтальный скролл ${JSON.stringify(dims)}`);
@@ -85,7 +98,7 @@ for (const viewport of viewports) {
   page.on('requestfailed', request => {
     const url = new URL(request.url());
     const reason = request.failure()?.errorText;
-    if (url.origin === new URL(base).origin && reason !== 'net::ERR_ABORTED')
+    if (url.origin === new URL(base).origin && !['net::ERR_ABORTED','NS_BINDING_ABORTED','cancelled'].includes(reason))
       errors.push(`failed request ${url.pathname}: ${reason}`);
   });
   try {
@@ -137,7 +150,7 @@ for (const viewport of viewports) {
   }
 }
 await browser.close();
-await writeFile('test-results/responsive/report.json', JSON.stringify({ sizes, viewports, browser: 'chromium', sha: process.env.GITHUB_SHA ?? null, environment: base, failures }, null, 2));
+await writeFile('test-results/responsive/report.json', JSON.stringify({ sizes, viewports, browser: browserName, accessibility, sha: process.env.GITHUB_SHA ?? null, environment: base, failures }, null, 2));
 // Сначала причины — по ним CI строит аннотацию, полный отчёт остаётся в файле.
 if (failures.length) {
   console.log('ПРОВАЛЫ (' + failures.length + '):');
