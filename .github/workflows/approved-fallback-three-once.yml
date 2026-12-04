@@ -1,0 +1,30 @@
+name: Authorized fallback recheck (three profiles)
+on:
+  push:
+    branches: [audit/live-fallback-three-2026-12-04]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Three bounded synthetic sessions, no retry of paid workflow
+        if: github.run_attempt == 1
+        working-directory: backend
+        env:
+          E2E_BASE_URL: https://vectorprof-production.up.railway.app
+          E2E_CONFIRM_REMOTE_WRITES: 'true'
+          EXPECTED_BACKEND_SHA: a450e6fab8f5cb59a7f9ab0d7fb93d7079255507
+        run: |
+          mkdir -p /tmp/vector-live-result
+          node scripts/audit-live-fallback-three.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-fallback-three-summary
+          path: /tmp/vector-live-result/
