@@ -1,0 +1,30 @@
+name: Authorized live AI acceptance
+on:
+  push:
+    branches: [audit/live-ai-approved-2026-12-04]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Один последовательный проход согласованных синтетических демопрофилей
+        working-directory: backend
+        env:
+          E2E_BASE_URL: https://vectorprof-production.up.railway.app
+          E2E_CONFIRM_REMOTE_WRITES: 'true'
+          E2E_CLARIFICATIONS_FILE: tests/fixtures/live-demo-clarifications.json
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/vector-live-result
+          node scripts/run-mock-students.mjs --persist --ai=15 | tee /tmp/vector-live-result/summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-ai-demo-summary
+          path: /tmp/vector-live-result/
