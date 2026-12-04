@@ -134,7 +134,10 @@ export async function generateValidatedResponse(
     });
     const cleaned = cleanOptionalLinks(response.text, context);
     const validation = validateResponse(cleaned, context);
+    let rawHypothesisCount:number|null=null;
+    try {const raw=JSON.parse(extractJson(response.text));if(Array.isArray(raw?.hypotheses))rawHypothesisCount=raw.hypotheses.length;} catch { /* malformed response is counted by validation */ }
     observe?.({ status: "response", attempt, latencyMs: response.latencyMs, usage: response.usage,
+      providerCostUsd:response.providerCostUsd,rawHypothesisCount,
       finishReason: response.finishReason, errors: validation.success ? [] : validation.errors });
 
     let responseTextForCorrection = cleaned;
