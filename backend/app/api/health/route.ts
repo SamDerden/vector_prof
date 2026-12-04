@@ -6,6 +6,7 @@ import { registrationOpen } from "@/lib/auth/account-api";
 import { sessionProofConfigured, sessionProofEnforced } from "@/lib/session";
 import { logEvent } from "@/lib/observe";
 import { missingProductionConfig } from "@/lib/runtime-config";
+import { embeddedGenerationWorkerEnabled } from "@/lib/generation-capacity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ export async function GET(request:NextRequest) {
         emailDeliveryReady: productionDeliveryReady(process.env),
         missingConfigNames: missingProductionConfig(),
         embeddingsConfigured: Boolean(process.env.LLM_EMBEDDINGS_MODEL),
-        generationWorker: "external-process",
+        generationWorker: embeddedGenerationWorkerEnabled() ? "embedded" : process.env.GENERATION_WORKER_ENABLED === "true" ? "external-process" : "disabled",
         rateLimit: "database-budgets-and-per-process",
       },
     });
@@ -54,7 +55,7 @@ export async function GET(request:NextRequest) {
           emailDeliveryReady: productionDeliveryReady(process.env),
           missingConfigNames: missingProductionConfig(),
           embeddingsConfigured: Boolean(process.env.LLM_EMBEDDINGS_MODEL),
-          generationWorker: "external-process",
+          generationWorker: embeddedGenerationWorkerEnabled() ? "embedded" : process.env.GENERATION_WORKER_ENABLED === "true" ? "external-process" : "disabled",
           rateLimit: "database-budgets-and-per-process",
         },
       },
