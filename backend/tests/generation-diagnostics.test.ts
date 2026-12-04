@@ -8,6 +8,8 @@ test("fallback classification never returns raw text or secrets",()=>{
   assert.equal(classifyFallback(new Error("LLM_FAILED_ALL_ATTEMPTS: HTTP 429")),"gateway_rate_limit");
   assert.equal(classifyFallback(new Error("FATAL_LLM_ERROR: 401")),"gateway_http");
   assert.equal(classifyFallback(new Error("Bearer secret")),"internal");
+  assert.equal(classifyFallback(new Error("Не заданы LLM_BASE_URL, LLM_API_KEY или LLM_MODEL в .env")),"gateway_config");
+  assert.equal(classifyFallback(new Error("CIRCUIT_OPEN: Используется резервный ответ.")),"circuit_open");
   assert.deepEqual(safeRetrievalCodes(["embedding_unavailable_lexical_fallback","secret","embedding_unavailable_lexical_fallback"]),["embedding_unavailable_lexical_fallback"]);
 });
 test("partial reported usage is distinct from complete cost and token accounting",()=>{

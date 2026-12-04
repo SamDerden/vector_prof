@@ -3,9 +3,11 @@
 export type FallbackReason =
   | "low_signal" | "requested" | "validation" | "correction_failed"
   | "deadline" | "gateway_timeout" | "gateway_rate_limit" | "gateway_http"
-  | "gateway_network" | "gateway_response" | "age_schema" | "internal";
+  | "gateway_network" | "gateway_response" | "gateway_config" | "circuit_open" | "age_schema" | "internal";
 export function classifyFallback(error: unknown): FallbackReason {
   const message = error instanceof Error ? error.message : "";
+  if (message === "Не заданы LLM_BASE_URL, LLM_API_KEY или LLM_MODEL в .env") return "gateway_config";
+  if (message.startsWith("CIRCUIT_OPEN:")) return "circuit_open";
   if (message.startsWith("LLM_VALIDATION_FAILED:")) return "validation";
   if (message.startsWith("LLM_CORRECTION_FAILED:")) return "correction_failed";
   if (message === "LLM_DEADLINE_EXCEEDED") return "deadline";

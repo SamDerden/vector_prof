@@ -240,7 +240,9 @@ test("a foreign session is rejected and the stub log has no gateway call", async
   expect(body.generationWorker).toBe(false);
   const log = fs.readFileSync("e2e/logs/backend.log", "utf8");
   expect(log).not.toMatch(/chat\/completions|\/embeddings|Bearer /);
-  expect(log).toContain("Не заданы LLM_BASE_URL");
+  // The missing gateway is now reported by an allowlisted code, not raw error text.
+  expect(log).toContain("gateway_config");
+  expect(log).not.toContain("Не заданы LLM_BASE_URL");
 });
 
 
