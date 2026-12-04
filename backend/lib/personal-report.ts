@@ -1,5 +1,4 @@
 import type { PdfLine } from "./route-pdf.ts";
-import { findAn05SelfGuidedStep } from "./an05-self-guided.ts";
 import { findSelfGuidedStep } from "./self-guided-steps.ts";
 import type { NormalizedCatalog } from "./ai/catalog.ts";
 import type { DbQuery } from "./recommendation-view.ts";
@@ -444,9 +443,12 @@ export async function loadPersonalReportModel(
     const key = id.replace(/^program:/, "");
     const program = catalog.education_programs.find((item) => item.program_id === key);
     const trial = catalog.trials.find((item) => item.trial_id === key);
-    const freezeStep = findSelfGuidedStep(id);
-    const an05Step = freezeStep ? null : findAn05SelfGuidedStep(id);
-    const step = freezeStep ?? an05Step;
+    const step = findSelfGuidedStep(id);
+    // Legacy references to a draft may exist, but must never expose unapproved AN-05 content.
+    if (!step && /^step_(?:\d{3}|demo_prof_\d{3,4})$/i.test(id)) {
+      saved.push({kind:"step", label:"Самостоятельное задание пока недоступно", unpublished:true});
+      continue;
+    }
     const legacy = program || trial || step ? {} : await legacySaved(query, id);
     if (program || id.startsWith("program:")) {
       const url = httpUrl(program?.organization?.website ?? legacy.url);
@@ -464,7 +466,6 @@ export async function loadPersonalReportModel(
         label: step.title,
         url: httpUrl(step.verified_educational_resource_url),
         detail: publicLine(detail, 700) ?? undefined,
-        unpublished: an05Step != null && an05Step.publication_allowed !== true,
       });
       continue;
     }
