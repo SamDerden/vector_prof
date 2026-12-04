@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { assistantMonitor } from "@/lib/assistant-monitor";
 import { query } from "@/lib/db";
-import { productionDeliveryReady } from "@/lib/auth/email-delivery";
+import { productionDeliveryReady, smtpProbeStatus } from "@/lib/auth/email-delivery";
 import { registrationOpen } from "@/lib/auth/account-api";
 import { sessionProofConfigured, sessionProofEnforced } from "@/lib/session";
 import { logEvent } from "@/lib/observe";
@@ -34,6 +34,7 @@ export async function GET(request:NextRequest) {
         sessionProofConfigured: sessionProofConfigured(),
         registrationOpen: registrationOpen(process.env),
         emailDeliveryReady: productionDeliveryReady(process.env),
+        smtpConnectivity: smtpProbeStatus(),
         missingConfigNames: missingProductionConfig(),
         embeddingsConfigured: Boolean(process.env.LLM_EMBEDDINGS_MODEL),
         generationWorker: embeddedGenerationWorkerEnabled() ? "embedded" : process.env.GENERATION_WORKER_ENABLED === "true" ? "external-process" : "disabled",
@@ -53,6 +54,7 @@ export async function GET(request:NextRequest) {
           sessionProofConfigured: sessionProofConfigured(),
           registrationOpen: registrationOpen(process.env),
           emailDeliveryReady: productionDeliveryReady(process.env),
+        smtpConnectivity: smtpProbeStatus(),
           missingConfigNames: missingProductionConfig(),
           embeddingsConfigured: Boolean(process.env.LLM_EMBEDDINGS_MODEL),
           generationWorker: embeddedGenerationWorkerEnabled() ? "embedded" : process.env.GENERATION_WORKER_ENABLED === "true" ? "external-process" : "disabled",

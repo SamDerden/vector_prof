@@ -5,6 +5,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { logRuntimeConfig } = await import("./lib/runtime-config");
     logRuntimeConfig();
+    const { startSmtpProbeOnce } = await import("./lib/auth/email-delivery");
+    startSmtpProbeOnce();
     if (!embeddedGenerationWorkerEnabled()) return;
     const { pool } = await import("./lib/db");
     const { startGenerationWorker } = await import("./lib/generation-worker");
