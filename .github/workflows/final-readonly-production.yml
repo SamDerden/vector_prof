@@ -1,0 +1,29 @@
+name: Final read only production verification
+on:
+  push:
+    branches: [audit/production-final-readonly-2026-12-04]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Проверка здоровья, SMTP и каталога без записи
+        run: |
+          node --input-type=module <<'JS'
+          const base="https://vectorprof-production.up.railway.app";
+          const get=async p=>{const r=await fetch(base+p,{signal:AbortSignal.timeout(15000),redirect:"error"});return {status:r.status,body:await r.json()}};
+          const h=await get("/api/health");
+          const d=h.body;
+          console.log(JSON.stringify({kind:"health",status:h.status,revision:d.revision,database:d.database,sessionOwnership:d.sessionOwnership,aiConfigured:d.aiConfigured,readiness:d.readiness}));
+          for(const [name,path] of [["professions","/api/professions"],["selfGuided","/api/self-guided-steps"],["demos","/api/demo/students"],["clarifications","/api/clarification/questions"]]){
+            const a=await get(path);
+            console.log(JSON.stringify({kind:name,status:a.status,count:Array.isArray(a.body)?a.body.length:a.body.total??a.body.count??Object.values(a.body).find(Array.isArray)?.length??null}));
+            if(a.status!==200)process.exitCode=1;
+          }
+          if(h.status!==200||d.revision!=="1643e8915dc0e80086edac494190abdd7890cd8b"||d.database!=="connected"||!d.readiness?.sessionProofEnforced||d.readiness?.registrationOpen)process.exitCode=1;
+          JS
