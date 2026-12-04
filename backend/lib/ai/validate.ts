@@ -36,6 +36,7 @@ export interface ValidationContext {
   industryIds: Set<string>;
   answerRefs: Set<string>;
   candidateEvidenceRefs?: Record<string, Set<string>>;
+  juniorInterestRefs?: Record<string, Set<string>>;
   activityTypes?: Set<string>;
   professionIndustryById?: Record<string, string>;
   candidateTrialIds?: Record<string, Set<string>>;

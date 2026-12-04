@@ -3,6 +3,7 @@ import type { ChatMessage, LLMClient } from "./llm/client";
 import { extractJson, type ValidationContext, type ValidationResult, validateResponse } from "./validate";
 import { getRecommendationResponseFormat } from "./output-json-schema";
 import { softSanitizeResponse } from "./soft-sanitize";
+import { juniorResponseContract } from "./junior-response-contract";
 
 export interface GenerationCall {
   responseText: string;
@@ -189,11 +190,11 @@ export async function generateValidatedResponse(
             validation_errors: lastErrors,
             allowed_ids: {
               industries: [...context.industryIds],
-              professions: [...context.candidateProfessionIds],
+              professions: context.tier === "1-4" ? [] : [...context.candidateProfessionIds],
               profession_industries: Object.entries(
                 context.professionIndustryById ?? {}
               ).filter(([professionId]) =>
-                context.candidateProfessionIds.has(professionId)
+                context.tier !== "1-4" && context.candidateProfessionIds.has(professionId)
               ).map(([profession_id, industry_id]) => ({
                 profession_id,
                 industry_id,
@@ -202,8 +203,10 @@ export async function generateValidatedResponse(
               activity_types: [...(context.activityTypes ?? [])],
               evidence_by_profession: Object.fromEntries(Object.entries(context.candidateEvidenceRefs ?? {}).map(([id, refs]) => [id, [...refs]])),
             },
-            instruction:
-              "Исправь ответ. Верни ТОЛЬКО валидный JSON-объект, без markdown, без текста до или после JSON; если исправить невозможно — {}. Ошибки: " +
+            ...(context.tier === "1-4" ? {junior_response_contract: juniorResponseContract(context)} : {}),
+            instruction: context.tier === "1-4"
+              ? "Исправь ответ только по junior_response_contract и исходной возрастной схеме. Верни только JSON. Не добавляй профессии и поля старшего трека. Не выдумывай интересы, ссылки и занятия. Если нет подтверждённых направлений, верни корректный no_match с пустыми списками."
+              : "Исправь ответ. Верни ТОЛЬКО валидный JSON-объект, без markdown, без текста до или после JSON; если исправить невозможно — {}. Ошибки: " +
               lastErrors.slice(0, 8).join("; ") +
               ". Удали цифры и любые числовые значения из всех текстовых полей, сократи каждое предложение до возрастного лимита, добавь warning related_trial_warning при смежном пути. Используй только allowed_ids; industry_id должен соответствовать профессии. Сохрани обязательные поля.",
           }),
