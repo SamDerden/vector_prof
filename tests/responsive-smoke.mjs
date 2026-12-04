@@ -10,13 +10,17 @@ import { mkdir, writeFile } from 'node:fs/promises';
 /**
  * FE-11: адаптивность + состояния ожидания и ошибок.
  *
- * Проходим не только главную и /account, но и внутренние экраны (старт → анкета →
- * результат → профиль профессии) на узких и широких ширинах, а также состояния
- * ожидания/ошибки/недоступного импорта, которые нельзя получить на главной.
+ * Проверяем главную, выбор диагностики, начальное состояние PDF и форму входа.
+ * Сценарии анкеты, результатов и ошибок проверяются отдельными E2E; этот smoke
+ * использует изолированный Backend и не подменяет production-приёмку.
  */
 const base = (process.env.TEST_BASE_URL || 'http://127.0.0.1:3001').replace(/\/$/, '');
 const accountPath = process.env.TEST_ACCOUNT_PATH || '/account';
-const sizes = [320, 375, 390, 430, 768, 1024, 1280, 1366, 1440, 1920, 2560];
+const viewports = [
+  [320, 568], [375, 667], [390, 844], [430, 932], [768, 1024],
+  [1024, 768], [1280, 720], [1366, 768], [1440, 900], [1920, 1080], [2560, 1440],
+].map(([width, height]) => ({ width, height }));
+const sizes = viewports.map(v => v.width);
 const failures = [];
 await mkdir('test-results/responsive', { recursive: true });
 // В песочнице без браузера скрипт запускается только через `node --test` по ошибке:
@@ -57,6 +61,8 @@ async function smallButtons(page) {
 
 async function check(page, width, label, { buttons = true } = {}) {
   const dims = await overflow(page);
+  const errorBanner = page.getByText(/Ошибка сервера 5\d\d|Не удалось проверить состояние входа/);
+  if (await errorBanner.first().isVisible()) failures.push(`${width}: ${label} неожиданное сообщение об ошибке`);
   if (dims.scroll > dims.viewport + 3) failures.push(`${width}: ${label} горизонтальный скролл ${JSON.stringify(dims)}`);
   if (buttons && width <= 430) {
     const small = await smallButtons(page);
@@ -64,10 +70,24 @@ async function check(page, width, label, { buttons = true } = {}) {
   }
 }
 
-for (const width of sizes) {
-  const page = await browser.newPage({ viewport: { width, height: width===1366 ? 768 : 900 }, deviceScaleFactor: 1 });
+for (const viewport of viewports) {
+  const { width } = viewport;
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push('console: ' + message.text()); });
+  page.on('response', response => {
+    const url = new URL(response.url());
+    if (url.origin !== new URL(base).origin || response.status() < 400) return;
+    if (response.status() === 401 && url.pathname === '/api/auth/me') return;
+    errors.push(`HTTP ${response.status()} ${url.pathname}`);
+  });
+  page.on('requestfailed', request => {
+    const url = new URL(request.url());
+    const reason = request.failure()?.errorText;
+    if (url.origin === new URL(base).origin && reason !== 'net::ERR_ABORTED')
+      errors.push(`failed request ${url.pathname}: ${reason}`);
+  });
   try {
     const response = await page.goto(base, { waitUntil: 'networkidle', timeout: 30000 });
     if (!response?.ok()) failures.push(`${width}: главная HTTP ${response?.status()}`);
@@ -91,12 +111,7 @@ for (const width of sizes) {
       if (await page.evaluate(() => window.scrollY) > 3) failures.push(`${width}: самопроизвольная прокрутка после перехода`);
     }
 
-    // Состояние ошибки: импорт PDF при недоступном API.
-    await page.route('**/api/diagnostics/import**', (route) => route.fulfill({
-      status: 422,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'not_bvb_document' }),
-    }));
+    // Начальное состояние импорта PDF, без отправки документа.
     const importEntry = page.getByRole('button', { name: /Загрузить PDF|импорт/i }).first();
     if (!(await importEntry.count())) failures.push(`${width}: нет перехода к импорту PDF`);
     else {
@@ -122,7 +137,7 @@ for (const width of sizes) {
   }
 }
 await browser.close();
-await writeFile('test-results/responsive/report.json', JSON.stringify({ sizes, failures }, null, 2));
+await writeFile('test-results/responsive/report.json', JSON.stringify({ sizes, viewports, browser: 'chromium', sha: process.env.GITHUB_SHA ?? null, environment: base, failures }, null, 2));
 // Сначала причины — по ним CI строит аннотацию, полный отчёт остаётся в файле.
 if (failures.length) {
   console.log('ПРОВАЛЫ (' + failures.length + '):');
