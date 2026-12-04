@@ -113,13 +113,15 @@ test("migrations apply to an empty database and freeze sync is idempotent on a c
   } finally {
     await dropDatabase(admin, emptyName);
     await dropDatabase(admin, cloneName);
-    const stand = new Client({ connectionString: standUrl });
-    await stand.connect();
-    const standSessions = await stand.query("SELECT count(*)::int AS n FROM sessions");
-    const accounts = await stand.query("SELECT to_regclass('public.accounts') AS rel");
-    assert.equal(standSessions.rows[0].n, 32);
-    assert.equal(accounts.rows[0].rel, null);
-    await stand.end();
-    await admin.end();
+    try {
+      const stand = new Client({ connectionString: standUrl });
+      try {
+        await stand.connect();
+        const standSessions = await stand.query("SELECT count(*)::int AS n FROM sessions");
+        const accounts = await stand.query("SELECT to_regclass('public.accounts') AS rel");
+        assert.equal(standSessions.rows[0].n, 32);
+        assert.equal(accounts.rows[0].rel, null);
+      } finally { await stand.end(); }
+    } finally { await admin.end(); }
   }
 });
