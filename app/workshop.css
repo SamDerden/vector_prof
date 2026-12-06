@@ -61,3 +61,19 @@
   .workshop-message{max-width:100%}
   .workshop-empty img{display:none}
 }
+
+/* User-first chat: no decorative chrome, predictable wrapping at small widths. */
+.workshop{background:#fff;border:1px solid #dce5ef;border-radius:20px;box-shadow:none;padding:clamp(16px,2.4vw,28px)}
+.workshop-head>div:first-child{flex:1 1 260px;min-width:0}
+.workshop-head h2{overflow-wrap:anywhere;margin-top:0}
+.workshop-head .workshop-access{margin-top:8px;line-height:1.5}
+.workshop-head-actions .pill,.workshop-chip{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.workshop-suggestions{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.workshop-dialog{background:#f4f7fb;border-radius:14px}
+.workshop-empty{display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center}
+.workshop-empty img{display:block;width:100%;height:auto;object-fit:contain;max-height:100px}
+.workshop-bubble{box-shadow:none}.workshop-message-user .workshop-bubble{background:#2457a6}
+.workshop-footnote summary{cursor:pointer;min-height:44px;display:list-item;padding-block:12px;color:#244771}
+.workshop-footnote p{margin:0 0 8px;overflow-wrap:anywhere}
+.workshop-sources a{overflow-wrap:anywhere}
+@media(max-width:360px){.workshop-empty{grid-template-columns:1fr}.workshop-empty img{width:76px;justify-self:center}}
