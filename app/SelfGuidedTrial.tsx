@@ -73,7 +73,7 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
     return (
       <section className="self-guided-card self-guided-loading" aria-busy="true" aria-live="polite">
         <span className="self-guided-badge">✦ Можно попробовать самому</span>
-        <p>Подбираем самостоятельное задание по профессии…</p>
+        <p>Ищем задание…</p>
       </section>
     );
   }
@@ -84,7 +84,7 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
         <span className="self-guided-badge">✦ Можно попробовать самому</span>
         <p>
           {state.kind === "empty"
-            ? `Для профессии «${professionName || "выбранной"}» самостоятельное задание пока не опубликовано. Загляни в профессиональные пробы — там задания с организатором.`
+            ? `Для профессии «${professionName || "выбранной"}» пока нет самостоятельного задания. Посмотри пробы с организатором.`
             : state.message}
         </p>
       </section>
@@ -122,16 +122,16 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
       </dl>
 
       <div className="self-guided-actions">
-        {onToggleSaved && <button type="button" className={`pill ${saved?"outline":"primary"} small`} aria-pressed={saved} onClick={()=>onToggleSaved(step.stepId)}>{saved?"✓ Задание в маршруте · убрать":"＋ Сохранить задание в маршрут"}</button>}
+        {onToggleSaved && <button type="button" className={`pill ${saved?"outline":"primary"} small`} aria-pressed={saved} onClick={()=>onToggleSaved(step.stepId)}>{saved?"✓ В маршруте — убрать":"Сохранить задание"}</button>}
         {onOpenRoute && <button type="button" className="pill outline small" onClick={onOpenRoute}>К моему маршруту →</button>}
         {step.resourceUrl && (
           <a className="pill outline small" href={step.resourceUrl} target="_blank" rel="noopener noreferrer">
-            Проверенный образовательный ресурс ↗
+            Материалы для задания ↗
           </a>
         )}
         {step.relatedTrialId && onOpenTrial && (
           <button type="button" className="pill primary small" onClick={() => onOpenTrial(step.relatedTrialId!)}>
-            Похожая проба с организатором →
+            Попробовать с организатором →
           </button>
         )}
       </div>
