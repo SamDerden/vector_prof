@@ -1048,8 +1048,8 @@ main>.hero .region{background:transparent;box-shadow:none;padding:0;color:#315d7
 .ages .age-card .age-badge{grid-row:1}.ages .age-card strong{grid-row:2}.ages .age-card .age-desc{grid-row:3}.ages .age-card .age-arrow{grid-row:4}
 .demo-screen .demo-banner.demo-banner-with-text{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(80px,.36fr);grid-template-areas:none;align-items:center;gap:var(--vx-space);min-height:0;padding:var(--vx-space)!important;background:#e8f4f6!important;overflow:visible}
 .demo-screen .demo-banner-with-text::before,.demo-screen .demo-banner-with-text::after{display:none}
-.demo-screen .demo-banner.demo-banner-with-text>.demo-mascot-snegurochka{grid-column:2;grid-row:1;grid-area:auto;display:block!important;position:static!important;max-width:100%!important;width:100%!important;height:auto!important;max-height:170px!important;object-fit:contain!important;transform:none!important;margin:0!important}
-.demo-screen .demo-banner.demo-banner-with-text>.demo-banner-copy{grid-column:1;grid-row:1;grid-area:auto;min-width:0;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;text-align:left;background:none}
+.demo-screen .demo-banner.demo-banner-with-text>.demo-mascot-snegurochka{grid-area:auto;grid-column:2;grid-row:1;display:block!important;position:static!important;max-width:100%!important;width:100%!important;height:auto!important;max-height:170px!important;object-fit:contain!important;transform:none!important;margin:0!important}
+.demo-screen .demo-banner.demo-banner-with-text>.demo-banner-copy{grid-area:auto;grid-column:1;grid-row:1;min-width:0;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;text-align:left;background:none}
 .demo-screen .demo-banner.demo-banner-with-text>.demo-guide{display:none!important}
 .demo-screen .demo-banner h1{font-size:clamp(25px,3vw,38px);line-height:1.14}
 .demo-screen .demo-card strong{white-space:normal;overflow-wrap:anywhere}
