@@ -1021,3 +1021,69 @@ main>.hero .hero-copy{width:auto;min-width:0}main>.hero .hero-actions{flex-wrap:
 .vector-trial-art-frame{position:relative;width:100%;aspect-ratio:4/3;min-height:140px}.vector-trial-art-frame img{object-fit:contain;object-position:center}.vector-trial-art-profession .vector-trial-art-frame img{object-fit:cover}.vector-trial-art figcaption{font-size:12px;color:#435575;background:#f5f9ff;padding:7px;width:100%;text-align:center}
 .vector-trial-hero-illustrated .vector-trial-leshii{width:100%;height:auto;max-height:180px;align-self:end;margin:0}.vector-trial-tabs button{min-height:44px}.vector-trial-aside .vector-trial-action-note{display:block;color:#46567e;font-size:14px;line-height:1.5;border:0;padding:10px 0 0;margin:0}
 @media(max-width:650px){.vector-trial-hero-illustrated{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.vector-trial-hero-illustrated .vector-trial-art{grid-column:1/-1}.vector-trial-hero-illustrated .vector-trial-title{grid-column:1/-1}.vector-trial-hero-illustrated .vector-trial-leshii{display:none}.vector-trial-hero-illustrated .vector-trial-art-frame{aspect-ratio:16/10;max-height:230px}.vector-trial-tabs button{font-size:14px}}
+
+/* User-first layouts: graphic and text occupy distinct grid tracks.
+   Scoped to existing product components; navigation and data are unchanged. */
+:root{--vx-ink:#17263d;--vx-muted:#465a70;--vx-surface:#fff;--vx-line:#dce5ef;--vx-accent:#2155a5;--vx-radius:20px;--vx-space:clamp(16px,2.4vw,32px)}
+body{color:var(--vx-ink);background:#f4f7fb}
+main>.hero{background:#e8f4f6;gap:var(--vx-space)}
+main>.hero h1{font-size:clamp(38px,5.3vw,74px);line-height:1.04;letter-spacing:-.045em}
+main>.hero .hero-copy>p{font-size:clamp(16px,1.4vw,19px);color:var(--vx-muted);max-width:38ch}
+main>.hero .hero-image{overflow:visible;box-shadow:none}
+main>.hero .hero-image img{border-radius:var(--vx-radius)}
+main>.hero .region{background:transparent;box-shadow:none;padding:0;color:#315d72}
+.pill.primary{background:#2457a6;color:#fff;box-shadow:none}
+.pill.primary:hover{background:#194587;filter:none}
+.pill.outline{border-color:#9aadc6;color:#244771}
+.pill,.option{border-radius:14px;min-height:44px}
+.home-journey li{background:transparent!important;border:0;border-radius:0;padding:12px 8px;box-shadow:none}
+.home-journey-number{color:var(--vx-muted)}
+.home-journey li:not(:last-child)::after{color:#7b91a9}
+.how.panel{background:var(--vx-surface);border:1px solid var(--vx-line);box-shadow:none}
+.ages h2{margin-bottom:20px}
+.ages .age-card{display:grid!important;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);grid-template-rows:auto auto 1fr auto;align-content:center;align-items:start;gap:8px 12px;height:auto!important;min-height:210px;padding:18px!important;overflow:visible!important;text-align:left}
+.ages .age-card::before,.ages .age-card::after{display:none!important}
+.ages .age-card .age-character{position:static!important;inset:auto!important;grid-column:2;grid-row:1/5;align-self:center;justify-self:center;width:100%!important;height:auto!important;max-height:210px;max-width:100%;object-fit:contain!important;object-position:center!important;mask-image:none!important;transform:none!important;margin:0!important}
+.ages .age-card :is(.age-badge,strong,.age-desc,.age-arrow){grid-column:1;max-width:100%!important;width:auto;min-width:0;position:static!important;justify-self:start;margin:0!important;overflow-wrap:anywhere;transform:none!important}
+.ages .age-card .age-badge{grid-row:1}.ages .age-card strong{grid-row:2}.ages .age-card .age-desc{grid-row:3}.ages .age-card .age-arrow{grid-row:4}
+.demo-screen .demo-banner.demo-banner-with-text{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(80px,.36fr);grid-template-areas:none;align-items:center;gap:var(--vx-space);min-height:0;padding:var(--vx-space)!important;background:#e8f4f6!important;overflow:visible}
+.demo-screen .demo-banner-with-text::before,.demo-screen .demo-banner-with-text::after{display:none}
+.demo-screen .demo-banner.demo-banner-with-text>.demo-mascot-snegurochka{grid-column:2;grid-row:1;grid-area:auto;display:block!important;position:static!important;max-width:100%!important;width:100%!important;height:auto!important;max-height:170px!important;object-fit:contain!important;transform:none!important;margin:0!important}
+.demo-screen .demo-banner.demo-banner-with-text>.demo-banner-copy{grid-column:1;grid-row:1;grid-area:auto;min-width:0;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;text-align:left;background:none}
+.demo-screen .demo-banner.demo-banner-with-text>.demo-guide{display:none!important}
+.demo-screen .demo-banner h1{font-size:clamp(25px,3vw,38px);line-height:1.14}
+.demo-screen .demo-card strong{white-space:normal;overflow-wrap:anywhere}
+.vector-results .vector-results-hero,.vector-journey .vector-journey-hero{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(88px,.32fr);align-items:center;gap:var(--vx-space);padding:var(--vx-space);min-height:0;background:#e8f4f6;overflow:visible}
+.vector-results .vector-results-hero>img:first-child,.vector-journey .vector-journey-hero>.vector-journey-snow{grid-column:2;grid-row:1;position:static!important;width:100%!important;height:auto!important;max-height:190px!important;max-width:100%;object-fit:contain!important;object-position:center!important;transform:none!important;margin:0!important}
+.vector-results .vector-results-hero>.vector-results-intro,.vector-journey .vector-journey-hero>.vector-journey-intro{grid-column:1;grid-row:1;min-width:0;width:auto;max-width:100%;padding:0!important;text-align:left}
+.vector-results .vector-results-hero>img:last-child,.vector-journey .vector-journey-hero>.vector-journey-guide{display:none}
+.vector-results .vector-results-intro h1,.vector-journey .vector-journey-intro h1{font-size:clamp(24px,3vw,38px);line-height:1.15;overflow-wrap:anywhere}
+.vector-results .vector-results-intro p,.vector-journey .vector-journey-intro p{line-height:1.5;overflow-wrap:anywhere}
+.vector-opportunities .vector-opportunities-hero{display:flex;align-items:center;gap:var(--vx-space);min-height:0;padding:var(--vx-space);background:#e8f4f6;overflow:visible}
+.vector-opportunities .vector-opportunities-hero>img{position:static!important;flex:0 0 25%;width:25%!important;max-width:160px;height:auto!important;max-height:160px;object-fit:contain!important;transform:none!important;margin:0!important}
+.vector-opportunities .vector-opportunities-hero>div{min-width:0;flex:1}
+.vector-results .vector-route-banner{display:grid;grid-template-columns:minmax(70px,.25fr) minmax(0,1fr);align-items:center;gap:12px;padding:var(--vx-space);overflow:visible}
+.vector-results .vector-route-banner>img{grid-column:1;grid-row:1/3;position:static!important;width:100%;height:auto;max-height:150px;object-fit:contain;transform:none!important;margin:0}
+.vector-results .vector-route-banner>div{grid-column:2;grid-row:1;min-width:0}
+.vector-results .vector-route-banner>button{grid-column:2;grid-row:2;justify-self:start;white-space:normal;margin:0}
+.vector-loading-indicator{height:8px;background:#dce5ef;border-radius:8px;overflow:hidden;margin:18px 0}
+.vector-loading-indicator span{display:block;width:32%;height:100%;background:#2457a6;border-radius:8px;animation:vx-wait 1.6s ease-in-out infinite alternate}
+@keyframes vx-wait{from{transform:translateX(0)}to{transform:translateX(212%)}}
+.vector-analysis-screen .vector-analysis-walk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:16px;height:auto;min-height:0;margin:20px auto;max-width:540px;overflow:visible}
+.vector-analysis-screen .vector-analysis-walk>img{position:static!important;inset:auto!important;width:100%!important;height:auto!important;max-height:200px!important;max-width:100%!important;object-fit:contain;transform:none!important;animation:none!important;margin:0!important}
+.vector-analysis-screen .vector-analysis-trail{display:none}
+@media(max-width:700px){
+ .ages .age-card{min-height:170px}
+ .demo-screen .demo-banner.demo-banner-with-text,.vector-results .vector-results-hero,.vector-journey .vector-journey-hero{grid-template-columns:minmax(0,1fr) minmax(72px,.30fr);gap:10px;padding:16px!important}
+ .demo-screen .demo-banner.demo-banner-with-text>.demo-mascot-snegurochka,.vector-results .vector-results-hero>img:first-child,.vector-journey .vector-journey-hero>.vector-journey-snow{max-height:116px!important}
+ .vector-opportunities .vector-opportunities-hero{gap:12px;padding:16px}
+}
+@media(max-width:360px){
+ .demo-screen .demo-banner.demo-banner-with-text,.vector-results .vector-results-hero,.vector-journey .vector-journey-hero{grid-template-columns:minmax(0,1fr)}
+ .demo-screen .demo-banner.demo-banner-with-text>.demo-mascot-snegurochka,.vector-results .vector-results-hero>img:first-child,.vector-journey .vector-journey-hero>.vector-journey-snow{grid-column:1;grid-row:2;justify-self:center;max-width:120px!important}
+ .vector-results .vector-route-banner{grid-template-columns:minmax(0,1fr)}
+ .vector-results .vector-route-banner>img{grid-column:1;grid-row:1;max-width:120px;justify-self:center}
+ .vector-results .vector-route-banner>div{grid-column:1;grid-row:2}
+ .vector-results .vector-route-banner>button{grid-column:1;grid-row:3}
+}
+@media(prefers-reduced-motion:reduce){.vector-loading-indicator span{animation:none;transform:none}}
