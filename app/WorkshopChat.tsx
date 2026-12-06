@@ -293,14 +293,13 @@ export default function WorkshopChat({
   }
 
   return (
-    <section className="workshop" aria-labelledby="workshop-title">
+    <section className={`workshop ${grade>=9?"workshop-senior":"workshop-explorer"}`} aria-labelledby="workshop-title">
       <div className="workshop-head">
         <div>
-          <span className="workshop-eyebrow">МАСТЕРСКАЯ · ВОПРОСЫ О ПРОФЕССИИ</span>
+          <span className="workshop-eyebrow">ПРОФЕССИОНАЛЬНАЯ ПРИМЕРОЧНАЯ</span>
           <h2 id="workshop-title">Спросить о профессии «{professionName || "выбранной"}»</h2>
           <p>
-            Здесь можно уточнить детали по выбранному направлению. История диалога хранится только в этом сервисе и не смешивается с
-            другими профессиями.
+            Исследуй рабочий день, задачи и навыки специалиста. Задай вопрос о выбранной профессии.
           </p>
           <p className="workshop-access">
             {authenticated
@@ -355,6 +354,7 @@ export default function WorkshopChat({
             </div>
           )}
 
+          <h3 className="workshop-section-title">С чего начать исследование</h3>
           <div className="workshop-suggestions" aria-label="Рекомендованные вопросы">
             {questions.map((question) => (
               <button
@@ -373,15 +373,15 @@ export default function WorkshopChat({
             ))}
           </div>
 
-          <div className="workshop-dialog" aria-live="polite">
+          <div className="workshop-dialog" role="log" aria-label="Диалог о профессии" aria-live="polite">
             {messages.length === 0 && !busy && (
               <div className="workshop-empty">
                 <Image src="/assets/mascots/snegurochka/snegurochka_thinking.png" alt="" width={1199} height={1312} sizes="(max-width: 700px) 40vw, 260px" />
                 <div>
-                  <b>Диалог пока пуст</b>
+                  <b>Что тебе хочется узнать?</b>
                   <p>
                     {junior
-                      ? "Мастерская подробнее отвечает на вопросы старшеклассников. Здесь можно потренироваться на прототипе."
+                      ? "Выбери вопрос о профессии или придумай свой."
                       : "Выбери один из вопросов выше или напиши свой — ответ появится здесь и сохранится в диалоге."}
                   </p>
                 </div>
@@ -423,9 +423,9 @@ export default function WorkshopChat({
             {busy && (
               <article className="workshop-message workshop-message-assistant">
                 <div className="workshop-bubble workshop-typing" role="status">
-                  <span />
-                  <span />
-                  <span />
+                  <span aria-hidden="true" />
+                  <span aria-hidden="true" />
+                  <span aria-hidden="true" />
                   <em>Формируем ответ…</em>
                 </div>
               </article>
@@ -448,7 +448,7 @@ export default function WorkshopChat({
                 if (fieldError) setFieldError("");
               }}
               aria-invalid={Boolean(fieldError)}
-              aria-describedby={fieldError ? "workshop-field-error" : undefined}
+              aria-describedby={fieldError ? "workshop-field-error workshop-privacy" : "workshop-privacy"}
             />
             <div className="workshop-form-row">
               <small className={draft.trim().length > QUESTION_MAX ? "workshop-counter over" : "workshop-counter"}>
@@ -465,7 +465,7 @@ export default function WorkshopChat({
             )}
           </form>
 
-          <p className="workshop-footnote">
+          <p className="workshop-footnote" id="workshop-privacy">
             Мастерская отвечает только по выбранной профессии и ссылается на каталог «Вектора». Ссылки вне каталога помечаются как
             внешние и непроверенные, с датой обращения. Личные данные и идентификаторы не передаются в ссылках, а история не
             сохраняется в браузере.
