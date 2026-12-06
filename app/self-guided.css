@@ -23,3 +23,13 @@
 .self-guided-safety{background:#fff5da;border:1px solid #e6ca82;border-radius:14px;padding:12px 15px;color:#60420d;margin:12px 0 16px}.self-guided-safety p{margin:5px 0 0;font-size:14px;line-height:1.5;color:#60420d}
 .self-guided-note,.self-guided-facts dt,.self-guided-origin{color:#4a587a}.self-guided-actions .pill{min-height:44px}.vector-journey-bottom>.self-guided-saved{grid-column:1/-1;margin:0}
 @media(max-width:400px){.self-guided-facts{grid-template-columns:1fr}.self-guided-card .self-guided-task{font-size:14px}}
+
+/* Task is the content, not a decorative card. Keep safety visible. */
+.self-guided-card{background:#fff;border:1px solid #dce5ef;border-radius:20px;box-shadow:none;padding:clamp(16px,2.4vw,28px)}
+.self-guided-badge{text-transform:none;letter-spacing:0;font-size:13px;border-radius:8px}
+.self-guided-facts{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));border-top:1px solid #dce5ef;padding-top:14px}
+.self-guided-facts dt{text-transform:none;letter-spacing:0;font-size:13px}
+.self-guided-facts dd{font-size:14px;overflow-wrap:anywhere}
+.self-guided-actions .pill{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.self-guided-task-list{list-style:decimal;padding-inline-start:1.5em}
+.self-guided-task-list li{padding-block:5px}
