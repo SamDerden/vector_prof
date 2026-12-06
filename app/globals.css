@@ -1087,3 +1087,10 @@ main>.hero .region{background:transparent;box-shadow:none;padding:0;color:#315d7
  .vector-results .vector-route-banner>button{grid-column:1;grid-row:3}
 }
 @media(prefers-reduced-motion:reduce){.vector-loading-indicator span{animation:none;transform:none}}
+
+/* Opportunity footer: protect the route action from both illustrations. */
+.vector-opportunities .vector-opportunity-footer-mascots{display:grid!important;grid-template-columns:minmax(0,.3fr) minmax(0,1fr) minmax(0,.3fr);align-items:center;justify-items:center;gap:12px;padding:clamp(12px,2vw,24px);min-height:0;overflow:visible}
+.vector-opportunities .vector-opportunity-footer-mascots>img{position:static!important;inset:auto!important;width:100%!important;height:auto!important;max-width:145px!important;max-height:145px!important;object-fit:contain!important;transform:none!important;margin:0!important}
+.vector-opportunities .vector-opportunity-footer-mascots>button{position:static!important;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;transform:none!important;margin:0!important}
+@media(max-width:600px){.vector-opportunities .vector-opportunity-footer-mascots{grid-template-columns:minmax(0,1fr) minmax(0,.30fr)}.vector-opportunities .vector-opportunity-footer-mascots>img:first-child{grid-column:2;grid-row:1;max-height:110px!important}.vector-opportunities .vector-opportunity-footer-mascots>button{grid-column:1;grid-row:1;justify-self:stretch}.vector-opportunities .vector-opportunity-footer-mascots>img:last-child{display:none}}
+@media(max-width:360px){.vector-opportunities .vector-opportunity-footer-mascots{grid-template-columns:minmax(0,1fr)}.vector-opportunities .vector-opportunity-footer-mascots>img:first-child{grid-column:1;grid-row:2;max-width:90px!important}}
