@@ -6,7 +6,7 @@ import mockStudents from "../backend/data/mock_students_data.json";
 for (const [index, student] of mockStudents.entries()) {
   test(`demo profile ${student.student_id} · grade ${student.grade}`, async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("button", { name: /Демо-версия/ }).click();
+    await page.getByRole("button", { name: /Посмотреть пример/ }).click();
     const cards = page.locator(".demo-card");
     await expect(cards).toHaveCount(15);
     if (index === 0) {
@@ -30,11 +30,11 @@ for (const [index, student] of mockStudents.entries()) {
     }
 
     await expect(page.getByRole("heading", { name: "Мой профиль интересов" })).toBeVisible();
-    await page.getByRole("button", { name: /Посмотреть профессиональные гипотезы/ }).click();
+    await page.getByRole("button", { name: /Посмотреть профессии/ }).click();
     await page.getByRole("button", { name: /Изучить профессию/ }).first().click();
     await expect(page.locator(".vector-profession-hero h1")).toBeVisible();
     const workshop=page.locator(".workshop");
-    if(await workshop.getByRole("button",{name:"Открыть мастерскую"}).count())await workshop.getByRole("button",{name:"Открыть мастерскую"}).click();
+    if(await workshop.getByRole("button",{name:"Задать вопрос"}).count())await workshop.getByRole("button",{name:"Задать вопрос"}).click();
     await expect(workshop.getByText("Осталось вопросов: 3 из 3")).toBeVisible();
     const ask=async(question:string)=>{
       await workshop.getByLabel("Твой вопрос").fill(question);
@@ -72,6 +72,6 @@ for (const [index, student] of mockStudents.entries()) {
     await expect(workshop.locator(".workshop-banner-mock")).toHaveCount(0);
     await page.getByRole("button", { name: /Профессиональные пробы/ }).first().click();
     await page.getByRole("button", { name: /Мой профессиональный маршрут/ }).click();
-    await expect(page.getByText(/Этап 5 из 5 · Мой профессиональный маршрут/)).toBeVisible();
+    await expect(page.locator(".vector-journey .vector-flow-nav > span")).toHaveText("Мой маршрут");
   });
 }

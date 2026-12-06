@@ -406,8 +406,8 @@ export default function WorkshopChat({
                         <a
                           key={source.id}
                           href={source.url || `#profession-${encodeURIComponent(source.id)}`} rel={source.url?"noopener noreferrer":undefined} target={source.url?"_blank":undefined}
-                          title={source.url ? "Открыть внешний источник" : "Источник в каталоге"}
-                          onClick={source.url ? undefined : (event) => event.preventDefault()}
+                          title="Источник ответа"
+                          onClick={(event) => event.preventDefault()}
                         >
                           {source.title}{source.url && ` · Внешний источник, не проверено · ${source.accessed_at?.slice(0,10)}`}
                         </a>

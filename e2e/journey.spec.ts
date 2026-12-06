@@ -58,7 +58,7 @@ test("grades 1–4 save a catalog result, reflection and cookie without a second
   await answerOwnJourney(page, 2);
   await expectResult(page, 2);
   await expect(page.getByText("Рекомендации собраны по каталогу")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Мои профессиональные гипотезы" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Что тебе может подойти" })).toHaveCount(0);
   const steps = page.locator(".primary-world-steps");
   await steps.getByRole("button", { name: "Что попробовать" }).click();
   await steps.getByRole("button", { name: "Мой маршрут" }).click();
@@ -97,7 +97,7 @@ test("grade 5 opens the younger result without profession hypotheses", async ({ 
   await answerOwnJourney(page, 5);
   await expectResult(page, 5);
   await expect(page.locator(".primary-world")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Мои профессиональные гипотезы" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Что тебе может подойти" })).toHaveCount(0);
 });
 
 test("grades 6–8 recover a 202 result after reload without another generation", async ({ page }) => {
@@ -135,7 +135,7 @@ test("grades 6–8 recover a 202 result after reload without another generation"
   });
   await answerOwnJourney(page, 7);
   await expect.poll(() => serverAccepted, { timeout: 90_000 }).toBe(true);
-  await expect(page.getByText("Формируем рекомендации по твоим ответам…")).toBeVisible();
+  await expect(page.getByText("Ищем то, что тебе подходит…")).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
   jobGate.release();
   await expectResult(page, 7);
@@ -160,7 +160,7 @@ test("grades 9–11 keep an education route and show a 409 conflict", async ({ p
   });
   await answerOwnJourney(page, 10);
   await expectResult(page, 10);
-  await page.getByRole("button", { name: "Посмотреть профессиональные гипотезы" }).click();
+  await page.getByRole("button", { name: "Посмотреть профессии" }).click();
   await page.getByRole("button", { name: "Изучить профессию" }).first().click();
   await page.getByRole("button", { name: "Образовательные программы" }).click();
   await page.getByRole("button", { name: "Мой профессиональный маршрут" }).click();
@@ -168,7 +168,7 @@ test("grades 9–11 keep an education route and show a 409 conflict", async ({ p
   await page.getByRole("button", { name: "Отметить как пройденный" }).click();
   await expect(page.getByText("1 / 5")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Посмотреть профессиональные гипотезы" }).click();
+  await page.getByRole("button", { name: "Посмотреть профессии" }).click();
   await page.getByRole("button", { name: "Изучить профессию" }).first().click();
   await page.getByRole("button", { name: "Образовательные программы" }).click();
   await page.getByRole("button", { name: "Мой профессиональный маршрут" }).click();
@@ -217,10 +217,10 @@ test("the browser explains 429, 502 and a session that stays expired", async ({ 
   await answerOwnJourney(page, 6);
   await expect(page.getByText("Сейчас слишком много запросов. Подожди минуту и повтори.")).toBeVisible();
   mode = "502";
-  await page.getByRole("button", { name: "Повторить анализ" }).click();
+  await page.getByRole("button", { name: "Попробовать ещё раз" }).click();
   await expect(page.getByText("Не удалось собрать рекомендации. Попробуй ещё раз.")).toBeVisible();
   mode = "410";
-  await page.getByRole("button", { name: "Повторить анализ" }).click();
+  await page.getByRole("button", { name: "Попробовать ещё раз" }).click();
   await expect(page.getByText("Session expired")).toBeVisible();
 });
 
@@ -281,7 +281,7 @@ test("compact clarification screen shows the question and controls without unexp
   await page.goto("/");
   await page.locator(".age-card").first().scrollIntoViewIfNeeded();
   await page.getByRole("button",{name:/Демо: 15 профилей/}).click();
-  await expect(page.getByRole("heading",{name:/выбери профиль ученика/})).toBeVisible();
+  await expect(page.getByRole("heading",{name:/Выбери героя/})).toBeVisible();
   await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeLessThan(4);
   await page.getByRole("button",{name:/Пройти 6 вопросов/}).click();
   for(let n=0;n<6;n++){

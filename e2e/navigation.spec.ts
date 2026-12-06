@@ -43,8 +43,8 @@ async function fixture(page:Page, baseURL:string, grade:number) {
   },{grade,session:SESSION});
   await page.goto("/?resume=1");
   await expect(page.getByRole("heading",{name:"Мой профиль интересов"})).toBeVisible();
-  await page.getByRole("button",{name:"Посмотреть профессиональные гипотезы"}).click();
-  await expect(page.getByRole("heading",{name:"Мои профессиональные гипотезы"})).toBeVisible();
+  await page.getByRole("button",{name:"Посмотреть профессии"}).click();
+  await expect(page.getByRole("heading",{name:"Что тебе может подойти"})).toBeVisible();
   await page.locator(".vector-direction").filter({hasText:first.title}).getByRole("button",{name:"Изучить профессию"}).click();
   await expect(page.getByRole("heading",{name:first.title,exact:true})).toBeVisible();
   return {routes,writes};
@@ -72,7 +72,7 @@ test("NAV-01: every category is reversible and every available category can reac
     await expect(page.getByRole("heading",{name:first.title,exact:true})).toBeVisible();
   }
   await page.getByRole("button",{name:"← Все гипотезы",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"Мои профессиональные гипотезы"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Что тебе может подойти"})).toBeVisible();
   await page.locator(".vector-direction").filter({hasText:second.title}).getByRole("button",{name:"Изучить профессию"}).click();
   await expect(page.getByRole("heading",{name:second.title,exact:true})).toBeVisible();
 });
@@ -85,7 +85,7 @@ test("NAV-02: trial origin, self-guided link, workshop and route navigation pres
   await page.getByRole("button",{name:"← К профессиональным пробам",exact:true}).click();
   await expect(page.locator(".vector-opportunities h1")).toHaveText(categories[0]);
   await page.getByRole("button",{name:"← К профессии",exact:true}).click();
-  await page.getByRole("button",{name:"Похожая проба с организатором"}).click();
+  await page.getByRole("button",{name:"Попробовать с организатором"}).click();
   await expect(page.getByRole("heading",{name:"Учебная профпроба",exact:true})).toBeVisible();
   await page.getByRole("button",{name:"← К профессии",exact:true}).click();
   await expect(page.getByRole("heading",{name:first.title,exact:true})).toBeVisible();
@@ -93,7 +93,7 @@ test("NAV-02: trial origin, self-guided link, workshop and route navigation pres
   await expect(workshop).toBeVisible();
   const toggle=workshop.getByRole("button",{name:"Свернуть",exact:true});
   await toggle.click();
-  await workshop.getByRole("button",{name:"Открыть мастерскую"}).click();
+  await workshop.getByRole("button",{name:"Задать вопрос"}).click();
   await expect(workshop.getByRole("button",{name:"Свернуть",exact:true})).toBeVisible();
   await page.locator(".vector-profession-route-action").getByRole("button",{name:"Мой профессиональный маршрут"}).click();
   await expect(page.locator(".vector-journey")).toBeVisible();
@@ -101,7 +101,7 @@ test("NAV-02: trial origin, self-guided link, workshop and route navigation pres
   await expect(page.getByRole("heading",{name:first.title,exact:true})).toBeVisible();
   await page.locator(".vector-profession-route-action").getByRole("button",{name:"Мой профессиональный маршрут"}).click();
   await page.locator(".vector-journey-nav-actions").getByRole("button",{name:"Все гипотезы",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"Мои профессиональные гипотезы"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Что тебе может подойти"})).toBeVisible();
 });
 
 test("NAV-03: saved trial and route progress stay isolated when switching hypotheses",async({page,baseURL})=>{
@@ -139,9 +139,9 @@ test("NAV-04: 6–8 grade cannot enter professional education categories",async(
 test("NAV-05: сохраняется самостоятельное задание и отображается в маршруте; проба без визуальных заглушек",async({page,baseURL})=>{
   const {routes}=await fixture(page,baseURL!,10);
   const step=page.locator(".self-guided-card");
-  await step.getByRole("button",{name:"Сохранить задание в маршрут"}).click();
+  await step.getByRole("button",{name:"Сохранить задание"}).click();
   await expect.poll(()=>routes.get("prof_001")?.saved).toEqual(["step_001"]);
-  await expect(step.getByRole("button",{name:/Задание в маршруте/})).toHaveAttribute("aria-pressed","true");
+  await expect(step.getByRole("button",{name:/В маршруте/})).toHaveAttribute("aria-pressed","true");
   await step.getByRole("button",{name:"К моему маршруту"}).click();
   await expect(page.locator(".vector-journey .self-guided-saved")).toContainText("Учебное самостоятельное задание");
   await page.locator(".vector-journey-nav-actions").getByRole("button",{name:"К профессии",exact:true}).click();
@@ -157,6 +157,6 @@ test("NAV-05: сохраняется самостоятельное задани
   await expect(tabs.getByRole("button",{name:"О программе"})).toHaveAttribute("aria-pressed","false");
   await page.getByRole("button",{name:"← К профессиональным пробам",exact:true}).click();
   await page.getByRole("button",{name:"← К профессии",exact:true}).click();
-  await step.getByRole("button",{name:/Задание в маршруте/}).click();
+  await step.getByRole("button",{name:/В маршруте/}).click();
   await expect.poll(()=>routes.get("prof_001")?.saved).toEqual([]);
 });
