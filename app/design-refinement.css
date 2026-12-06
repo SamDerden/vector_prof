@@ -92,3 +92,18 @@ main > .ages { padding:var(--vx-space); margin:0; background:#fff; }
 @media(prefers-reduced-motion:reduce) {
   .vector-analysis-screen .vector-indeterminate > span { animation:none; transform:none; }
 }
+
+/* An empty catalog category is a navigable state, not a dead end. */
+.vector-explore-empty {
+  grid-column:1/-1; display:grid;
+  grid-template-columns:minmax(120px,240px) minmax(0,1fr);
+  align-items:center; gap:clamp(16px,3vw,40px); padding:var(--vx-space);
+  border:1px solid var(--vx-line); border-radius:var(--vx-radius); background:#fff;
+}
+.vector-explore-empty img { display:block; width:100%; height:auto; }
+.vector-explore-empty h2 { font-size:clamp(20px,2.2vw,30px); line-height:1.2; margin:0 0 10px; }
+.vector-explore-empty p { max-width:52ch; color:var(--vx-muted); line-height:1.6; margin:0 0 16px; }
+@media(max-width:600px) {
+  .vector-explore-empty { grid-template-columns:minmax(0,1fr); }
+  .vector-explore-empty img { max-width:200px; margin:auto; }
+}
