@@ -296,11 +296,10 @@ export default function WorkshopChat({
     <section className="workshop" aria-labelledby="workshop-title">
       <div className="workshop-head">
         <div>
-          <span className="workshop-eyebrow">МАСТЕРСКАЯ · ВОПРОСЫ О ПРОФЕССИИ</span>
+          
           <h2 id="workshop-title">Спросить о профессии «{professionName || "выбранной"}»</h2>
           <p>
-            Здесь можно уточнить детали по выбранному направлению. История диалога хранится только в этом сервисе и не смешивается с
-            другими профессиями.
+            Узнай, как устроена работа, и задай свои вопросы.
           </p>
           <p className="workshop-access">
             {authenticated
@@ -324,7 +323,7 @@ export default function WorkshopChat({
             onClick={() => setOpen((value) => !value)}
             aria-expanded={open}
           >
-            {open ? "Свернуть" : "Открыть мастерскую"}
+            {open ? "Свернуть" : "Задать вопрос"}
           </button>
         </div>
       </div>
@@ -378,11 +377,11 @@ export default function WorkshopChat({
               <div className="workshop-empty">
                 <Image src="/assets/mascots/snegurochka/snegurochka_thinking.png" alt="" width={1199} height={1312} sizes="(max-width: 700px) 40vw, 260px" />
                 <div>
-                  <b>Диалог пока пуст</b>
+                  <b>Что тебе интересно?</b>
                   <p>
                     {junior
-                      ? "Мастерская подробнее отвечает на вопросы старшеклассников. Здесь можно потренироваться на прототипе."
-                      : "Выбери один из вопросов выше или напиши свой — ответ появится здесь и сохранится в диалоге."}
+                      ? "Выбери вопрос о профессии или придумай свой."
+                      : "Выбери вопрос выше или напиши свой."}
                   </p>
                 </div>
               </div>
@@ -407,8 +406,8 @@ export default function WorkshopChat({
                         <a
                           key={source.id}
                           href={source.url || `#profession-${encodeURIComponent(source.id)}`} rel={source.url?"noopener noreferrer":undefined} target={source.url?"_blank":undefined}
-                          title="Открыть карточку профессии в каталоге"
-                          onClick={(event) => event.preventDefault()}
+                          title={source.url ? "Открыть внешний источник" : "Источник в каталоге"}
+                          onClick={source.url ? undefined : (event) => event.preventDefault()}
                         >
                           {source.title}{source.url && ` · Внешний источник, не проверено · ${source.accessed_at?.slice(0,10)}`}
                         </a>
@@ -465,11 +464,7 @@ export default function WorkshopChat({
             )}
           </form>
 
-          <p className="workshop-footnote">
-            Мастерская отвечает только по выбранной профессии и ссылается на каталог «Вектора». Ссылки вне каталога помечаются как
-            внешние и непроверенные, с датой обращения. Личные данные и идентификаторы не передаются в ссылках, а история не
-            сохраняется в браузере.
-          </p>
+          <details className="workshop-footnote"><summary>Об ответах и конфиденциальности</summary><p>Ответы относятся к выбранной профессии. Внешние источники помечены как непроверенные, с датой обращения. История хранится в сервисе, не в браузере. Не указывай личные данные.</p></details>
         </div>
       )}
     </section>
