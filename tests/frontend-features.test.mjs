@@ -346,11 +346,11 @@ test("FE-12: самостоятельные пробы нормализуютс�
 
 // ---- FE-08 / FE-10 -------------------------------------------------------
 
-test("FE-08: внутренние экраны возвращают на главную и подписаны этапами", () => {
+test("FE-08: внутренние экраны возвращают на главную и имеют понятные названия", () => {
   assert.match(page, /← На главную/);
-  assert.match(page, /Этап 3 из 5 · Профиль профессии/);
-  assert.match(page, /Этап 4 из 5 · Возможности по профессии/);
-  assert.match(page, /Этап 5 из 5 · Мой профессиональный маршрут/);
+  assert.match(page, /className="vector-flow-nav"><span>О профессии<\/span>/);
+  assert.match(page, /className="vector-flow-nav"><span>Возможности<\/span>/);
+  assert.match(page, /className="vector-flow-nav"><span>Мой маршрут<\/span>/);
   // Контекст (режим/класс/ученик) переживает перезагрузку, маршрут — в localStorage.
   assert.match(page, /sessionStorage\.setItem\("vector-active-context"/);
   assert.match(page, /sessionStorage\.getItem\("vector-active-context"/);
