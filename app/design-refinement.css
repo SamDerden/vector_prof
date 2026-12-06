@@ -1,0 +1,94 @@
+/* Vector: shared presentation layer. Load after legacy globals.css.
+   Deliberately leaves diagnostic logic, age rules and catalog data untouched. */
+:root {
+  --vx-ink: #172b43;
+  --vx-muted: #526579;
+  --vx-paper: #f5f8fa;
+  --vx-surface: #fff;
+  --vx-line: #d7e1e9;
+  --vx-accent: #006d68;
+  --vx-accent-hover: #00544f;
+  --vx-accent-soft: #e7f5ef;
+  --vx-radius: 20px;
+  --vx-shadow: 0 8px 26px rgba(23,43,67,.07);
+  --vx-space: clamp(16px,2.7vw,40px);
+}
+body { background:var(--vx-paper); color:var(--vx-ink); }
+.topbar { background:rgba(255,255,255,.97); border-color:var(--vx-line); }
+.pill.primary { background:var(--vx-accent); color:#fff; box-shadow:none; }
+.pill.primary:hover:not(:disabled) { background:var(--vx-accent-hover); filter:none; }
+.pill.outline { color:var(--vx-ink); border-color:#b7c8d4; background:#fff; }
+.pill, .nav-actions .account-entry, .nav-actions .demo-pill { min-height:44px; }
+:where(button,a,input,select,textarea,summary):focus-visible {
+  outline:3px solid #215a9b; outline-offset:3px;
+}
+main > .hero {
+  background: #e7f3ef;
+  padding:clamp(24px,4.4vw,70px) var(--vx-space);
+  gap:clamp(24px,4vw,64px);
+}
+main > .hero .hero-copy { max-width:650px; }
+main > .hero h1 {
+  font-size:clamp(37px,5.1vw,76px); line-height:1.04;
+  letter-spacing:-.045em; color:var(--vx-ink); margin:22px 0 18px;
+}
+main > .hero h1 em { color:var(--vx-accent); }
+main > .hero .region {
+  background:transparent; color:var(--vx-accent); box-shadow:none;
+  padding:0; font-size:13px;
+}
+main > .hero .hero-copy > p { max-width:44ch; color:#354c5f; line-height:1.6; }
+main > .hero .hero-image { border-radius:var(--vx-radius); box-shadow:none; }
+main > .hero .hero-actions { align-items:center; gap:12px; }
+main > .how.panel {
+  background:transparent; border:0; box-shadow:none;
+  margin:0; padding:var(--vx-space); border-radius:0;
+}
+.home-journey { gap:clamp(14px,2vw,28px); }
+.home-journey li, .home-journey li:nth-child(even) {
+  background:transparent; box-shadow:none; border:0; border-top:2px solid #b9d3cf;
+  border-radius:0; padding:16px 8px; text-align:left;
+}
+.home-journey li:not(:last-child)::after { display:none; }
+.home-journey-number { color:var(--vx-accent); font-size:13px; letter-spacing:.08em; }
+.home-journey img { height:clamp(84px,10vw,138px); object-position:left center; }
+.home-journey h3 { color:var(--vx-ink); }
+.home-journey p { color:var(--vx-muted); max-width:30ch; }
+main > .ages { padding:var(--vx-space); margin:0; background:#fff; }
+.age-card { box-shadow:none; border-radius:var(--vx-radius); }
+.age-card strong { color:var(--vx-ink); }
+.age-card .age-arrow { background:var(--vx-accent); }
+.work-card { background:#fff; border:1px solid var(--vx-line); box-shadow:var(--vx-shadow); }
+.vector-profession-story-card,.vector-opportunity-card,.vector-journey-panel {
+  background:#fff; border:1px solid var(--vx-line); box-shadow:none;
+  border-radius:var(--vx-radius);
+}
+.vector-direction { border-radius:var(--vx-radius); }
+.demo-quiz-screen .illustrated-option { border-color:#b9c9d6; box-shadow:none; }
+.demo-quiz-screen .illustrated-option.selected, .option.selected {
+  border-color:var(--vx-accent); background:var(--vx-accent-soft);
+  box-shadow:0 0 0 1px var(--vx-accent);
+}
+.vector-analysis-screen .vector-indeterminate {
+  height:8px; overflow:hidden; background:#dce9e8;
+}
+.vector-analysis-screen .vector-indeterminate > span {
+  width:32%; background:var(--vx-accent); border-radius:999px;
+  animation:vx-working 1.65s ease-in-out infinite alternate;
+  transition:none;
+}
+@keyframes vx-working { from { transform:translateX(0); } to { transform:translateX(212.5%); } }
+@media(max-width:700px) {
+  main > .hero { padding:26px 18px 20px; }
+  main > .hero h1 { font-size:clamp(36px,9vw,54px); }
+  main > .hero .hero-actions > .pill { min-height:48px; }
+  main > .how.panel, main > .ages { padding:24px 18px; }
+  .home-journey li { padding:12px 4px; }
+}
+@media(max-width:360px) {
+  main > .hero .hero-actions > .pill { width:100%; }
+  .home-journey { grid-template-columns:minmax(0,1fr); }
+}
+@media(prefers-reduced-motion:reduce) {
+  .vector-analysis-screen .vector-indeterminate > span { animation:none; transform:none; }
+}
