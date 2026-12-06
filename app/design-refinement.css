@@ -107,3 +107,11 @@ main > .ages { padding:var(--vx-space); margin:0; background:#fff; }
   .vector-explore-empty { grid-template-columns:minmax(0,1fr); }
   .vector-explore-empty img { max-width:200px; margin:auto; }
 }
+
+/* Results: evidence-led hierarchy, no decorative ranking. */
+.vector-hypothesis-intro{max-width:65ch;color:var(--vx-muted);font-size:15px;line-height:1.6;margin:0 0 20px}
+.vector-results-senior .vector-results-hero>img{max-width:clamp(72px,12vw,150px);object-fit:contain}
+.vector-results-senior .vector-results-intro{min-width:0;flex:1}
+.vector-profession-category-icon{color:var(--vx-accent)}
+.vector-profession-category-icon svg{display:block;max-width:100%;height:auto}
+@media(max-width:600px){.vector-results-senior .vector-results-hero>img:last-child{display:none}.vector-results-senior .vector-results-hero>img:first-child{max-width:80px}}
