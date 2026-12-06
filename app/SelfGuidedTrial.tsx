@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import Image from "next/image";
 
 import { fetchSelfGuidedSteps } from "@/lib/self-guided-steps";
 import {
@@ -35,6 +36,8 @@ type State =
 export default function SelfGuidedTrial({ professionId, professionName, grade, onOpenTrial, onOpenRoute, savedIds = [], onToggleSaved, onlySaved = false }: Props) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const supported = selfGuidedSupported(grade) && Boolean(professionId);
+  const headingId = useId();
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     if (!supported || !professionId) {
@@ -63,7 +66,7 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
       active = false;
       controller.abort();
     };
-  }, [supported, professionId, grade]);
+  }, [supported, professionId, grade, revision]);
 
   if (!supported || state.kind === "hidden") return null;
 
@@ -87,6 +90,7 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
             ? `Для профессии «${professionName || "выбранной"}» самостоятельное задание пока не опубликовано. Загляни в профессиональные пробы — там задания с организатором.`
             : state.message}
         </p>
+        {state.kind === "error" && <button type="button" className="pill outline small" onClick={()=>setRevision(value=>value+1)}>Повторить загрузку</button>}
       </section>
     );
   }
@@ -97,13 +101,14 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
   const taskLines = step.task.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const numberedTask = taskLines.length > 1 && taskLines.every((line, index) => line.startsWith(`${index + 1}. `));
   return (
-    <section className={`self-guided-card${onlySaved?" self-guided-saved":""}`} aria-labelledby="self-guided-title">
+    <section className={`self-guided-card${onlySaved?" self-guided-saved":""}`} aria-labelledby={headingId}>
       <div className="self-guided-head">
         <span className="self-guided-badge">{onlySaved?"✓ Сохранённое самостоятельное задание":"✦ Самостоятельная проба"}</span>
         <span className="self-guided-note">Без записи и организатора · {step.gradeBand === "9-11" ? "9–11 классы" : "6–8 классы"}</span>
       </div>
-      <h2 id="self-guided-title">{step.title}</h2>
+      <div className="self-guided-intro"><div><h2 id={headingId}>{step.title}</h2><p className="self-guided-note">Попробуй выполнить задачу в удобном темпе.</p></div><Image src="/assets/vector-self-guided.svg" width={320} height={220} alt="" sizes="(max-width: 600px) 140px, 220px"/></div>
       {step.safetyRule && <div className="self-guided-safety"><strong>Сначала безопасность</strong><p>{step.safetyRule}</p></div>}
+      <h3 className="self-guided-section-title">Что нужно сделать</h3>
       {numberedTask ? <ol className="self-guided-task self-guided-task-list">{taskLines.map((line,index)=><li key={index}>{line.replace(/^\d+\.\s+/, "")}</li>)}</ol> : <p className="self-guided-task">{step.task || "Описание задания уточняется."}</p>}
 
       <dl className="self-guided-facts">
