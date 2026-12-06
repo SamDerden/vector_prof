@@ -272,8 +272,10 @@ test("FE-05/06: анонимный доступ и лимиты примероч
   assert.doesNotMatch(workshop, /только для авторизованн/i);
   assert.doesNotMatch(workshop, /Мастерская работает для подтверждённого аккаунта/);
   assert.match(workshop, /Вход не обязателен/);
-  // Название и описание помощника — как в исходной версии main.
-  assert.match(workshop, /МАСТЕРСКАЯ · ВОПРОСЫ О ПРОФЕССИИ/);
+  // Понятное назначение помощника и доступное действие вместо дублирующей надписи.
+  assert.match(workshop, /Задать вопрос/);
+  assert.match(workshop, /aria-expanded=\{open\}/);
+  assert.match(workshop, /Если тебе угрожает опасность/);
   assert.match(workshop, /Спросить о профессии «\{professionName/);
   assert.doesNotMatch(workshop, /Sofi/);
   assert.match(page, /authenticated=\{signedIn\}/);
