@@ -1,3 +1,8 @@
+// This is an explicitly invoked public smoke script, not a Node unit test.
+if (process.env.NODE_TEST_CONTEXT) {
+  console.log("public-design-smoke.mjs: run explicitly in the public design workflow");
+  process.exit(0);
+}
 import { chromium } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 
