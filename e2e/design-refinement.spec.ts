@@ -7,7 +7,7 @@ for (const width of [320,375,390,430,768,1024,1280,1440,1920]) {
     const hero = page.locator("main > .hero");
     await expect(hero.getByRole("heading", { level: 1 })).toHaveText(/Твоё будущее/);
     const start = hero.getByRole("button", { name: "Начать исследование →" });
-    await expect(start).toBeVisible();
+    await expect(start).toBeEnabled();
     await expect(hero.getByRole("button", { name: /Демо-версия/ })).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     if (width === 390 || width === 1440) {
@@ -18,5 +18,6 @@ for (const width of [320,375,390,430,768,1024,1280,1440,1920]) {
     }
     await start.click();
     await expect(page.getByRole("navigation", { name: "Хлебные крошки" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Как хочешь начать?" })).toBeVisible();
   });
 }

@@ -272,8 +272,8 @@ test("FE-05/06: анонимный доступ и лимиты примероч
   assert.doesNotMatch(workshop, /только для авторизованн/i);
   assert.doesNotMatch(workshop, /Мастерская работает для подтверждённого аккаунта/);
   assert.match(workshop, /Вход не обязателен/);
-  // Название и описание помощника — как в исходной версии main.
-  assert.match(workshop, /МАСТЕРСКАЯ · ВОПРОСЫ О ПРОФЕССИИ/);
+  // Примерочная сохраняет контекст профессии при обновлении интерфейса.
+  assert.match(workshop, /ПРОФЕССИОНАЛЬНАЯ ПРИМЕРОЧНАЯ/);
   assert.match(workshop, /Спросить о профессии «\{professionName/);
   assert.doesNotMatch(workshop, /Sofi/);
   assert.match(page, /authenticated=\{signedIn\}/);
@@ -346,11 +346,13 @@ test("FE-12: самостоятельные пробы нормализуютс�
 
 // ---- FE-08 / FE-10 -------------------------------------------------------
 
-test("FE-08: внутренние экраны возвращают на главную и подписаны этапами", () => {
+test("FE-08: внутренние экраны подписаны и связаны между собой", () => {
   assert.match(page, /← На главную/);
-  assert.match(page, /Этап 3 из 5 · Профиль профессии/);
-  assert.match(page, /Этап 4 из 5 · Возможности по профессии/);
-  assert.match(page, /Этап 5 из 5 · Мой профессиональный маршрут/);
+  assert.match(page, /Исследование профессии/);
+  assert.match(page, /Возможности по профессии/);
+  assert.match(page, /Мой профессиональный маршрут/);
+  assert.match(page, /К профессии/);
+  assert.match(page, /Все гипотезы/);
   // Контекст (режим/класс/ученик) переживает перезагрузку, маршрут — в localStorage.
   assert.match(page, /sessionStorage\.setItem\("vector-active-context"/);
   assert.match(page, /sessionStorage\.getItem\("vector-active-context"/);
