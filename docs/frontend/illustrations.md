@@ -19,13 +19,13 @@
 | Ожидание | `snegurochka_wait.webp` | `leshii_wait.webp` |
 | Поддержка | `snegurochka_support.webp` | `leshii_meditate.png` |
 | Ободрение | `snegurochka_hug_book.png` | `leshii_encourage.webp` |
-| Лёгкая растерянность | `snegurochka_unsure.webp` | `leshii_doubt.webp` |
+| Лёгкая растерянность | `snegurochka_confused.webp` | `leshii_confused.webp` |
 | Поздравление | `snegurochka_celebrate.png` | `leshii_wink_left.png` |
 | Достижение цели | `snegurochka_goal.webp` | `leshii_goal.webp` |
 | Завершение задания | `snegurochka_checkpoint.webp` | `leshii_checklist.png` |
 | Продолжить | `snegurochka_pointing.png` | `leshii_hiking_left.png` |
-| Помощь при ошибке | `snegurochka_recover.webp` | `leshii_alternative.webp` |
-| Нет результатов | `snegurochka_unsure.webp` | `leshii_empty.webp` |
+| Помощь при ошибке | `snegurochka_recover.webp` | `leshii_recover.webp` |
+| Нет результатов | `snegurochka_empty.webp` | `leshii_empty.webp` |
 | Предложить альтернативу | `snegurochka_alternative.webp` | `leshii_alternative.webp` |
 
 ## Новые файлы
@@ -34,7 +34,7 @@
 
 | Файл | Персонаж или тип | Экран | Размер | Байт |
 |---|---|---|---:|---:|
-| [leshii_alternative.webp](../../public/assets/mascots/leshii/leshii_alternative.webp) | Леший | Возврат с неизвестного маршрута | 512 × 512 | 54026 |
+| [leshii_alternative.webp](../../public/assets/mascots/leshii/leshii_alternative.webp) | Леший | Подсказка при выборе альтернативы в маршруте | 512 × 512 | 54026 |
 | [leshii_doubt.webp](../../public/assets/mascots/leshii/leshii_doubt.webp) | Леший | Пустой поиск пробы | 512 × 512 | 60658 |
 | [leshii_empty.webp](../../public/assets/mascots/leshii/leshii_empty.webp) | Леший | Пустая категория возможностей | 512 × 512 | 43916 |
 | [leshii_encourage.webp](../../public/assets/mascots/leshii/leshii_encourage.webp) | Леший | Дневник открытий | 512 × 512 | 55952 |
@@ -59,5 +59,9 @@
 | [self-guided-project.webp](../../public/assets/vector-stories/self-guided-project.webp) | Сюжетная сцена | Самостоятельное задание | 960 × 640 | 150314 |
 | [try-a-profession.webp](../../public/assets/vector-stories/try-a-profession.webp) | Сюжетная сцена | Детали профпробы без отраслевого портрета | 960 × 640 | 144442 |
 | [workshop-conversation.webp](../../public/assets/vector-stories/workshop-conversation.webp) | Сюжетная сцена | Пустой диалог примерочной | 960 × 640 | 162208 |
+| [leshii_confused.webp](../../public/assets/mascots/leshii/leshii_confused.webp) | Леший | Конфликт версий маршрута | 512 × 512 | 62128 |
+| [leshii_recover.webp](../../public/assets/mascots/leshii/leshii_recover.webp) | Леший | Возврат с неизвестного маршрута | 512 × 512 | 56164 |
+| [snegurochka_confused.webp](../../public/assets/mascots/snegurochka/snegurochka_confused.webp) | Снегурочка | Ошибка загрузки уточнений | 512 × 512 | 55400 |
+| [snegurochka_empty.webp](../../public/assets/mascots/snegurochka/snegurochka_empty.webp) | Снегурочка | Раздел образовательных программ без записей | 512 × 512 | 47478 |
 
 Фотографии профессий берутся по ключу каталога. Сюжетная сцена профпробы сопровождается подписью, когда изображает обобщённый сценарий. Изображения объяснения пути, возрастных групп, 15 демопрофилей, 30 вариантов уточнений и пяти инфографик справки сохраняются в собственных каталогах. На экране младших классов крупные иллюстрации помогают связать вопрос и действие. У старших школьников графика поддерживает содержание кратким контекстом.

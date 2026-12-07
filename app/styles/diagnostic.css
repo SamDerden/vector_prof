@@ -30,6 +30,8 @@
 .demo-card:hover, .demo-card[aria-pressed="true"] { border-color: var(--vx-accent); }
 .demo-card[aria-pressed="true"] { background: var(--vx-accent-soft); box-shadow: inset 0 0 0 1px var(--vx-accent); }
 .demo-card img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; object-position: center 27%; border-radius: 6px; }
+.demo-card > div { display: grid; gap: 3px; }
+.demo-card small { display: flex; flex-wrap: wrap; gap: 3px 7px; }
 .demo-card .grade-chip { width: fit-content; color: var(--vx-accent-hover); font-size: .82rem; font-weight: 750; }
 .demo-card-city, .demo-card small { color: var(--vx-muted); font-size: .83rem; }
 .demo-card .check-mark { position: absolute; inset: 14px 14px auto auto; border-radius: 50%; width: 28px; height: 28px; display: grid; place-items: center; background: var(--vx-accent); color: white; }
@@ -127,3 +129,6 @@
   .illustrated-options { grid-template-columns: 1fr; }
   .illustrated-option { grid-template-columns: 55px minmax(0, 1fr); }
 }
+
+.clarification-load-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.clarification-load-error img { width: 76px; height: auto; }

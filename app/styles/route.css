@@ -1,4 +1,4 @@
-.vector-journey{background:linear-gradient(155deg,#e5f2ff,#e8e7ff 48%,#e4f9f7);border-radius:26px;padding:18px 18px 28px;color:#171d50}
+.vector-journey{background:var(--vx-paper);border-radius:var(--vx-radius);padding:18px 18px 28px;color:var(--vx-ink)}
 .vector-journey-intro{align-self:center;padding:18px 0}
 .vector-journey-eyebrow{display:inline-block;background:#ffffffb8;padding:10px 18px;border-radius:25px;box-shadow:0 4px 12px #7384be33;font-weight:750}
 .vector-journey-intro h1{font-size:clamp(26px,3vw,43px);line-height:1.1;margin:15px 0 10px;color:#111644}

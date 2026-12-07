@@ -153,7 +153,7 @@ async function pollGenerationJob(
       signal,
     });
     if (response.status === 410 || response.status === 403) {
-      const expired = new Error("Session expired") as Error & { status?: number };
+      const expired = new Error("Срок действия сессии истёк. Начни диагностику заново.") as Error & { status?: number };
       expired.status = 410;
       throw expired;
     }
@@ -324,7 +324,7 @@ export async function generateDemoWithBackend(input: {
         signal: input.signal,
       });
       if (response.status === 410) {
-        const expired = new Error("Session expired") as Error & { status?: number };
+        const expired = new Error("Срок действия сессии истёк. Начни диагностику заново.") as Error & { status?: number };
         expired.status = 410;
         throw expired;
       }

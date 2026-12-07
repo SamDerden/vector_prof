@@ -221,7 +221,7 @@ test("the browser explains 429, 502 and a session that stays expired", async ({ 
   await expect(page.getByText("Не удалось собрать рекомендации. Попробуй ещё раз.")).toBeVisible();
   mode = "410";
   await page.getByRole("button", { name: "Повторить анализ" }).click();
-  await expect(page.getByText("Session expired")).toBeVisible();
+  await expect(page.getByText("Срок действия сессии истёк. Начни диагностику заново.")).toBeVisible();
 });
 
 test("a foreign session is rejected and the stub log has no gateway call", async ({ request }) => {

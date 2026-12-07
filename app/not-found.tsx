@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { imageSize } from "@/lib/image-sizes";
 
-const art = "/assets/mascots/leshii/leshii_alternative.webp";
+const art = "/assets/mascots/leshii/leshii_recover.webp";
 
 export default function NotFound() {
   return (

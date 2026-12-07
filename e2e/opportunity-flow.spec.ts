@@ -44,3 +44,18 @@ test("a saved hypothesis returns after reload and can be found by the saved filt
   await expect(firstItem.getByRole("heading", { name: first.title })).toBeVisible();
   await expect(page.locator(".vector-direction").filter({ hasText: second.title })).toHaveCount(0);
 });
+
+test("a trial opens the profession workshop with a question and the route practice step", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!, 7);
+  await goCategory(page, categories[0]);
+  await page.getByRole("button", { name: /Подробнее о пробе/ }).click();
+  await page.getByRole("button", { name: "Обсудить пробу в примерочной" }).click();
+  const workshop = page.locator(".workshop");
+  await expect(workshop.getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(workshop.getByRole("button", { name: /Что стоит обсудить после пробы «Учебная профпроба»/ })).toBeVisible();
+  await goCategory(page, categories[0]);
+  await page.getByRole("button", { name: /Подробнее о пробе/ }).click();
+  await page.getByRole("button", { name: "Отметить практику в маршруте" }).click();
+  await expect(page.locator(".vector-journey-stage-detail")).toContainText("Попробуй на практике");
+  await expect(page.getByRole("button", { name: "Отметить как пройденный" })).toBeVisible();
+});

@@ -68,7 +68,10 @@ export default function ClarificationStep({
           </div>
         </>
       ) : loadError ? (
-        <div className="error" role="alert">{loadError} <button type="button" className="pill outline" onClick={onRetry}>Повторить загрузку</button></div>
+        <div className="clarification-load-error">
+          <Image src="/assets/mascots/snegurochka/snegurochka_confused.webp" alt="" width={512} height={512} sizes="76px" />
+          <div><p className="error" role="alert">{loadError}</p><button type="button" className="pill outline" onClick={onRetry}>Повторить загрузку</button></div>
+        </div>
       ) : <p role="status">Загружаем уточняющие вопросы…</p>}
       <div className="demo-quiz-actions">
         <button type="button" className="pill outline" onClick={onBack}>← {index === 0 ? backLabel : "Назад"}</button>

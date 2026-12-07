@@ -39,7 +39,9 @@ export default function OpportunityBrowser({
   const title = categories.find(item => item.id === category)?.title;
   const art = artwork[category];
   const query = filters.search.trim().toLocaleLowerCase("ru");
-  const emptyArt = query ? (category === "trials" ? "/assets/mascots/leshii/leshii_doubt.webp" : "/assets/mascots/snegurochka/snegurochka_unsure.webp") : "/assets/mascots/leshii/leshii_empty.webp";
+  const emptyArt = query
+    ? (category === "trials" ? "/assets/mascots/leshii/leshii_doubt.webp" : "/assets/mascots/snegurochka/snegurochka_unsure.webp")
+    : (category === "programs" ? "/assets/mascots/snegurochka/snegurochka_empty.webp" : "/assets/mascots/leshii/leshii_empty.webp");
   const matches = (...text: Array<string | undefined>) => text.filter(Boolean).join(" ").toLocaleLowerCase("ru").includes(query);
   const lookup = new Map<string, OpportunityProgram[]>();
   for (const program of programs) {

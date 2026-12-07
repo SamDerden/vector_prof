@@ -40,6 +40,7 @@ type Props = {
   allowLive?: boolean;
   /** Есть ли подтверждённый аккаунт — влияет только на лимиты и подсказки. */
   authenticated?: boolean;
+  trialQuestion?: string;
 };
 
 type Banner = { tone: "mock" | "error" | "notice"; text: string; retry?: boolean };
@@ -70,6 +71,7 @@ export default function WorkshopChat({
   grade,
   allowLive = true,
   authenticated = false,
+  trialQuestion,
 }: Props) {
   const prototypeAllowed = process.env.NODE_ENV !== "production" && !allowLive;
   const [open, setOpen] = useState(defaultOpen);
@@ -98,7 +100,10 @@ export default function WorkshopChat({
     () => ({ professionId: professionId || "prof_unknown", professionName, ...facts }),
     [professionId, professionName, facts]
   );
-  const questions = useMemo(() => suggestedQuestions(professionName), [professionName]);
+  const questions = useMemo(() => {
+    const suggested = suggestedQuestions(professionName);
+    return trialQuestion ? [trialQuestion, ...suggested] : suggested;
+  }, [professionName, trialQuestion]);
   const junior = grade > 0 && grade <= 5;
 
   // Новая профессия — новый диалог. Старая история не смешивается.
@@ -300,7 +305,7 @@ export default function WorkshopChat({
       <div className="workshop-head">
         <div>
           <span className="workshop-eyebrow">ПРОФЕССИОНАЛЬНАЯ ПРИМЕРОЧНАЯ</span>
-          <h2 id="workshop-title">Спросить о профессии «{professionName || "выбранной"}»</h2>
+          <h2 id="workshop-title" tabIndex={-1}>Спросить о профессии «{professionName || "выбранной"}»</h2>
           <p>
             Исследуй рабочий день, задачи и навыки специалиста. Задай вопрос о выбранной профессии.
           </p>
