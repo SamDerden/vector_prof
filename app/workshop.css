@@ -66,8 +66,8 @@
 .workshop-head>div:first-child{flex:1 1 420px;min-width:0}
 .workshop-head h2{overflow-wrap:anywhere}
 .workshop-access summary{cursor:pointer;min-height:44px;display:list-item;padding:10px 0}
-.workshop-explorer .workshop-empty img{width:clamp(76px,14vw,132px)}
-.workshop-senior .workshop-empty img{width:76px}
+.workshop-explorer .workshop-empty img{width:clamp(76px,14vw,144px);border-radius:var(--vx-radius-small)}
+.workshop-senior .workshop-empty img{width:112px;border-radius:var(--vx-radius-small)}
 .workshop-empty>div{min-width:0}
 .workshop-inline-action{min-height:44px}
 .workshop-form textarea{font-size:16px}

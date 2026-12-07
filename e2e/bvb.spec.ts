@@ -27,7 +27,7 @@ for (const grade of [6,7,8,9,10,11]) {
     await page.getByRole("button",{name:/Продолжить к уточняющим вопросам/}).click();
     await expect(page.locator(".illustrated-option").first()).toBeVisible();
     const restored=page.waitForResponse(r=>r.request().method()==="GET"&&new URL(r.url()).pathname==="/api/diagnostics/import/"+id);
-    await page.getByRole("button",{name:/К началу/}).click();
+    await page.getByRole("button",{name:/К импортированному PDF/}).click();
     const read=await restored;expect(read.status()).toBe(200);expect((await read.json()).importId).toBe(id);
     await expect(page.getByRole("button",{name:/Продолжить к уточняющим вопросам/})).toBeVisible();
     await page.getByRole("button",{name:/Продолжить к уточняющим вопросам/}).click();

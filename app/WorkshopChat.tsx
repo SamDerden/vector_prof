@@ -1,5 +1,8 @@
 "use client";
 import Image from "next/image";
+import { imageSize } from "@/lib/image-sizes";
+
+const dialogArt = "/assets/vector-stories/workshop-conversation.webp";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -304,7 +307,7 @@ export default function WorkshopChat({
           <p className="workshop-access">
             {authenticated
               ? "Доступно с аккаунтом: " + questionAllowance(true).label + "."
-              : "Вход не обязателен: без него доступно " + questionAllowance(false).label + ", с аккаунтом — до " +
+              : "Вход не обязателен: доступно " + questionAllowance(false).label + ", с аккаунтом — " +
                 questionAllowance(true).label + "."}
           </p>
           {quota && <p className="workshop-access" role="status">Осталось вопросов: {quota.profession_remaining} из {quota.profession_limit}{quota.daily_remaining!==null && ` · за сутки ${quota.daily_remaining} из ${quota.daily_limit}`}</p>}
@@ -376,7 +379,7 @@ export default function WorkshopChat({
           <div className="workshop-dialog" role="log" aria-label="Диалог о профессии" aria-live="polite">
             {messages.length === 0 && !busy && (
               <div className="workshop-empty">
-                <Image src="/assets/mascots/snegurochka/snegurochka_thinking.png" alt="" width={1199} height={1312} sizes="(max-width: 700px) 40vw, 260px" />
+                <Image src={dialogArt} alt="" {...imageSize(dialogArt)} sizes="(max-width: 700px) 84px, 160px" />
                 <div>
                   <b>Что тебе хочется узнать?</b>
                   <p>
@@ -402,17 +405,12 @@ export default function WorkshopChat({
                   )}
                   {message.role === "assistant" && Boolean(message.sources?.length) && (
                     <div className="workshop-sources">
-                      <span>Источник:</span>
-                      {message.sources!.map((source) => (
-                        <a
-                          key={source.id}
-                          href={source.url || `#profession-${encodeURIComponent(source.id)}`} rel={source.url?"noopener noreferrer":undefined} target={source.url?"_blank":undefined}
-                          title="Открыть карточку профессии в каталоге"
-                          onClick={(event) => event.preventDefault()}
-                        >
-                          {source.title}{source.url && ` · Внешний источник, не проверено · ${source.accessed_at?.slice(0,10)}`}
+                      <span>Источники</span>
+                      {message.sources!.map((source) => source.url ? (
+                        <a key={source.id} href={source.url} rel="noopener noreferrer" target="_blank">
+                          {source.title} · Внешний источник, не проверено · {source.accessed_at?.slice(0, 10)}
                         </a>
-                      ))}
+                      ) : <span key={source.id}>{source.title}</span>)}
                     </div>
                   )}
                 </div>

@@ -5,7 +5,7 @@ import "./start.css";
 
 const entries = [
   {id:"questionnaire",title:"Пройти анкету",lead:"Узнай свои интересы и найди подходящие направления.",art:"/assets/mascots/snegurochka/snegurochka_sit_notebook.png",action:"Начать анкету"},
-  {id:"demo",title:"Посмотреть демо",lead:"Посмотри, как работает Вектор, на одном из 15 готовых профилей.",art:"/assets/mascots/leshii/leshii_telescope_left.png",action:"Открыть демо"},
+  {id:"demo",title:"Посмотреть демо",lead:"Посмотри, как работает Вектор, на одном из 15 готовых профилей.",art:"/assets/mascots/leshii/leshii_telescope.webp",action:"Открыть демо"},
   {id:"import",title:"Загрузить результаты",lead:"Уже проходил «Билет в будущее»? Продолжи с готовыми результатами.",art:"/assets/mascots/leshii/leshii_checklist.png",action:"Загрузить PDF"},
 ] as const;
 export default function StartChoices({grade,onGradeChange,onStart,onDemo,onImport}:{grade:number;onGradeChange:(grade:number)=>void;onStart:()=>void;onDemo:()=>void;onImport:()=>void}){

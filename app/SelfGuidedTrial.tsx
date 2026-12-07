@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import Image from "next/image";
+import { imageSize } from "@/lib/image-sizes";
 
 import { fetchSelfGuidedSteps } from "@/lib/self-guided-steps";
 import {
@@ -106,7 +107,7 @@ export default function SelfGuidedTrial({ professionId, professionName, grade, o
         <span className="self-guided-badge">{onlySaved?"✓ Сохранённое самостоятельное задание":"✦ Самостоятельная проба"}</span>
         <span className="self-guided-note">Без записи и организатора · {step.gradeBand === "9-11" ? "9–11 классы" : "6–8 классы"}</span>
       </div>
-      <div className="self-guided-intro"><div><h2 id={headingId}>{step.title}</h2><p className="self-guided-note">Попробуй выполнить задачу в удобном темпе.</p></div><Image src="/assets/vector-self-guided.svg" width={320} height={220} alt="" sizes="(max-width: 600px) 140px, 220px"/></div>
+      <div className="self-guided-intro"><div><h2 id={headingId}>{step.title}</h2></div><Image src="/assets/vector-stories/self-guided-project.webp" {...imageSize("/assets/vector-stories/self-guided-project.webp")} alt="" sizes="(max-width: 600px) 140px, 220px"/></div>
       {step.safetyRule && <div className="self-guided-safety"><strong>Сначала безопасность</strong><p>{step.safetyRule}</p></div>}
       <h3 className="self-guided-section-title">Что нужно сделать</h3>
       {numberedTask ? <ol className="self-guided-task self-guided-task-list">{taskLines.map((line,index)=><li key={index}>{line.replace(/^\d+\.\s+/, "")}</li>)}</ol> : <p className="self-guided-task">{step.task || "Описание задания уточняется."}</p>}

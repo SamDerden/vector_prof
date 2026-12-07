@@ -323,3 +323,21 @@ test("keyboard skip link and selected states are exposed without a mouse", async
   await page.keyboard.press("Space");
   await expect(option).toHaveAttribute("aria-pressed","true");
 });
+
+test("an unfinished questionnaire returns to the saved question and answers after reload", async ({ page }) => {
+  guardLocal(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /1–5 классы/ }).click();
+  await page.locator("#grade").selectOption("3");
+  await page.getByRole("button", { name: "Продолжить" }).click();
+  const panel = page.locator(".diagnostic-panel");
+  const answer = panel.locator(".option-list button").first();
+  await answer.click();
+  await expect(answer).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await page.getByRole("button", { name: /Продолжить анкету/ }).click();
+  await expect(page.locator("#grade")).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(answer).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("button", { name: /Далее/ })).toBeEnabled();
+});
