@@ -6,6 +6,12 @@ test("T-07 read projection: program from A and trial from B appear together in t
   await page.route("**/api/session",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({recommendation:{summary:"Синтетический профиль",hypotheses:[first,secondWithTrial],interestTags:["техника"],activities:[]}})}));
   const {routes}=await fixture(page,baseURL!,10);
   await page.route("**/api/education-route/unified",route=>{
+    if(route.request().method()==="DELETE"){
+      const body=route.request().postDataJSON();
+      for(const source of body.sources){const current=routes.get(source.professionKey)!;if(current.version!==source.version)return route.fulfill({status:409,contentType:"application/json",body:JSON.stringify({error:"conflict"})});}
+      for(const source of body.sources){const current=routes.get(source.professionKey)!;routes.set(source.professionKey,{...current,saved:current.saved.filter(id=>id!==source.savedId),version:current.version+1});}
+      return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({removed:true})});
+    }
     const items=[...routes.values()].flatMap(value=>value.saved.map(savedId=>{
       const program=savedId.startsWith("program:");
       return {key:program?savedId:`trial:${savedId}`,kind:program?"program":"trial",id:program?savedId.slice(8):savedId,sources:[{professionKey:value.professionKey,savedId,version:value.version}]};
@@ -27,4 +33,9 @@ test("T-07 read projection: program from A and trial from B appear together in t
   await expect(unified.getByRole("heading",{name:"Вторая учебная профпроба",exact:true})).toBeVisible();
   await expect(unified.getByText(first.title,{exact:true})).toBeVisible();
   await expect(unified.getByText(second.title,{exact:true})).toBeVisible();
+  await unified.locator("article").filter({hasText:"Учебный кружок"}).getByRole("button",{name:"Убрать из общего маршрута"}).click();
+  await expect.poll(()=>routes.get("prof_001")?.saved).toEqual([]);
+  await expect(unified.getByRole("heading",{name:"Учебный кружок",exact:true})).toHaveCount(0);
+  await expect(unified.getByRole("heading",{name:"Вторая учебная профпроба",exact:true})).toBeVisible();
+  await expect.poll(()=>routes.get("prof_002")?.saved).toEqual(["trial_002"]);
 });
