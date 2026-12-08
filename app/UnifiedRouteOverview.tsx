@@ -5,10 +5,11 @@ import {API_BASE} from "@/lib/api";
 import {programCategory,programKey,type OpportunityProgram} from "@/lib/opportunity-catalog";
 
 type Hypothesis = {professionId?:string;catalogProfessionId?:string;title?:string;programs?:OpportunityProgram[];trials?:{id?:string;title?:string}[]};
-type Item = {key:string;kind:"program"|"trial"|"step"|"unknown";id:string;sources:{professionKey:string;savedId:string;version:number}[]};
+type Item = {key:string;kind:"program"|"trial"|"step"|"unknown";id:string;title?:string|null;sources:{professionKey:string;savedId:string;version:number}[]};
 type State = {sessionId:string;kind:"loading"|"error"} | {sessionId:string;kind:"ready";items:Item[]};
 
 function titleFor(item:Item,hypotheses:Hypothesis[],grade:number) {
+  if(item.title!==undefined)return item.title||"Сохранённая возможность: подробности пока недоступны";
   if(grade>=6){
     for(const hypothesis of hypotheses){
       for(const program of hypothesis.programs??[]){
@@ -26,9 +27,23 @@ function titleFor(item:Item,hypotheses:Hypothesis[],grade:number) {
   return "Сохранённая возможность: подробности пока недоступны";
 }
 
-export default function UnifiedRouteOverview({sessionId,hypotheses,grade,revision,onOpenProfession}:{sessionId:string;hypotheses:Hypothesis[];grade:number;revision:string;onOpenProfession:(id:string)=>void}){
+export default function UnifiedRouteOverview({sessionId,hypotheses,grade,revision,onOpenProfession,onRemoved,canRemove}:{sessionId:string;hypotheses:Hypothesis[];grade:number;revision:string;onOpenProfession:(id:string)=>void;onRemoved:()=>void;canRemove:(sources:Item["sources"])=>boolean}){
   const [state,setState]=useState<State>({sessionId,kind:"loading"});
   const [retry,setRetry]=useState(0);
+  const [removing,setRemoving]=useState<string|null>(null);
+  const [notice,setNotice]=useState("");
+  async function remove(item:Item){
+    if(removing)return;
+    if(!canRemove(item.sources)){setNotice("Сначала синхронизируй несохранённые изменения в исходном направлении.");return;}
+    setRemoving(item.key);setNotice("");
+    try{
+      const response=await fetch(`${API_BASE}/api/education-route/unified`,{method:"DELETE",headers:{"Content-Type":"application/json","X-Session-ID":sessionId},body:JSON.stringify({key:item.key,sources:item.sources}),cache:"no-store"});
+      if(response.status===409){setNotice("Маршрут изменился. Проверь актуальный список и повтори действие.");setRetry(v=>v+1);onRemoved();return;}
+      if(!response.ok)throw new Error("remove_failed");
+      setState(previous=>previous.kind==="ready"&&previous.sessionId===sessionId?{...previous,items:previous.items.filter(value=>value.key!==item.key)}:previous);
+      setNotice("Возможность убрана из общего маршрута.");setRetry(v=>v+1);onRemoved();
+    }catch{setNotice("Не удалось убрать возможность. Обнови список и повтори действие.");}finally{setRemoving(null);}
+  }
   useEffect(()=>{
     const controller=new AbortController();
     setState({sessionId,kind:"loading"});
@@ -45,13 +60,15 @@ export default function UnifiedRouteOverview({sessionId,hypotheses,grade,revisio
   const current=state.sessionId===sessionId?state:null;
   return <section className="vector-journey-panel" aria-label="Единый список сохранённых возможностей">
     <h2>Все сохранённые возможности</h2>
-    <p>Здесь собраны синхронизированные возможности из всех исследованных направлений. Детали и изменения доступны в соответствующем направлении.</p>
+    <p>Здесь собраны синхронизированные возможности из всех исследованных направлений. Можно убрать возможность сразу из всех направлений.</p>
+    {notice&&<p role="status">{notice}</p>}
     {!current||current.kind==="loading"?<p role="status">Загружаем общий список…</p>:current.kind==="error"?<><p role="status">Не удалось загрузить общий список. Сохранённые данные не удалены.</p><button className="pill outline" type="button" onClick={()=>setRetry(value=>value+1)}>Обновить общий список</button></>:current.kind==="ready"&&current.items.length===0?<p>Пока нет синхронизированных возможностей.</p>:current.kind==="ready"?<div className="vector-journey-recommendations">{current.items.map(item=><article className="vector-journey-recommendation" key={item.key}>
       <h3>{titleFor(item,hypotheses,grade)}</h3>
       {item.sources.map((source,index)=>{
         const hypothesis=hypotheses.find(h=>String(h.professionId)===source.professionKey||String(h.catalogProfessionId)===source.professionKey);
         return <div key={source.professionKey+":"+index}><p>{hypothesis?.title||"Ранее исследованное направление"}</p>{hypothesis?.professionId&&<button type="button" className="pill outline small" onClick={()=>onOpenProfession(String(hypothesis.professionId))}>Открыть направление</button>}</div>;
       })}
+      <button type="button" className="pill outline small" disabled={removing!==null} onClick={()=>void remove(item)}>{removing===item.key?"Убираем…":"Убрать из общего маршрута"}</button>
     </article>)}</div>:null}
   </section>;
 }
