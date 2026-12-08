@@ -46,7 +46,7 @@ export const REPORT_DELIVERY_FAILED_SQL = `UPDATE report_email_deliveries
 SET status = 'failed', updated_at = now()
 WHERE id = $1 AND status = 'sending'`;
 
-const OWNED_ROUTE_SQL = `SELECT r.*, p.school_grade, p.municipality,
+export const OWNED_ROUTE_SQL = `SELECT r.*, p.school_grade, p.municipality,
   pr.title AS profession_title, selected.unified_saved_ids,
   snapshot.snapshot_version, snapshot.snapshot_updated_at,
   s.education_route_progress
