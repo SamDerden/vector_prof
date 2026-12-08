@@ -397,10 +397,11 @@ test("FE-09: картинки идут через next/image, оптимизат
     assert.equal(/<img\s/.test(source), false, `остался <img> в ${file}`);
   }
 
-  // Динамические ассеты получают натуральные размеры, иначе нет srcset и есть CLS.
+  // Иллюстрации получают натуральные размеры, а фотографии профессий используют контейнер.
   assert.match(page, /import \{imageSize\} from "@\/lib\/image-sizes"/);
   const sizes = readFileSync(new URL("../lib/image-sizes.ts", import.meta.url), "utf8");
-  assert.match(sizes, /"\/assets\/professions\//);
+  assert.match(sizes, /"\/assets\/vector-stories\/try-a-profession\.webp": \{ width: 960, height: 640 \}/);
+  assert.match(page, /<Image[^>]*src=\{artwork\}[^>]*fill sizes=/);
   // Чистый исходник hero загружается первым; натуральные размеры сохраняют пропорции.
   assert.match(page, /<Image src="\/assets\/hero-clean\.png"[^>]*width=\{1344\} height=\{876\}[^>]*priority/);
 });

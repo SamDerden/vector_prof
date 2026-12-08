@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * FE-09: пересобрать `lib/image-sizes.ts` — натуральные размеры PNG-ассетов,
- * которые подставляются динамически (профессии и маскоты).
+ * FE-09: пересобрать `lib/image-sizes.ts` для маскотов и сюжетных иллюстраций.
  *
  * Запуск: npm run images:sizes
  */
@@ -12,7 +11,6 @@ import imageSizePackage from "next/dist/compiled/image-size/index.js";
 const { imageSize } = imageSizePackage;
 
 const roots = [
-  "public/assets/professions",
   "public/assets/mascots/snegurochka",
   "public/assets/mascots/leshii",
   "public/assets/vector-stories",
@@ -36,9 +34,8 @@ const entries = Object.keys(sizes)
 const output = `/**
  * FE-09: натуральные размеры ассетов для next/image.
  *
- * Динамические картинки (иллюстрации профессий, маскоты) нельзя описать
- * статическими width/height в JSX, а без них next/image не может построить
- * srcset и убрать сдвиг макета (CLS). Размеры сняты из заголовков PNG и WebP.
+ * Размеры маскотов и сюжетных WebP взяты из заголовков файлов.
+ * Портреты каталога используют next/image fill с размерами контейнера.
  * Файл генерируется скриптом \`npm run images:sizes\`.
  */
 export type ImageSize = { width: number; height: number };

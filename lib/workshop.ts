@@ -13,6 +13,7 @@
 
 export const ASSISTANT_PATH = "/api/profession-assistant/message";
 export const ASSISTANT_CONVERSATIONS_PATH = "/api/profession-assistant/conversations";
+export const WORKSHOP_CLOSED_MESSAGE = "Примерочная пока закрыта. Можно продолжить изучать профессию и выбрать пробу.";
 
 export type AssistantStatus = "success" | "out_of_domain" | "needs_clarification" | "insufficient_data" | "safety_support";
 
@@ -131,6 +132,9 @@ export function workshopError(
   if (status === 502 || text === "assistant_provider_unavailable") {
     return { message: "Не успел ответить — попробуй ещё раз. Лимит за этот вопрос не списан.", retry: true, needsAccount: false };
   }
+  if (workshopUnavailable(status, text)) {
+    return { message: WORKSHOP_CLOSED_MESSAGE, retry: false, needsAccount: false };
+  }
   if (status === 503) {
     return { message: "Мастерская временно недоступна. Попробуй позже. Ответ не был сформирован.", retry: true, needsAccount: false };
   }
@@ -138,6 +142,11 @@ export function workshopError(
 }
 
 export type WorkshopQuota = { profession_limit:number; profession_remaining:number; daily_limit:number|null; daily_remaining:number|null };
+export type WorkshopAvailability = { status: "available"; quota: WorkshopQuota } | { status: "closed" };
+
+export function workshopUnavailable(status: number, code: unknown): boolean {
+  return status === 503 && (code === "assistant_not_enabled" || code === "assistant_policy_not_configured");
+}
 export function parseWorkshopQuota(value:unknown):WorkshopQuota|null {
  const q=record(record(value)?.quota);
  if(!q)return null;
@@ -147,11 +156,18 @@ export function parseWorkshopQuota(value:unknown):WorkshopQuota|null {
  if(!bounded(q.daily_limit,1,60)||!bounded(q.daily_remaining,0,q.daily_limit))return null;
  return {profession_limit:q.profession_limit,profession_remaining:q.profession_remaining,daily_limit:q.daily_limit,daily_remaining:q.daily_remaining};
 }
-export async function fetchWorkshopQuota(professionId:string,sessionId:string):Promise<WorkshopQuota|null> {
- try {
-  const response=await fetch(ASSISTANT_CONVERSATIONS_PATH+"?profession_id="+encodeURIComponent(professionId),{credentials:"same-origin",cache:"no-store",headers:{"X-Session-ID":sessionId}});
-  return response.ok?parseWorkshopQuota(await response.json()):null;
- }catch{return null;}
+export async function fetchWorkshopQuota(professionId: string, sessionId: string): Promise<WorkshopAvailability | null> {
+  try {
+    const response = await fetch(ASSISTANT_CONVERSATIONS_PATH + "?profession_id=" + encodeURIComponent(professionId), {
+      credentials: "same-origin", cache: "no-store", headers: { "X-Session-ID": sessionId },
+    });
+    const body = await response.json();
+    if (workshopUnavailable(response.status, record(body)?.error)) return { status: "closed" };
+    const quota = response.ok ? parseWorkshopQuota(body) : null;
+    return quota ? { status: "available", quota } : null;
+  } catch {
+    return null;
+  }
 }
 
 export type MessageResponse = {

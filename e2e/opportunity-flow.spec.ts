@@ -59,3 +59,15 @@ test("a trial opens the profession workshop with a question and the route practi
   await expect(page.locator(".vector-journey-stage-detail")).toContainText("Попробуй на практике");
   await expect(page.getByRole("button", { name: "Отметить как пройденный" })).toBeVisible();
 });
+
+test("a closed workshop offers a return to the profession's opportunities without a question form", async ({ page, baseURL }) => {
+  await page.route("**/api/profession-assistant/conversations?profession_id=*", route =>
+    route.fulfill({ status: 503, json: { error: "assistant_policy_not_configured" } }),
+  );
+  await fixture(page, baseURL!, 10);
+  const workshop = page.locator(".workshop");
+  await expect(workshop.getByRole("status")).toContainText("Примерочная пока закрыта");
+  await expect(workshop.getByRole("textbox")).toHaveCount(0);
+  await expect(workshop.getByRole("button", { name: "Повторить" })).toHaveCount(0);
+  await goCategory(page, categories[0]);
+});

@@ -1,4 +1,6 @@
 import llmConfig from "@/config/llm.config.json" with { type: "json" };
+import agePolicy from "@/config/age_policy.json" with { type: "json" };
+import validationPatterns from "@/config/validation_patterns.json" with { type: "json" };
 import type { ChatMessage, LLMClient } from "./llm/client";
 import { extractJson, type ValidationContext, type ValidationResult, validateResponse } from "./validate";
 import { getRecommendationResponseFormat } from "./output-json-schema";
@@ -56,6 +58,19 @@ function dropInvalidOptionalSections(raw: string, errors: string[]): string {
     data.industries = data.industries.filter((_: unknown, index: number) => !invalidIndustries.has(index));
   }
   return JSON.stringify(data);
+}
+
+function elementaryCorrectionContract(context: ValidationContext) {
+  const policy = agePolicy.tiers.find(tier => tier.id === "1-4")!;
+  return {
+    allowed_ids: {
+      industries: [...context.industryIds],
+      evidence_by_industry: Object.fromEntries(Object.entries(context.industryEvidenceRefs ?? {}).map(([id, refs]) => [id, [...refs]])),
+      activity_types: [...(context.activityTypes ?? [])],
+    },
+    forbidden_words: validationPatterns.forbidden_words_by_tier["1-4"],
+    instruction: `Исправь только ответ для младшего возраста. Верни JSON с schema_version, status, summary, interest_tags, activity_ids, next_step, warnings. Не добавляй профессии, программы и activity_links. При status ok от ${policy.min_items} до ${policy.max_items} разных направлений. Укажи до трёх activity_ids. Для каждого направления используй только его разрешённые evidence_refs. Не более ${policy.max_sentence_words} слов в каждом предложении. Не используй цифры, слова из forbidden_words и оценки способностей. Не придумывай ID. При отсутствии сигнала используй status no_match и пустые списки. Сохрани версию схемы.`,
+  };
 }
 
 export async function generateValidatedResponse(
@@ -180,33 +195,28 @@ export async function generateValidatedResponse(
 
     lastErrors = errorsForCorrection;
     if (attempt === 1) {
+      const contract = context.tier === "1-4" ? elementaryCorrectionContract(context) : {
+        allowed_ids: {
+          industries: [...context.industryIds],
+          professions: [...context.candidateProfessionIds],
+          profession_industries: Object.entries(context.professionIndustryById ?? {})
+            .filter(([professionId]) => context.candidateProfessionIds.has(professionId))
+            .map(([profession_id, industry_id]) => ({ profession_id, industry_id })),
+          evidence_refs: [...context.answerRefs],
+          activity_types: [...(context.activityTypes ?? [])],
+          evidence_by_profession: Object.fromEntries(Object.entries(context.candidateEvidenceRefs ?? {}).map(([id, refs]) => [id, [...refs]])),
+        },
+        instruction:
+          "Исправь ответ. Верни ТОЛЬКО валидный JSON-объект, без markdown, без текста до или после JSON; если исправить невозможно — {}. Ошибки: " +
+          lastErrors.slice(0, 8).join("; ") +
+          ". Удали цифры и любые числовые значения из всех текстовых полей, сократи каждое предложение до возрастного лимита, добавь warning related_trial_warning при смежном пути. Используй только allowed_ids; industry_id должен соответствовать профессии. Сохрани обязательные поля.",
+      };
       correctionMessages = [
         ...messages,
         { role: "assistant", content: responseTextForCorrection },
         {
           role: "user",
-          content: JSON.stringify({
-            validation_errors: lastErrors,
-            allowed_ids: {
-              industries: [...context.industryIds],
-              professions: [...context.candidateProfessionIds],
-              profession_industries: Object.entries(
-                context.professionIndustryById ?? {}
-              ).filter(([professionId]) =>
-                context.candidateProfessionIds.has(professionId)
-              ).map(([profession_id, industry_id]) => ({
-                profession_id,
-                industry_id,
-              })),
-              evidence_refs: [...context.answerRefs],
-              activity_types: [...(context.activityTypes ?? [])],
-              evidence_by_profession: Object.fromEntries(Object.entries(context.candidateEvidenceRefs ?? {}).map(([id, refs]) => [id, [...refs]])),
-            },
-            instruction:
-              "Исправь ответ. Верни ТОЛЬКО валидный JSON-объект, без markdown, без текста до или после JSON; если исправить невозможно — {}. Ошибки: " +
-              lastErrors.slice(0, 8).join("; ") +
-              ". Удали цифры и любые числовые значения из всех текстовых полей, сократи каждое предложение до возрастного лимита, добавь warning related_trial_warning при смежном пути. Используй только allowed_ids; industry_id должен соответствовать профессии. Сохрани обязательные поля.",
-          }),
+          content: JSON.stringify({ validation_errors: lastErrors, ...contract }),
         },
       ];
     }
