@@ -272,8 +272,8 @@ test("FE-05/06: анонимный доступ и лимиты примероч
   assert.doesNotMatch(workshop, /только для авторизованн/i);
   assert.doesNotMatch(workshop, /Мастерская работает для подтверждённого аккаунта/);
   assert.match(workshop, /Вход не обязателен/);
-  // Название и описание помощника — как в исходной версии main.
-  assert.match(workshop, /МАСТЕРСКАЯ · ВОПРОСЫ О ПРОФЕССИИ/);
+  // Примерочная сохраняет контекст профессии при обновлении интерфейса.
+  assert.match(workshop, /ПРОФЕССИОНАЛЬНАЯ ПРИМЕРОЧНАЯ/);
   assert.match(workshop, /Спросить о профессии «\{professionName/);
   assert.doesNotMatch(workshop, /Sofi/);
   assert.match(page, /authenticated=\{signedIn\}/);
@@ -346,11 +346,13 @@ test("FE-12: самостоятельные пробы нормализуютс�
 
 // ---- FE-08 / FE-10 -------------------------------------------------------
 
-test("FE-08: внутренние экраны возвращают на главную и подписаны этапами", () => {
+test("FE-08: внутренние экраны подписаны и связаны между собой", () => {
   assert.match(page, /← На главную/);
-  assert.match(page, /Этап 3 из 5 · Профиль профессии/);
-  assert.match(page, /Этап 4 из 5 · Возможности по профессии/);
-  assert.match(page, /Этап 5 из 5 · Мой профессиональный маршрут/);
+  assert.match(page, /Исследование профессии/);
+  assert.match(page, /Возможности по профессии/);
+  assert.match(page, /Мой профессиональный маршрут/);
+  assert.match(page, /К профессии/);
+  assert.match(page, /Все гипотезы/);
   // Контекст (режим/класс/ученик) переживает перезагрузку, маршрут — в localStorage.
   assert.match(page, /sessionStorage\.setItem\("vector-active-context"/);
   assert.match(page, /sessionStorage\.getItem\("vector-active-context"/);
@@ -395,20 +397,23 @@ test("FE-09: картинки идут через next/image, оптимизат
     assert.equal(/<img\s/.test(source), false, `остался <img> в ${file}`);
   }
 
-  // Динамические ассеты получают натуральные размеры, иначе нет srcset и есть CLS.
+  // Иллюстрации получают натуральные размеры, а фотографии профессий используют контейнер.
   assert.match(page, /import \{imageSize\} from "@\/lib\/image-sizes"/);
   const sizes = readFileSync(new URL("../lib/image-sizes.ts", import.meta.url), "utf8");
-  assert.match(sizes, /"\/assets\/professions\//);
+  assert.match(sizes, /"\/assets\/vector-stories\/try-a-profession\.webp": \{ width: 960, height: 640 \}/);
+  assert.match(page, /<Image[^>]*src=\{artwork\}[^>]*fill sizes=/);
   // Чистый исходник hero загружается первым; натуральные размеры сохраняют пропорции.
   assert.match(page, /<Image src="\/assets\/hero-clean\.png"[^>]*width=\{1344\} height=\{876\}[^>]*priority/);
 });
 
 
 test("Профпробы сохраняются в маршруте, а не только в состоянии компонента", () => {
+  const opportunities = readFileSync(new URL("../app/OpportunityBrowser.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(page, /setPlannedTrials/);
-  for (const id of ["trial", "selectedTrial"]) {
-    assert.ok(page.includes('toggleRouteSaved(String('+id+'.id))'), id);
-    assert.ok(page.includes('routeSaved.includes(String('+id+'.id))'), id);
-  }
+  assert.match(page, /saved=\{routeSaved\} onSave=\{routeSessionId\?toggleRouteSaved:undefined\}/);
+  assert.match(opportunities, /const id = String\(trial\.id\);\s*const selected = saved\.includes\(id\)/);
+  assert.match(opportunities, /onClick=\{\(\) => onSave\?\.\(id\)\}/);
+  assert.match(page, /toggleRouteSaved\(String\(selectedTrial\.id\)\)/);
+  assert.match(page, /routeSaved\.includes\(String\(selectedTrial\.id\)\)/);
   assert.match(page, /function toggleRouteSaved\(id:string\)[^\n]*writeLocalRoute[^\n]*rememberRoute\(\)/);
 });

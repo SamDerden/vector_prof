@@ -135,7 +135,7 @@ test("grades 6–8 recover a 202 result after reload without another generation"
   });
   await answerOwnJourney(page, 7);
   await expect.poll(() => serverAccepted, { timeout: 90_000 }).toBe(true);
-  await expect(page.getByText("Формируем рекомендации по твоим ответам…")).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: /Подготовка запроса|Ожидание в очереди|Подбор рекомендаций/ })).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
   jobGate.release();
   await expectResult(page, 7);
@@ -221,7 +221,7 @@ test("the browser explains 429, 502 and a session that stays expired", async ({ 
   await expect(page.getByText("Не удалось собрать рекомендации. Попробуй ещё раз.")).toBeVisible();
   mode = "410";
   await page.getByRole("button", { name: "Повторить анализ" }).click();
-  await expect(page.getByText("Session expired")).toBeVisible();
+  await expect(page.getByText("Срок действия сессии истёк. Начни диагностику заново.")).toBeVisible();
 });
 
 test("a foreign session is rejected and the stub log has no gateway call", async ({ request }) => {
@@ -322,4 +322,22 @@ test("keyboard skip link and selected states are exposed without a mouse", async
   await option.focus();
   await page.keyboard.press("Space");
   await expect(option).toHaveAttribute("aria-pressed","true");
+});
+
+test("an unfinished questionnaire returns to the saved question and answers after reload", async ({ page }) => {
+  guardLocal(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /1–5 классы/ }).click();
+  await page.locator("#grade").selectOption("3");
+  await page.getByRole("button", { name: "Продолжить" }).click();
+  const panel = page.locator(".diagnostic-panel");
+  const answer = panel.locator(".option-list button").first();
+  await answer.click();
+  await expect(answer).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await page.getByRole("button", { name: /Продолжить анкету/ }).click();
+  await expect(page.locator("#grade")).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(answer).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("button", { name: /Далее/ })).toBeEnabled();
 });

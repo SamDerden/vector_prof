@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+import { imageSize } from "@/lib/image-sizes";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   accountErrorMessage,
@@ -204,7 +206,7 @@ export function AccountCabinet({ onSignedOut }: Props) {
             открыть их на другом устройстве.
           </p>
         </div>
-        <img src="/assets/mascots/snegurochka/snegurochka_greet_left.png" alt="Снегурочка приветствует" />
+        <Image src="/assets/mascots/snegurochka/snegurochka_greet_left.png" alt="" {...imageSize("/assets/mascots/snegurochka/snegurochka_greet_left.png")} sizes="(max-width: 660px) 90px, 185px" />
       </header>
 
       {(actionNotice || actionError) && (

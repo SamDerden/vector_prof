@@ -70,8 +70,11 @@ for (const [index, student] of mockStudents.entries()) {
       await expect(workshop.getByText("Осталось вопросов: 2 из 3")).toBeVisible();
     }
     await expect(workshop.locator(".workshop-banner-mock")).toHaveCount(0);
+    const profession = await page.locator(".vector-profession-hero h1").innerText();
     await page.getByRole("button", { name: /Профессиональные пробы/ }).first().click();
     await page.getByRole("button", { name: /Мой профессиональный маршрут/ }).click();
-    await expect(page.getByText(/Этап 5 из 5 · Мой профессиональный маршрут/)).toBeVisible();
+    const route = page.locator(".vector-journey");
+    await expect(route.getByRole("heading", { level: 1 })).toHaveText(profession);
+    await expect(route.getByRole("button", { name: "К профессии", exact: true })).toBeVisible();
   });
 }
