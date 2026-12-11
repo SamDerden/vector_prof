@@ -40,7 +40,8 @@ test("demo displays hypotheses and actionable next steps", async () => {
   assert.equal(hasActionableRoute({ hypotheses: [], nextStepOptions: [{ title: "Курс", available: true }] }), true);
   assert.equal(hasActionableRoute({ hypotheses: [{ trials: [] }], nextStepOptions: [{ available: false }] }), false);
   assert.match(page, /hasActionableRoute\(result\)/);
-  assert.match(page, /\(result\?\.hypotheses\|\|\[\]\)\.slice\(0,5\)\.map/);
+  assert.match(page, /allRouteHypotheses=result\?\.hypotheses\|\|\[\]/);
+  assert.match(page, /allRouteHypotheses\.map/);
   assert.match(page, /result\?\.nextStepOptions/);
   assert.equal(page.includes("demoRecommendation"), false);
 });
