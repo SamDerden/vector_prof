@@ -234,6 +234,12 @@ Frontend и Backend — отдельные приложения Next.js 15 / Rea
 | Эксплуатация | [Railway](backend/RAILWAY_DEPLOY.md), [Deploy](backend/docs/DEPLOY.md) |
 | История README | [Снимок предыдущей версии](docs/archive/readme-before-2026-11-30.md) |
 
+## Переносимое развёртывание
+
+[Docker Compose и проверки](backend/docs/DEPLOY.md) · [Перенос Railway и rollback](docs/MIGRATION.md) · [Резервирование и восстановление](docs/DISASTER_RECOVERY.md) · [Реестр переменных](docs/deployment-variables.md) · [Расходы](docs/COST_OPTIMIZATION.md)
+
+Пять компонентов собираются из закреплённого коммита. Граф `.railway/railway.ts` задаёт инфраструктуру новой цели. Синтетическая репетиция восстановления запускается в изолированном контуре. Перед переносом рабочей базы требуется защищённая проверенная копия за пределами исходного аккаунта.
+
 ## 10. Локальный запуск
 
 Node.js 22+, npm, отдельная локальная PostgreSQL. Не используйте production DATABASE_URL для тестов.
