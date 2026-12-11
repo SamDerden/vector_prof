@@ -31,6 +31,15 @@ for (const grade of [6,7,8,9,10,11]) {
     const updated=await confirmed;
     expect(updated.status()).toBe(200);
     expect((await updated.json()).profile.student_context.grade).toBe(grade);
+    if (grade === 9) {
+      await page.getByRole("button", { name: "Заменить файл" }).click();
+      await page.locator("#import-file").setInputFiles({
+        name: "test.txt", mimeType: "text/plain", buffer: Buffer.from("Not a PDF"),
+      });
+      await expect(page.locator(".import-card").getByRole("alert")).toBeVisible();
+      await page.getByRole("button", { name: "К загруженным результатам" }).click();
+      await expect(page.getByRole("heading", { name: "Результаты загружены" })).toBeVisible();
+    }
     await page.getByRole("button",{name:"Продолжить",exact:true}).click();
     await expect(page.locator(".illustrated-option").first()).toBeVisible();
     const restored=page.waitForResponse(r=>r.request().method()==="GET"&&new URL(r.url()).pathname==="/api/diagnostics/import/"+id);

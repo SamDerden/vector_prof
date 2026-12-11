@@ -221,6 +221,7 @@ export default function ImportScreen({ sessionId, initialImportId, onImportChang
           <p id="import-file-help" className="import-hint">Подойдёт оригинал отчёта «Билет в будущее» до {IMPORT_LIMITS.maxBytes / (1024 * 1024)} МБ и {IMPORT_LIMITS.maxPages} страниц. Сам PDF после обработки не хранится.</p>
           <div className="import-actions">
             {message && file && <button className="pill outline" type="button" onClick={() => void send(file)}>Повторить загрузку</button>}
+            {replacement && current && <button className="pill outline" type="button" onClick={() => { setReplacement(false); setFile(null); setMessage(""); }}>К загруженным результатам</button>}
             <button type="button" className="import-link" onClick={onStartQuestionnaire}>Пройти диагностику в «Векторе»</button>
           </div>
         </>

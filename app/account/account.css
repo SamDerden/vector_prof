@@ -148,7 +148,7 @@
   margin-bottom: 16px;
 }
 
-.account-field > span:first-child {
+.account-field > :is(span, label):first-child {
   display: block;
   font-weight: 750;
   font-size: 13px;

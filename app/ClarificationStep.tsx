@@ -31,6 +31,8 @@ export default function ClarificationStep({
   const question = questions[index];
   const guide = question && grade <= 5 && questionGuides[question.question_id];
   const final = index === questions.length - 1;
+  const selectionHint = question?.text.match(/\s*\(((?:можно выбрать|выбери)[^()]*)\)\s*$/i);
+  const questionTitle = selectionHint ? question.text.slice(0, selectionHint.index) : question?.text;
 
   return (
     <section className="demo-quiz-screen" aria-labelledby="clarification-title">
@@ -42,8 +44,8 @@ export default function ClarificationStep({
                 <span>Уточнение {index + 1} из {questions.length}</span>
                 <progress aria-label="Прогресс уточнений" value={index + 1} max={questions.length} />
               </div>
-              <h1 id="clarification-title" aria-live="polite">{question.text}</h1>
-              {!/\(.*выбрать.*\)/i.test(question.text) && <p>{question.type === "multi_choice" ? "Можно выбрать несколько вариантов" : "Выбери один вариант"}</p>}
+              <h1 id="clarification-title" aria-live="polite">{questionTitle}</h1>
+              <p>{selectionHint?.[1] ?? (question.type === "multi_choice" ? "Можно выбрать несколько вариантов" : "Выбери один вариант")}</p>
             </div>
             {guide && <Image className="question-mascot" src={guide} alt="" {...imageSize(guide)} sizes="(max-width: 700px) 72px, 112px" />}
           </header>

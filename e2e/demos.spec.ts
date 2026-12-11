@@ -40,7 +40,7 @@ for (const [index, student] of mockStudents.entries()) {
     const remaining = (count: number) => workshop.getByText(new RegExp(`Осталось вопросов по профессии: ${count}\\.`));
     await expect(remaining(3)).toBeVisible();
     const ask=async(question:string)=>{
-      await workshop.getByLabel("Твой вопрос").fill(question);
+      await workshop.getByRole("textbox", { name: "Твой вопрос" }).fill(question);
       const outgoing=page.waitForRequest(r=>r.method()==="POST"&&new URL(r.url()).pathname==="/api/profession-assistant/message");
       await workshop.getByRole("button",{name:"Спросить",exact:true}).click();
       return await outgoing;

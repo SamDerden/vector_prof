@@ -199,10 +199,11 @@ test("bvb import is private to the session and does not replace a diagnostic", {
     );
     assert.match(importFk.rows.map((row) => String(row.def)).join("\n"), /REFERENCES sessions\(id\) ON DELETE CASCADE/);
     await sql("DELETE FROM accounts WHERE id = $1", [account]);
-    const importsLeft = await sql("SELECT count(*)::int AS total FROM bvb_imports");
+    const importsLeft = await sql("SELECT count(*)::int AS total FROM bvb_imports WHERE session_id = $1", [owner]);
     const answersLeft = await sql("SELECT count(*)::int AS total FROM bvb_import_clarification_answers");
     const sessionsLeft = await sql("SELECT count(*)::int AS total FROM sessions WHERE id = $1", [owner]);
     assert.equal(importsLeft.rows[0]?.total, 0);
+    assert.ok(await readOwnedImport(sql, stranger, automatic.importId));
     assert.equal(answersLeft.rows[0]?.total, 0);
     assert.equal(sessionsLeft.rows[0]?.total, 0);
   } finally {

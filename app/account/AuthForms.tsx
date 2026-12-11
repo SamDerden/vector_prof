@@ -337,8 +337,8 @@ export function AuthPanel({
               inputMode="email"
               disabled={busy}
             />
-            <label className="account-field" htmlFor="account-login-password">
-              <span>Пароль</span>
+            <div className="account-field">
+              <label htmlFor="account-login-password">Пароль</label>
               <span className="account-field-row">
                 <input
                   id="account-login-password"
@@ -359,7 +359,7 @@ export function AuthPanel({
                   {showPassword ? "Скрыть" : "Показать"}
                 </button>
               </span>
-            </label>
+            </div>
             <div className="account-auth-actions">
               <button type="submit" className="pill primary" disabled={busy}>
                 {busy ? "Проверяем…" : "Войти"}
@@ -405,8 +405,8 @@ export function AuthPanel({
               inputMode="email"
               disabled={busy}
             />
-            <label className="account-field" htmlFor="account-register-password">
-              <span>Пароль</span>
+            <div className="account-field">
+              <label htmlFor="account-register-password">Пароль</label>
               <span className="account-field-row">
                 <input
                   id="account-register-password"
@@ -428,7 +428,7 @@ export function AuthPanel({
                 </button>
               </span>
               <small id="account-register-password-help">От 10 символов. Не используй пароль от других сервисов</small>
-            </label>
+            </div>
             <p className="account-legal">
               Регистрируясь, ты соглашаешься с правилами обработки данных. Если тебе меньше 14 лет, попроси взрослого помочь.
             </p>

@@ -109,6 +109,7 @@ test("a registration outage keeps server diagnostics out of the form", async ({ 
   await page.locator("#account-register-email").fill("test@example.test");
   await page.locator("#account-register-password").fill(password);
   await page.getByRole("button", { name: "Зарегистрироваться" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Не удалось создать аккаунт. Попробуй ещё раз позже.");
+  await expect(page.getByRole("tabpanel", { name: "Регистрация" }).getByRole("alert"))
+    .toHaveText("Не удалось создать аккаунт. Попробуй ещё раз позже.");
   await expect(page.getByText(/PostgreSQL|registration_not_configured|Ввести код подтверждения/)).toHaveCount(0);
 });

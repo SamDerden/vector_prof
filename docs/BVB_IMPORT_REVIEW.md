@@ -11,7 +11,7 @@ AI-интерпретация, промпт и эталоны Софьи не з
 Загрузка — `POST /api/diagnostics/import`.
 
 - Заголовок `X-Session-ID` (UUID). В production или при `SESSION_PROOF_ENFORCED` нужна cookie proof.
-- Тело `multipart/form-data`: поле `file`, поле `grade` (целое 6–11), необязательное `gradeProvenance` = `confirmed_by_user` | `school_system`.
+- Тело `multipart/form-data` включает `file`, необязательное `grade` (целое 6–11) и необязательное `gradeProvenance` со значением `confirmed_by_user` или `school_system`.
 - Размер файла до 10 МБ, до 20 страниц. Другой MIME, пустой файл, битый PDF, PDF с паролем, скан без текстового слоя и документ не БвБ возвращают машиночитаемый `code` и понятное сообщение. OCR нет: нужен исходный PDF.
 - Импорт принимает PDF с необязательным `grade` для 6–11 классов. Без него класс определяется только по однозначному явному полю отчёта. Если поля нет или есть конфликт с классом текущей сессии, `PATCH /api/diagnostics/import/{id}` подтверждает класс собственника после загрузки. Установленный класс сессии сохраняется. Старые клиенты, передающие конфликтующий `grade`, получают `409 grade_conflict`. Класс ниже 6 ведёт к обычной диагностике. Имя файла не используется для определения класса.
 - Успех `201`: `importId`, `status: "completed"`, `extractionStatus`, `profileReadiness`, `profile`.
