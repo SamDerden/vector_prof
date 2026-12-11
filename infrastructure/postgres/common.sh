@@ -19,7 +19,12 @@ pg_query() {
 require_pg_service() {
   [[ ${PGSERVICE:-} =~ ^[a-zA-Z0-9_-]+$ && -f ${PGSERVICEFILE:-} ]] || die 'Set PGSERVICE and PGSERVICEFILE for the selected database.'
   [[ -z ${PGPASSWORD:-} ]] || die 'Use a private passfile, not PGPASSWORD.'
-  if [[ ${VECTOR_BACKUP_SCOPE:-} != synthetic ]]; then
+  if [[ $VECTOR_BACKUP_SCOPE == synthetic ]]; then
+    [[ $(pg_query -c "
+      SELECT current_database() ~ '^vector_dr_[a-z0-9_]+$'
+        AND (inet_server_addr() IS NULL OR inet_server_addr() <<= '127.0.0.0/8' OR inet_server_addr() = '::1')
+    ") == t ]] || die 'Synthetic mode requires a local vector_dr_* database.'
+  else
     [[ ${PGSSLMODE:-} == verify-full ]] || die 'Production backup and restore require PGSSLMODE=verify-full.'
     [[ $(pg_query -c 'SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()') == t ]] || die 'Verified TLS connection required.'
   fi

@@ -10,6 +10,9 @@ target=$3
 [[ -s $backup/database.dump.age && -s $backup/manifest.txt && -s $identity ]] || die 'Encrypted archive, manifest and identity are required.'
 [[ ${VECTOR_BACKUP_SCOPE:-} =~ ^(production|synthetic)$ ]] || die 'Set VECTOR_BACKUP_SCOPE explicitly.'
 [[ $(sed -n 's/^scope=//p' "$backup/manifest.txt") == "$VECTOR_BACKUP_SCOPE" ]] || die 'Backup scope does not match the restore scope.'
+expires=$(sed -n 's/^expires_at=//p' "$backup/manifest.txt")
+[[ $expires =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ && $expires > $(date -u +%Y-%m-%dT%H:%M:%SZ) ]] ||
+  die 'Archive retention expired or manifest expiry is invalid.'
 
 require_pg_service
 [[ $(pg_query -c 'SELECT current_database()') == "$target" ]] || die 'The selected database differs from the expected target.'

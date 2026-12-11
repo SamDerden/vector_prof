@@ -9,7 +9,7 @@ inventory() {
   export PGSERVICE=$1
   require_pg_service
   # The connection ends after the snapshot. No row text or per-row hash leaves PostgreSQL.
-  pg_query -f "$(dirname "${BASH_SOURCE[0]}")/inventory.sql"
+  pg_query < "$(dirname "${BASH_SOURCE[0]}")/inventory.sql"
 }
 # Keep comparison details inside this process. No identifiers or hashes of user rows
 # are returned to the caller, including on mismatch.
