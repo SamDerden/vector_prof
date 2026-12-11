@@ -1,5 +1,6 @@
 import type { PdfLine } from "./route-pdf.ts";
 import { findSelfGuidedStep } from "./self-guided-steps.ts";
+import { unifiedItemIdentity, progressFor, type UnifiedProgress } from "./unified-education-route.ts";
 import type { NormalizedCatalog } from "./ai/catalog.ts";
 import type { DbQuery } from "./recommendation-view.ts";
 import { ROUTE_BOUND_RECOMMENDATION_SQL } from "./recommendation-view.ts";
@@ -15,6 +16,7 @@ export type SavedOpportunity = {
   kind: "program" | "trial" | "step" | "club" | "other";
   detail?: string;
   unpublished?: boolean;
+  progress?: UnifiedProgress;
 };
 
 export type ReportHypothesis = {
@@ -256,8 +258,9 @@ function iso(value: unknown): string {
 }
 
 function allows(tier: ReportTier, kind: SavedOpportunity["kind"]): boolean {
-  if (kind === "program") return tier === "senior" || tier === "unknown";
-  if (kind === "trial") return tier !== "junior";
+  if(tier==="unknown")return false;
+  if(tier==="junior")return kind==="club";
+  if(kind==="program")return tier==="senior";
   return true;
 }
 
@@ -328,6 +331,11 @@ export function buildPersonalReportLines(model: PersonalReportModel): PdfLine[] 
   if (!visible.length) push(lines, "Возможности ещё не выбраны.");
   for (const item of visible) {
     push(lines, item.label, item.url);
+    if(item.progress){
+      const status={planned:"Запланировано",in_progress:"В процессе",done:"Выполнено",skipped:"Пропущено"}[item.progress.status];
+      const reflection=item.progress.reflection?{useful:"Полезно",unsure:"Пока не уверен",not_useful:"Не пригодилось"}[item.progress.reflection]:null;
+      push(lines,`Статус: ${status}${item.progress.completedAt?`. Дата: ${item.progress.completedAt.slice(0,10)}`:""}${reflection?`. Рефлексия: ${reflection}`:""}.`);
+    }
     if (item.detail) push(lines, item.detail);
   }
   if (hiddenPrograms) push(lines, "Образовательные программы колледжей и вузов для этого класса в отчёт не входят.");
@@ -437,31 +445,34 @@ export async function loadPersonalReportModel(
   const grade = gradeOf(route.school_grade);
   const tier = reportTier(grade);
   const profession = catalog.professions.find((item) => item.profession_id === route.profession_key);
-  const savedIds = Array.isArray(route.saved_ids) ? route.saved_ids.map(String) : [];
+  const rawIds=Array.isArray(route.unified_saved_ids)?route.unified_saved_ids:Array.isArray(route.saved_ids)?route.saved_ids:[];
+  const savedIds=[...new Map(rawIds.map(String).map(id=>[unifiedItemIdentity(id).key,id])).values()];
   const saved: SavedOpportunity[] = [];
   for (const id of savedIds) {
-    const key = id.replace(/^program:/, "");
+    const canonical=unifiedItemIdentity(id);
+    const key = canonical.id;
+    const add=(item:SavedOpportunity)=>saved.push({...item,...(route.education_route_progress!=null?{progress:progressFor(canonical.key,route.education_route_progress)}:{})});
     const program = catalog.education_programs.find((item) => item.program_id === key);
     const trial = catalog.trials.find((item) => item.trial_id === key);
     const step = findSelfGuidedStep(id);
     // Legacy references to a draft may exist, but must never expose unapproved AN-05 content.
     if (!step && /^step_(?:\d{3}|demo_prof_\d{3,4})$/i.test(id)) {
-      saved.push({kind:"step", label:"Самостоятельное задание пока недоступно", unpublished:true});
+      add({kind:"step", label:"Самостоятельное задание пока недоступно", unpublished:true});
       continue;
     }
     const legacy = program || trial || step ? {} : await legacySaved(query, id);
     if (program || id.startsWith("program:")) {
       const url = httpUrl(program?.organization?.website ?? legacy.url);
-      saved.push({ kind: "program", label: program?.name ?? legacy.title ?? `Сохранённая программа: ${id}`, url });
+      add({ kind: "program", label: program?.name ?? legacy.title ?? `Сохранённая программа: ${id}`, url });
       continue;
     }
     if (trial) {
-      saved.push({ kind: "trial", label: trial.title, url: httpUrl(trial.source_url), detail: publicLine(trial.format, 80) ?? undefined });
+      add({ kind: "trial", label: trial.title, url: httpUrl(trial.source_url), detail: publicLine(trial.format, 80) ?? undefined });
       continue;
     }
     if (step) {
       const detail = tier === "middle" ? step.grade_5_8_task : tier === "senior" ? step.grade_9_11_task : undefined;
-      saved.push({
+      add({
         kind: "step",
         label: step.title,
         url: httpUrl(step.verified_educational_resource_url),
@@ -470,17 +481,17 @@ export async function loadPersonalReportModel(
       continue;
     }
     if (/^trial_\d{3,4}$/i.test(key)) {
-      saved.push({ kind: "trial", label: legacy.title ?? `Сохранённая проба: ${id}`, url: httpUrl(legacy.url) });
+      add({ kind: "trial", label: legacy.title ?? `Сохранённая проба: ${id}`, url: httpUrl(legacy.url) });
       continue;
     }
-    saved.push({ kind: "other", label: legacy.title ?? `Сохранённая возможность: ${id}`, url: httpUrl(legacy.url) });
+    add({ kind: "other", label: legacy.title ?? `Сохранённая возможность: ${id}`, url: httpUrl(legacy.url) });
   }
   const routeSkills = tier === "middle" || tier === "senior"
     ? (profession?.skills ?? []).map((skill) => skill.name).filter((name) => name.trim()).slice(0, 3)
     : [];
   return {
-    version: Number(route.version),
-    updatedAt: iso(route.updated_at),
+    version: Number(route.snapshot_version??route.version),
+    updatedAt: iso(route.snapshot_updated_at??route.updated_at),
     schoolGrade: grade,
     municipality: typeof route.municipality === "string" && route.municipality.trim() ? route.municipality : null,
     professionTitle: typeof route.profession_title === "string" && route.profession_title

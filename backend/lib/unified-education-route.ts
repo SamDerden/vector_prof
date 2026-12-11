@@ -15,7 +15,7 @@ FROM education_routes
 WHERE session_id = $1
 ORDER BY profession_key`;
 
-function identity(savedId: string): Pick<UnifiedRouteItem, "key" | "kind" | "id"> {
+export function unifiedItemIdentity(savedId: string): Pick<UnifiedRouteItem, "key" | "kind" | "id"> {
   const raw = savedId.toLowerCase();
   if (raw.startsWith("program:") || /^prog_\d{3,4}$/.test(raw)) {
     const id = raw.replace(/^program:/, "");
@@ -34,7 +34,7 @@ export function projectUnifiedRoute(rows: Record<string, unknown>[]): UnifiedRou
     const route = mapEducationRoute(row);
     if (!route) throw new Error("Invalid stored education route");
     for (const savedId of route.saved) {
-      const item = identity(savedId);
+      const item = unifiedItemIdentity(savedId);
       const current = items.get(item.key) ?? {...item,sources:[]};
       if (!current.sources.some(source => source.professionKey === route.professionKey && source.savedId === savedId)) {
         current.sources.push({professionKey:route.professionKey,savedId,version:route.version});
