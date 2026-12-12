@@ -5,8 +5,8 @@
  *   npm run test:generation-stand
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 import {
@@ -96,7 +96,13 @@ test.after(async () => {
   await getPool().end();
 });
 
-test("PostgreSQL admits 20 running and 30 waiting, then replays an admitted request", async () => {
+for (const queueLimit of [30, 180]) test(`PostgreSQL admits 20 running and ${queueLimit} waiting, then replays an admitted request`, async t => {
+  const previousLimit = process.env.GENERATION_QUEUE_LIMIT;
+  process.env.GENERATION_QUEUE_LIMIT = String(queueLimit);
+  t.after(() => {
+    if (previousLimit === undefined) delete process.env.GENERATION_QUEUE_LIMIT;
+    else process.env.GENERATION_QUEUE_LIMIT = previousLimit;
+  });
   const pool = await openStand();
   const sessionId = id("000000000e01");
   const query = pool.query.bind(pool);
@@ -107,19 +113,19 @@ test("PostgreSQL admits 20 running and 30 waiting, then replays an admitted requ
       status, attempt_count, locked_by, locked_until)
       SELECT $1, gen_random_uuid(), 'stand-running', $2::jsonb, 'running', 1, 'stand', now()+interval '1 minute'
       FROM generate_series(1,20)`, [sessionId, snapshot]);
-    const requests = Array.from({length:31}, (_, index) => ({
-      sessionId, clientRequestId:id(`000000000f${String(index).padStart(2, "0")}`),
+    const requests = Array.from({length:queueLimit+1}, (_, index) => ({
+      sessionId, clientRequestId:id(`000000000${String(index).padStart(3, "0")}`),
       inputHash:generationInputHash(inputSnapshot), snapshot:inputSnapshot,
     }));
     const results = await Promise.all(requests.map(input => enqueueGenerationJob(() => pool.connect(), query, input)));
-    assert.equal(results.filter(result => result.kind === "owned").length, 30);
+    assert.equal(results.filter(result => result.kind === "owned").length, queueLimit);
     assert.equal(results.filter(result => result.kind === "full").length, 1);
     const admitted = requests[results.findIndex(result => result.kind === "owned")];
     assert.equal((await enqueueGenerationJob(() => pool.connect(), query, admitted)).kind, "in_progress");
     const result = await query(READ_JOB_SQL, [sessionId, admitted.clientRequestId]);
     assert.equal(result.rows[0].status, "pending");
     const counts = await query("SELECT status, count(*)::int AS n FROM generation_jobs WHERE session_id=$1 GROUP BY status", [sessionId]);
-    assert.deepEqual(Object.fromEntries(counts.rows.map(row => [row.status, row.n])), {running:20, pending:30});
+    assert.deepEqual(Object.fromEntries(counts.rows.map(row => [row.status, row.n])), {running:20, pending:queueLimit});
   } finally {
     try { await query("DELETE FROM sessions WHERE id=$1", [sessionId]); }
     finally { await pool.end(); }
@@ -411,36 +417,15 @@ test("HTTP job and session routes restore only the owning session", async () => 
   }
 });
 
-test("migrations 008-011 keep routes, expiry, budgets and journey steps", async () => {
+test("the complete migration history keeps routes, expiry, budgets and journey steps", async () => {
   const pool = await openStand();
   const sessionId = id("000000000901");
   const otherId = id("000000000902");
   try {
     const applied = await pool.query("SELECT filename FROM schema_migrations ORDER BY filename");
-    assert.deepEqual(applied.rows.map((row) => row.filename), [
-      "001_initial_schema.sql",
-      "002_catalog_extension.sql",
-      "003_clarifications_and_pathways.sql",
-      "004_sofi_ai.sql",
-      "005_hybrid_professions.sql",
-      "006_hybrid_catalog.sql",
-      "007_generation_jobs.sql",
-      "008_education_routes.sql",
-      "009_session_lifetime.sql",
-      "010_request_budgets.sql",
-      "011_reflection_journey.sql",
-    ]);
-    const catalog = await pool.query(
-      `SELECT
-         (SELECT count(*)::int FROM professions) AS professions,
-         (SELECT count(*)::int FROM education_programs) AS programs,
-         (SELECT count(*)::int FROM organizations) AS organizations,
-         (SELECT count(*)::int FROM professions WHERE graph_profession_id IS NOT NULL) AS linked_professions`
-    );
-    assert.equal(catalog.rows[0].professions, 30);
-    assert.equal(catalog.rows[0].programs, 52);
-    assert.equal(catalog.rows[0].organizations, 104);
-    assert.equal(catalog.rows[0].linked_professions, 0);
+    const files = readdirSync(new URL("../migrations/", import.meta.url))
+      .filter(file => /^\d{3}_.+\.sql$/.test(file)).sort();
+    assert.deepEqual(applied.rows.map(row => row.filename), files);
 
     await session(pool, sessionId);
     await session(pool, otherId);
@@ -721,34 +706,14 @@ function runStandWorker() {
   });
 }
 
-test("approved catalog rows and links match the repository graph", async () => {
-  const pool = await openStand();
-  try {
-    const graph = JSON.parse(readFileSync(new URL("../data/navigator_full_graph.json", import.meta.url), "utf8"));
-    const counts = await pool.query(`
-      SELECT
-        (SELECT count(*)::int FROM professions WHERE external_id = ANY($1::text[])) AS professions,
-        (SELECT count(*)::int FROM education_programs WHERE graph_program_id = ANY($2::text[])) AS programs,
-        (SELECT count(*)::int FROM organizations WHERE graph_organization_id = ANY($3::text[])) AS organizations,
-        (SELECT count(*)::int FROM professional_trials WHERE graph_trial_id = ANY($4::text[])) AS trials,
-        (SELECT count(*)::int FROM program_professions pp
-          WHERE NOT EXISTS (SELECT 1 FROM professions p WHERE p.id = pp.profession_id)) AS broken_programs,
-        (SELECT count(*)::int FROM professions WHERE external_id IS NOT NULL AND graph_profession_id IS NULL) AS professions_without_separate_graph_id
-    `, [
-      graph.professions.map((item) => item.profession_id),
-      graph.education_programs.map((item) => item.program_id),
-      graph.organizations.map((item) => item.organization_id),
-      graph.trials.map((item) => item.trial_id),
-    ]);
-    assert.equal(counts.rows[0].professions, graph.professions.length);
-    assert.equal(counts.rows[0].programs, graph.education_programs.length);
-    assert.equal(counts.rows[0].organizations, graph.organizations.length);
-    assert.equal(counts.rows[0].trials, graph.trials.length);
-    assert.equal(counts.rows[0].broken_programs, 0);
-    assert.equal(counts.rows[0].professions_without_separate_graph_id, graph.professions.length);
-  } finally {
-    await pool.end();
-  }
+test("approved catalog rows and junctions match the canonical Data Freeze", () => {
+  const stdout = execFileSync(process.execPath, [
+    "--experimental-strip-types", "scripts/audit-freeze-railway.mjs",
+  ], { env: { ...process.env, DATABASE_URL: standUrl }, timeout: 15_000, encoding: "utf8" });
+  const result = JSON.parse(stdout);
+  assert.equal(result.targetCount, 152);
+  assert.equal(result.exactIdentityMatches, result.targetCount);
+  assert.equal(result.wrongIndustry, 0);
 });
 
 test("a separate worker process recovers one recommendation without calling AI", async () => {
