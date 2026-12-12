@@ -7,14 +7,15 @@ function row(profession_key:string,saved_ids:string[],version=1) {
   return {profession_key,saved_ids,version,completed:[],updated_at:"2026-12-08T09:00:00.000Z"};
 }
 
-test("unified route reads all existing profession rows and deduplicates program aliases while preserving sources", async () => {
+test("the canonical plan deduplicates program aliases while preserving sources", async () => {
   const data = [
     row("prof_001",["program:prog_001"],2),
     row("prof_002",["trial_002","prog_001","step_001"],3),
     row("prof_003",["trial_9999"],4),
   ];
   const result = await readUnifiedRoute(async (sql,params)=>{
-    assert.match(sql,/WHERE session_id = \$1/);
+    assert.match(sql,/FROM personal_routes plan/);
+    assert.match(sql,/WHERE plan\.session_id = \$1/);
     assert.deepEqual(params,[SESSION]);
     return {rows:data};
   },SESSION);

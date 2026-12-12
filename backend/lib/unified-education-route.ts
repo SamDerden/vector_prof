@@ -10,10 +10,18 @@ export type UnifiedRouteItem = {
   sources: { professionKey: string; savedId: string; version: number }[];
 };
 
-export const READ_UNIFIED_ROUTE_SQL = `SELECT id, profession_key, completed, saved_ids, version, updated_at
-FROM education_routes
-WHERE session_id = $1
-ORDER BY profession_key`;
+const PERSONAL_ROUTE_SOURCES_SQL = `FROM personal_routes plan
+JOIN personal_route_selections selection ON selection.session_id = plan.session_id
+JOIN education_routes route ON route.id = selection.source_route_id`;
+
+const PERSONAL_ROUTE_FIELDS_SQL = `route.id, route.profession_key, route.completed, route.version, route.updated_at,
+array_agg(selection.saved_id ORDER BY selection.position) AS saved_ids`;
+
+export const READ_UNIFIED_ROUTE_SQL = `SELECT ${PERSONAL_ROUTE_FIELDS_SQL}
+${PERSONAL_ROUTE_SOURCES_SQL}
+WHERE plan.session_id = $1
+GROUP BY route.id
+ORDER BY route.profession_key`;
 
 export function unifiedItemIdentity(savedId: string): Pick<UnifiedRouteItem, "key" | "kind" | "id"> {
   const raw = savedId.toLowerCase();
@@ -93,15 +101,9 @@ const LOCK_UNIFIED_SOURCES_SQL = `WITH locked AS MATERIALIZED (
   SELECT id, profession_key, saved_ids, version FROM education_routes
   WHERE session_id = $1 ORDER BY profession_key FOR UPDATE
 ), actual AS (
-  SELECT l.profession_key, s.saved_id, l.version
-  FROM locked l CROSS JOIN LATERAL unnest(l.saved_ids) AS s(saved_id)
-  WHERE CASE
-    WHEN lower(s.saved_id) ~ '^prog_[0-9]{3,4}$' THEN 'program:' || lower(s.saved_id)
-    WHEN lower(s.saved_id) LIKE 'program:%' THEN lower(s.saved_id)
-    WHEN lower(s.saved_id) ~ '^trial_[0-9]{3,4}$' THEN 'trial:' || lower(s.saved_id)
-    WHEN left(lower(s.saved_id),5) = 'step_' THEN 'step:' || lower(s.saved_id)
-    ELSE 'unknown:' || lower(s.saved_id)
-  END = $2
+  SELECT l.profession_key, selection.saved_id, l.version
+  FROM locked l JOIN personal_route_selections selection ON selection.source_route_id = l.id
+  WHERE selection.session_id = $1 AND selection.item_key = $2
 ), expected AS (
   SELECT "professionKey" AS profession_key, "savedId" AS saved_id, version
   FROM jsonb_to_recordset($3::jsonb) AS e("professionKey" text,"savedId" text,version int)
@@ -164,9 +166,13 @@ export function progressFor(key:string, value:unknown):UnifiedProgress {
   return {...parsed.data,completedAt:parsed.data.status==="done"&&typeof row.completedAt==="string"?row.completedAt:null,updatedAt:typeof row.updatedAt==="string"?row.updatedAt:null};
 }
 
-export const READ_UNIFIED_WITH_PROGRESS_SQL = `SELECT r.id,r.profession_key,r.completed,r.saved_ids,r.version,r.updated_at,p.school_grade,s.education_route_progress
-FROM education_routes r JOIN sessions s ON s.id=r.session_id LEFT JOIN profiles p ON p.session_id=s.id
-WHERE r.session_id=$1 ORDER BY r.profession_key`;
+export const READ_UNIFIED_WITH_PROGRESS_SQL = `SELECT ${PERSONAL_ROUTE_FIELDS_SQL}, p.school_grade, s.education_route_progress
+${PERSONAL_ROUTE_SOURCES_SQL}
+JOIN sessions s ON s.id = plan.session_id
+LEFT JOIN profiles p ON p.session_id = plan.session_id
+WHERE plan.session_id = $1
+GROUP BY route.id, p.school_grade, s.education_route_progress
+ORDER BY route.profession_key`;
 
 export async function readUnifiedWithProgress(query:(sql:string,params:unknown[])=>Promise<{rows:Record<string,unknown>[]}>,sessionId:string) {
   const {rows}=await query(READ_UNIFIED_WITH_PROGRESS_SQL,[sessionId]);

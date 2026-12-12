@@ -55,9 +55,9 @@ JOIN sessions s ON s.id = r.session_id
 LEFT JOIN profiles p ON p.session_id = s.id
 LEFT JOIN professions pr ON pr.id::text = r.profession_key
 LEFT JOIN LATERAL (
-  SELECT COALESCE(array_agg(item.saved_id ORDER BY er.created_at, er.id, item.ord), ARRAY[]::text[]) AS unified_saved_ids
-  FROM education_routes er CROSS JOIN LATERAL unnest(er.saved_ids) WITH ORDINALITY AS item(saved_id,ord)
-  WHERE er.session_id=r.session_id AND
+  SELECT COALESCE(array_agg(item.saved_id ORDER BY er.created_at, er.id, item.position), ARRAY[]::text[]) AS unified_saved_ids
+  FROM personal_route_selections item JOIN education_routes er ON er.id=item.source_route_id
+  WHERE item.session_id=r.session_id AND
     (SELECT MAX(d.submitted_at) FROM diagnostics d WHERE d.session_id=er.session_id AND d.submitted_at<=er.created_at)
     IS NOT DISTINCT FROM
     (SELECT MAX(d.submitted_at) FROM diagnostics d WHERE d.session_id=r.session_id AND d.submitted_at<=r.created_at)

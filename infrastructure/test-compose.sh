@@ -114,6 +114,7 @@ curl --fail --silent --show-error --max-time 10 "http://$(compose port frontend 
 [[ $(compose exec -T postgres psql -X -qAt -U vector -d vector_dr_target -c "SELECT filename FROM schema_migrations ORDER BY filename DESC LIMIT 1") == "$(basename "$(ls backend/migrations/*.sql | tail -1)")" ]]
 [[ $(compose exec -T postgres psql -X -qAt -U vector -d vector_dr_target -c "SELECT count(*) FROM professions") == 152 ]]
 [[ $(compose exec -T postgres psql -X -qAt -U vector -d vector_dr_target -c "SELECT count(*) FROM education_routes WHERE session_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'") == 1 ]]
+[[ $(compose exec -T postgres psql -X -qAt -U vector -d vector_dr_target -c "SELECT count(*) FROM personal_route_selections WHERE session_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' AND item_key='unknown:dr-step'") == 1 ]]
 compose restart worker
 compose exec -T worker node --experimental-strip-types scripts/worker-health.ts
 [[ $(compose exec -T postgres psql -X -qAt -U vector -d vector_dr_target -c "SELECT status FROM generation_jobs WHERE id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'") == completed ]]

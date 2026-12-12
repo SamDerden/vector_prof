@@ -24,7 +24,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 const base = (process.env.TEST_BASE_URL || 'http://127.0.0.1:3001').replace(/\/$/, '');
 const accountPath = process.env.TEST_ACCOUNT_PATH || '/account';
 const viewports = [
-  [320, 568], [375, 667], [390, 844], [430, 932], [768, 1024],
+  [320, 568], [360, 800], [375, 667], [390, 844], [430, 932], [768, 1024],
   [1024, 768], [1280, 720], [1366, 768], [1440, 900], [1920, 1080], [2560, 1440],
 ].map(([width, height]) => ({ width, height }));
 const sizes = viewports.map(v => v.width);

@@ -23,7 +23,10 @@ export default function RouteFeedback() {
   useEffect(() => {
     const controller = new AbortController();
     const headers = sessionHeader({ mode: "own" }, localStorage);
-    if (!headers) return;
+    if (!headers) {
+      setError("Сначала пройди диагностику, чтобы оставить отзыв.");
+      return;
+    }
     setError("");
     void fetch(`${API_BASE}/api/feedback`, { headers, cache: "no-store", signal: controller.signal })
       .then(async response => {

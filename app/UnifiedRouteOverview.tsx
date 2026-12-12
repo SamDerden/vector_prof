@@ -72,7 +72,7 @@ export default function UnifiedRouteOverview({sessionId,hypotheses,grade,revisio
     return()=>controller.abort();
   },[sessionId,revision,retry]);
   const current=state.sessionId===sessionId?state:null;
-  return <section className="vector-journey-panel" aria-label="Единый список сохранённых возможностей">
+  return <section id="saved-route-opportunities" className="vector-journey-panel" aria-label="Единый список сохранённых возможностей">
     <h2>Все сохранённые возможности</h2>
     <p>Здесь собраны синхронизированные возможности из всех исследованных направлений. Можно убрать возможность сразу из всех направлений.</p>
     {notice&&<p role="status">{notice}</p>}
