@@ -734,7 +734,7 @@ test("a separate worker process recovers one recommendation without calling AI",
     const report = JSON.parse(first.stdout.trim().split("\n").at(-1));
     assert.equal(report.worked, true);
     assert.equal(report.aiCalls, 0);
-    assert.equal(report.database, "vector_prof_generation_stand");
+    assert.equal(report.database, new URL(standUrl).pathname.slice(1));
     const saved = await pool.query(
       `SELECT count(*)::int AS n FROM recommendations r
        JOIN generation_jobs j ON j.id = r.generation_job_id
