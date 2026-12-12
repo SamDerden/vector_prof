@@ -346,3 +346,38 @@ test("an unfinished questionnaire returns to the saved question and answers afte
   await expect(answer).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByRole("button", { name: /Далее/ })).toBeEnabled();
 });
+
+test("route feedback uses radio scales and restores a saved submission after reload", async ({ page }) => {
+  await answerOwnJourney(page, 10);
+  await expectResult(page, 10);
+  async function openRoute() {
+    await page.getByRole("button", { name: "Посмотреть профессиональные гипотезы" }).click();
+    await page.getByRole("button", { name: "Изучить профессию" }).first().click();
+    await page.getByRole("button", { name: "Образовательные программы" }).click();
+    await page.getByRole("button", { name: "Мой профессиональный маршрут" }).click();
+  }
+  await openRoute();
+  await expect(page.getByRole("heading", { name: "Сохрани свой маршрут" })).toBeVisible();
+  const feedback = page.getByRole("region", { name: "Как тебе Вектор?" });
+  const ratings = feedback.getByRole("radio", { name: "4", exact: true });
+  await expect(ratings).toHaveCount(4);
+  for (const rating of await ratings.all()) {
+    await rating.focus();
+    await page.keyboard.press("Space");
+    await expect(rating).toBeChecked();
+  }
+  const submit = page.waitForResponse(response => response.url().endsWith("/api/feedback") && response.request().method() === "POST");
+  await feedback.getByRole("button", { name: "Отправить отзыв" }).click();
+  const response = await submit;
+  expect(response.status()).toBe(201);
+  const original = response.request();
+  const headers = await original.allHeaders();
+  const repeat = await page.request.post("/api/feedback", { data: original.postDataJSON(),
+    headers: { "X-Session-ID": headers["x-session-id"] } });
+  expect(repeat.status()).toBe(200);
+  expect(await repeat.json()).toMatchObject({ status: "saved", replayed: true });
+  await expect(feedback.getByText("Спасибо! Твой отзыв сохранён.")).toBeVisible();
+  await page.reload();
+  await openRoute();
+  await expect(feedback.getByText("Спасибо! Твой отзыв сохранён.")).toBeVisible();
+});

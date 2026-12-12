@@ -384,3 +384,28 @@ test("PDF preserves a legacy reference but never exposes an unpublished AN-05 ta
   const bytes = await renderRoutePdf(buildPersonalReportLines(model));
   assert.ok((await PDFDocument.load(bytes)).getPageCount() >= 1);
 });
+
+test("unified saved opportunities from multiple hypotheses are deduplicated and carry completion state",async()=>{
+  const step=selfGuidedCatalog().steps[0];
+  const catalog={version:"test",built_at:"2026-12-08",professions:[],education_programs:[{program_id:"prog_001",name:"Учебная программа"}],trials:[{trial_id:"trial_001",title:"Учебная проба"}]} as unknown as NormalizedCatalog;
+  const model=await loadPersonalReportModel(async()=>({rowCount:0,rows:[]}),{
+    session_id:"synthetic",version:1,snapshot_version:4,school_grade:10,
+    saved_ids:["program:prog_001"],
+    unified_saved_ids:["program:prog_001","prog_001","trial_001",step.step_id],
+    education_route_progress:{"trial:trial_001":{status:"done",reflection:"useful",completedAt:"2026-12-08T09:00:00Z",updatedAt:"2026-12-08T09:00:00Z"}}
+  },catalog);
+  assert.equal(model.version,4);
+  assert.equal(model.saved.length,3);
+  assert.equal(model.saved.find(x=>x.kind==="trial")?.progress?.status,"done");
+  const lines=buildPersonalReportLines(model);
+  const report=lines.map(x=>x.text).join("\n");
+  assert.match(report,/Учебная программа/);
+  assert.match(report,/Учебная проба/);
+  assert.match(report,/Статус: Выполнено. Дата: 2026-12-08. Рефлексия: Полезно/);
+  const junior=text({...model,schoolGrade:5});
+  assert.equal(junior.includes(step.title),false);
+  assert.equal(junior.includes("Учебная программа"),false);
+  assert.equal(junior.includes("Учебная проба"),false);
+  const bytes=await renderRoutePdf(lines);
+  assert.ok((await PDFDocument.load(bytes)).getPageCount()>0);
+});

@@ -176,3 +176,11 @@
   .vector-journey-hero { grid-template-columns: 1fr; }
   .vector-journey-art { max-height: 180px; }
 }
+
+.route-rating { border: 0; min-width: 0; margin: 0; padding: 0; }
+.route-rating-options { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; }
+.route-rating-options label { position: relative; }
+.route-rating-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.route-rating-options span { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: 1px solid currentColor; border-radius: .75rem; cursor: pointer; }
+.route-rating-options input:checked + span { background: #13675b; color: white; font-weight: 700; }
+.route-rating-options input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 3px; }

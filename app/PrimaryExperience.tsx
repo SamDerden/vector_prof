@@ -5,12 +5,19 @@ import { imageSize } from "@/lib/image-sizes";
 import { useEffect, useMemo, useState } from "react";
 import { API_BASE } from "@/lib/api";
 import { activityTitles, interestLabels } from "@/lib/age-view";
+import { primaryActivityWebsite } from "@/lib/primary-activity-access";
 import { browserStorage, sessionHeader, type SessionScope } from "@/lib/session-store";
 import "./primary-experience.css";
 
-type Activity = { id: string; title: string; description: string; steps: string[]; duration: string; adult: boolean; organization?: string; municipality?: string; cost?: string; format?: string; sourceUrl?: string };
+type Activity = { id: string; title: string; description: string; duration: string; adult: boolean; organization?: string; municipality?: string; cost?: string; format?: string; sourceUrl?: string };
 type Stage = "interests" | "activities" | "route" | "reflection" | "complete";
 type Reflection = { feeling: "useful" | "unsure" | "not_useful"; difficulty: string; next: string };
+function ActivityAccess({ activity }: { activity: Activity }) {
+  return activity.sourceUrl
+    ? <a href={activity.sourceUrl} target="_blank" rel="noopener noreferrer">Условия у организатора ↗</a>
+    : <p>Условия участия пока недоступны.</p>;
+}
+
 const icons = ["🌿","⚙️","🎨","🤝","🔎","🎲"];
 const initialReflection: Reflection = {feeling:"useful",difficulty:"clear",next:"try"};
 
@@ -32,7 +39,6 @@ export default function PrimaryExperience({result, grade, scope, notice, onResta
   const [reflection,setReflection]=useState<Reflection>(initialReflection);
   const [saving,setSaving]=useState(false);
   const [saveState,setSaveState]=useState<"idle"|"saved"|"error">("idle");
-  const [expanded,setExpanded]=useState<string|null>(null);
   const key = "vector:primary:journey:" + (scope.mode==="demo" ? "demo:"+scope.studentId : "own") + ":" + String(result?.recommendationId ?? "current");
   const interests = useMemo(()=>interestLabels(result?.interestTags),[result]);
   const activities = useMemo<Activity[]>(()=>{
@@ -44,12 +50,12 @@ export default function PrimaryExperience({result, grade, scope, notice, onResta
       if(typeof item.id!=="string" || !allowed.has(item.id) || typeof item.title!=="string")return [];
       const org=item.organization && typeof item.organization==="object" ? item.organization as Record<string,unknown> : null;
       return [{id:item.id,title:item.title,description:typeof item.description==="string"?item.description:"",
-        steps:[],duration:typeof item.durationMinutes==="number"?item.durationMinutes+" мин":"",
+        duration:typeof item.durationMinutes==="number"?item.durationMinutes+" мин":"",
         adult:true,organization:typeof org?.name==="string"?org.name:undefined,
         municipality:typeof item.municipality==="string"?item.municipality:undefined,
         cost:typeof item.cost==="string"?item.cost:undefined,
         format:typeof item.format==="string"?item.format:undefined,
-        sourceUrl:typeof item.sourceUrl==="string" && /^https:\/\//.test(item.sourceUrl)?item.sourceUrl:undefined}];
+        sourceUrl:primaryActivityWebsite(item.sourceUrl)}];
     });
   },[result]);
   const hasCatalogActivities = activities.length>0;
@@ -96,10 +102,10 @@ export default function PrimaryExperience({result, grade, scope, notice, onResta
       <Image src="/assets/mascots/leshii/leshii_surprise.webp" alt="" width={512} height={512} sizes="(max-width: 700px) 40vw, 260px" />
     </div><Guides message="Твои интересы — это подсказки, а не оценки. Можно попробовать разные занятия!" snow="snegurochka_idea_left" lesh="leshii_gesture"/><div className="primary-panel"><h2>♡ Твои интересы</h2>{interests.length?<div className="primary-interest-grid">{interests.map((item,i)=><article key={item} className="primary-interest-card"><span aria-hidden="true">{icons[i%icons.length]}</span><h3>{item}</h3><p>Это направление можно исследовать через занятия и игры.</p></article>)}</div>:<p>AI пока не выделил подтверждённые интересы. Можно выбрать занятие для свободного исследования — это не персональная рекомендация.</p>}</div><div className="primary-actions"><button className="primary-cta" onClick={()=>go("activities")}>Что можно попробовать →</button></div></>}
     {stage==="activities"&&<><div className="primary-page-heading"><Image src="/assets/mascots/leshii/leshii_map.png" alt="Леший с картой" width={1312} height={1199} sizes="(max-width: 700px) 40vw, 260px" /><div><span className="primary-kicker">Следующий шаг</span><h1>Выбери приключение!</h1><p>{hasCatalogActivities?"Здесь активности, полученные из каталога рекомендаций.":"Пока AI не подобрал подходящие занятия из каталога. Попробуй вернуться к вопросам или обсуди интересы со взрослым."}</p></div></div>
-      <Guides message="Выбери то, что хочется попробовать. Можно взять несколько заданий!" snow="snegurochka_pointing" lesh="leshii_map"/>{!activities.length&&<div className="primary-panel"><p>Подходящих занятий пока нет. Мы не будем придумывать рекомендации вместо каталога.</p></div>}<div className="primary-activity-grid">{activities.map(a=><article key={a.id} className="primary-activity-card"><h3>{a.title}</h3>{a.description.trim()&&!/^[-–—]+$/.test(a.description.trim())&&<p>{a.description}</p>}<div className="primary-activity-meta">{a.duration&&<span>◷ {a.duration}</span>}{a.municipality&&<span>{a.municipality}</span>}{a.cost&&<span>{a.cost}</span>}{a.organization&&<span>{a.organization}</span>}{a.format&&<span>{a.format}</span>}{a.adult&&<span>С участием взрослого</span>}</div>{a.sourceUrl&&<a href={a.sourceUrl} target="_blank" rel="noopener noreferrer">Подробнее у организатора ↗</a>}<button type="button" className={selected.includes(a.id)?"primary-outline chosen":"primary-outline"} aria-pressed={selected.includes(a.id)} onClick={()=>toggle(a.id)}>{selected.includes(a.id)?"✓ В моём маршруте":"+ Добавить в маршрут"}</button></article>)}</div>
+      <Guides message="Выбери то, что хочется попробовать. Можно взять несколько заданий!" snow="snegurochka_pointing" lesh="leshii_map"/>{!activities.length&&<div className="primary-panel"><p>Подходящих занятий пока нет. Мы не будем придумывать рекомендации вместо каталога.</p></div>}<div className="primary-activity-grid">{activities.map(a=><article key={a.id} className="primary-activity-card"><h3>{a.title}</h3>{a.description.trim()&&!/^[-–—]+$/.test(a.description.trim())&&<p>{a.description}</p>}<div className="primary-activity-meta">{a.duration&&<span>◷ {a.duration}</span>}{a.municipality&&<span>{a.municipality}</span>}{a.cost&&<span>{a.cost}</span>}{a.organization&&<span>{a.organization}</span>}{a.format&&<span>{a.format}</span>}{a.adult&&<span>С участием взрослого</span>}</div><ActivityAccess activity={a}/><button type="button" className={selected.includes(a.id)?"primary-outline chosen":"primary-outline"} aria-pressed={selected.includes(a.id)} disabled={!a.sourceUrl&&!selected.includes(a.id)} onClick={()=>toggle(a.id)}>{selected.includes(a.id)?"✓ В моём маршруте":"+ Добавить в маршрут"}</button></article>)}</div>
       <div className="primary-actions"><button className="primary-outline" onClick={()=>go("interests")}>← Интересы</button><button className="primary-cta" disabled={!selected.length} onClick={()=>go("route")}>Мой маршрут ({selected.length}) →</button></div></>}
     {stage==="route"&&<><div className="primary-page-heading"><Image src="/assets/mascots/snegurochka/snegurochka_sit_notebook.png" alt="Снегурочка с блокнотом" width={1199} height={1312} sizes="(max-width: 700px) 40vw, 260px" /><div><span className="primary-kicker">Мои открытия</span><h1>Мой маршрут</h1><p>Выбирай, что попробовать. Отмечай выполненное только после настоящего задания.</p></div></div>
-      <Guides message="Задания можно выполнять в своём темпе. Попроси взрослого помочь, если понадобится!" snow="snegurochka_sit_notebook" lesh="leshii_checklist"/>{chosen.length?<div className="primary-route-list">{chosen.map((a,i)=><article key={a.id} className="primary-route-item"><div className="primary-route-number">{i+1}</div><div><h3>{a.title}</h3>{a.description.trim()&&!/^[-–—]+$/.test(a.description.trim())&&<p>{a.description}</p>}<button className="primary-text-button" onClick={()=>setExpanded(expanded===a.id?null:a.id)}>{expanded===a.id?"Скрыть шаги":"Как выполнить задание ↓"}</button>{expanded===a.id&&(a.steps.length?<ol>{a.steps.map(step=><li key={step}>{step}</li>)}</ol>:<p>Подробные шаги не предоставлены каталогом. Открой ссылку организатора для условий участия.</p>)}</div><label className="primary-done"><input type="checkbox" checked={completed.includes(a.id)} onChange={()=>toggleDone(a.id)}/> Выполнено</label></article>)}</div>:<div className="primary-panel"><p>В маршруте ещё нет заданий.</p><button className="primary-outline" onClick={()=>go("activities")}>Выбрать задание</button></div>}
+      <Guides message="Задания можно выполнять в своём темпе. Попроси взрослого помочь, если понадобится!" snow="snegurochka_sit_notebook" lesh="leshii_checklist"/>{chosen.length?<div className="primary-route-list">{chosen.map((a,i)=><article key={a.id} className="primary-route-item"><div className="primary-route-number">{i+1}</div><div><h3>{a.title}</h3>{a.description.trim()&&!/^[-–—]+$/.test(a.description.trim())&&<p>{a.description}</p>}<ActivityAccess activity={a}/></div><label className="primary-done"><input type="checkbox" checked={completed.includes(a.id)} onChange={()=>toggleDone(a.id)}/> Выполнено</label></article>)}</div>:<div className="primary-panel"><p>В маршруте ещё нет заданий.</p><button className="primary-outline" onClick={()=>go("activities")}>Выбрать задание</button></div>}
       <div className="primary-actions"><button className="primary-outline" onClick={()=>go("activities")}>← К заданиям</button><button className="primary-cta" onClick={()=>go("reflection")}>Заполнить дневник →</button></div></>}
     {stage==="reflection"&&<><div className="primary-page-heading"><Image src="/assets/mascots/leshii/leshii_encourage.webp" alt="" width={512} height={512} sizes="(max-width: 700px) 40vw, 260px" /><div><span className="primary-kicker">Последний этап</span><h1>Дневник открытий</h1><p>Расскажи, как прошло путешествие. Здесь нет неправильных ответов!</p></div></div>
       <Guides message="Расскажи, что тебе понравилось. Любой ответ подходит!" snow="snegurochka_thinking" lesh="leshii_thinking"/><div className="primary-panel primary-reflection"><h2>Как тебе путешествие?</h2><div className="primary-choice-row">{([["useful","😍","Очень понравилось"],["unsure","🙂","Было интересно"],["not_useful","😐","Не очень понравилось"]] as const).map(([id,emoji,label])=><button key={id} className={reflection.feeling===id?"selected":""} onClick={()=>setReflection(v=>({...v,feeling:id}))}><span>{emoji}</span>{label}</button>)}</div>
