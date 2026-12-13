@@ -23,7 +23,9 @@ assert.ok(/^vector-dr-[a-z0-9]+$/.test(env.VECTOR_DR_PROJECT ?? ""));
 assert.ok(env.VECTOR_DR_ENV_FILE);
 const local = execFileSync("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], { encoding: "utf8" }).trim();
 assert.ok(local.startsWith("unix://"));
-const composeArgs = ["compose", "--env-file", env.VECTOR_DR_ENV_FILE, "--file", "compose.yml", "--project-name", env.VECTOR_DR_PROJECT];
+const composeArgs = ["compose", "--env-file", env.VECTOR_DR_ENV_FILE, "--file", "compose.yml",
+  ...(env.VECTOR_DR_BUNDLE_MODE === "true" ? ["--file","compose.images.yml"] : []),
+  "--project-name", env.VECTOR_DR_PROJECT];
 const docker = (args, input) => execFileSync("docker", [...composeArgs, ...args], { encoding: "utf8", input, timeout: 30000 }).trim();
 const exec = promisify(execFile);
 const address = docker(["port", "frontend", "3001"]);

@@ -73,3 +73,18 @@ Do not transfer previous run counts or results to this SHA. Public failure remai
 Railway read-only inspection: PostgreSQL, worker, backend, OOD and frontend offline, zero active deployments. PostgreSQL volume exists, zero backups and backup schedules. Staged patch 31532363-640e-4303-8c9b-2c71de080ea6 unchanged. Obtain authorized source DB access, destination and approved data retention; verify backup checksum and restore before migration; review staged changes, freeze exact accepted SHA, confirm no unauthorized automatic rollout, obtain release permission, then validate real SMTP, corporate Gateway/RAG/OOD and production smoke. No credentials in this document. No production operation performed.
 
 Engineering: CONDITIONAL GO (new workload not yet fully verified); release candidate: CONDITIONAL GO, not approved for merge/deploy; defense: CONDITIONAL GO on isolated stand with explicit demo limitations; pilot: NO-GO; internal 500: NO-GO pending measured workload; live AI target: NO-GO; migration portability: CONDITIONAL GO (synthetic recovery proven); production: NO-GO.
+
+## Релизный спринт 13 декабря
+
+| ID | Приоритет | Первопричина и изменение | Доказательство на момент обновления |
+|---|---|---|---|
+| REL-01 | P0 | В Backend CI проверка искала число 120 в маршруте. Проверка привязана к общей константе, контракт отдельно фиксирует значение 120. | На `b200353` 354/355, затем 12/12 затронутых тестов локально. [Backend CI](https://github.com/SamDerden/vector_prof/actions/runs/49156051208) |
+| REL-02 | P0 | Кандидат в №64 сохраняет изменения №61 и включает страницу «О проекте» из изменения №65. Основная ветка сохранена до разрешённой интеграции. | [PR №64](https://github.com/SamDerden/vector_prof/pull/64) |
+| PERF-01 | P0 | Школьные сессии делили лимит 30 на общий IP. Введён ограниченный бюджет для согласованных NAT с аутентифицированного ingress. | VERIFIED_ISOLATED на `b200353`. Две группы 50/50, пределы 60 и 120, повтор после ожидания, защита от подмены входного адреса. [Результаты](https://github.com/SamDerden/vector_prof/actions/runs/49156051092/artifacts/16694255429) |
+| PERF-02 | P1 | Смешанный прогон теперь измеряет очередь, ресурсы, принятые и завершённые задачи, дубликаты и восстановление. | VERIFIED_ISOLATED на `b200353` в режиме retrieval-only. Профиль 500 прошёл, 6149 запросов, p95 1914 мс, 49/49 принятых задач завершились, 51 получил штатное ограничение. [Прогон](https://github.com/SamDerden/vector_prof/actions/runs/49156051092) |
+| SEC-01 | P0 | Уязвимые runtime-версии Next/PostCSS исправлены; ExcelJS используется только операторским импортом и исключён из runtime, unzipper обновлён. | На новых lock-файлах npm audit --omit=dev вернул 0 на Frontend и Backend. Приёмка закрытого OOD и текущей среды остаётся отдельной. |
+| INFRA-01 | P0 | Для переноса подготовлены образный Compose, preflight, nginx/TLS, зашифрованное восстановление через локальный сокет PostgreSQL и манифест. | Доказательство артефакта и отдельной репетиции берётся из CI выбранного SHA. [Контрольная точка](VECTOR-DEPLOYMENT-READINESS.md) |
+| INFRA-02 | P0 | Исходный том есть, активной БД и резервных копий в Railway нет. | BLOCKED_EXTERNAL для фактических данных. Владелец инфраструктуры обеспечивает читаемый источник и утверждённую цель. [Приёмка миграции](VECTOR-MIGRATION-ACCEPTANCE.md) |
+| REL-07 | P1 | В кандидате есть страница «О проекте» и сценарий показа на изолированной установке. | Доказательства текущего SHA берутся из E2E и из проверки артефакта. [Критерии приёмки](VECTOR-FINAL-ACCEPTANCE.md) |
+
+После сборки сверяйте артефакты и фактическую репетицию с точным SHA. Workflow публичной проверки продолжает показывать фактическую недоступность прежнего сайта. Доказательства предыдущего SHA сохранены для сравнения.

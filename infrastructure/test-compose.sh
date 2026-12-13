@@ -14,7 +14,21 @@ project=vector-dr-${tmp##*.}
 project=${project,,}
 export VECTOR_BACKEND_ENV_FILE="$tmp/backend.env" VECTOR_POSTGRES_DB=vector_dr_source
 export VECTOR_FRONTEND_PORT=0 VECTOR_BUILD_REVISION
-VECTOR_BUILD_REVISION=$(git rev-parse HEAD)
+export VECTOR_DR_BUNDLE_MODE=false
+overlay=()
+if [[ -f manifest.json ]]; then
+  VECTOR_BUILD_REVISION=${VECTOR_REHEARSAL_SHA:?Set the reviewed SHA before rehearsal}
+  scripts/release.sh import "$VECTOR_BUILD_REVISION"
+  release_env=$(scripts/release.sh image-env "$VECTOR_BUILD_REVISION")
+  while IFS='=' read -r key value; do
+    [[ $key =~ ^VECTOR_(BUILD_REVISION|BUNDLE_(POSTGRES|BACKEND|OOD|FRONTEND)_IMAGE)$ ]]
+    export "$key=$value"
+  done <<< "$release_env"
+  export VECTOR_DR_BUNDLE_MODE=true
+  overlay=(--file compose.images.yml)
+else
+  VECTOR_BUILD_REVISION=$(git rev-parse HEAD)
+fi
 export POSTGRES_PASSWORD SESSION_PROOF_SECRET ASSISTANT_OOD_TOKEN VECTOR_INGRESS_TOKEN
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 SESSION_PROOF_SECRET=$(openssl rand -hex 32)
@@ -28,7 +42,7 @@ ASSISTANT_OOD_MODE=rules
 AUTH_REGISTRATION_ENABLED=false
 ENV
 touch "$tmp/compose.env"
-compose() { docker compose --env-file "$tmp/compose.env" --file compose.yml --project-name "$project" "$@"; }
+compose() { docker compose --env-file "$tmp/compose.env" --file compose.yml "${overlay[@]}" --project-name "$project" "$@"; }
 cleanup() {
   local result=$?
   if ((result != 0)); then
@@ -40,7 +54,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-compose build migrate ood frontend
+if [[ $VECTOR_DR_BUNDLE_MODE == true ]]; then
+  scripts/release.sh preflight "$VECTOR_BUILD_REVISION" "$tmp/compose.env" "$project"
+fi
+
+if [[ $VECTOR_DR_BUNDLE_MODE == false ]]; then compose build migrate ood frontend; fi
 compose up -d --wait --wait-timeout 60 postgres
 compose exec -T postgres createdb -U vector vector_dr_target
 mkdir -p "$tmp/old-migrations" "$tmp/bin" "$tmp/backups"
@@ -70,7 +88,9 @@ compose exec -T postgres sh -c 'cat > /tmp/vector-dr-service.conf' < "$PGSERVICE
 for client in psql pg_dump pg_restore; do
   cat > "$tmp/bin/$client" <<'SH'
 #!/usr/bin/env bash
-exec docker compose --env-file "$VECTOR_DR_ENV_FILE" --file compose.yml --project-name "$VECTOR_DR_PROJECT" exec -T \
+overlay=()
+if [[ $VECTOR_DR_BUNDLE_MODE == true ]]; then overlay=(--file compose.images.yml); fi
+exec docker compose --env-file "$VECTOR_DR_ENV_FILE" --file compose.yml "${overlay[@]}" --project-name "$VECTOR_DR_PROJECT" exec -T \
   -e "PGSERVICE=$PGSERVICE" -e PGSERVICEFILE=/tmp/vector-dr-service.conf postgres "${0##*/}" "$@"
 SH
   chmod +x "$tmp/bin/$client"
@@ -79,9 +99,11 @@ export PATH="$tmp/bin:$PATH"
 age-keygen -o "$tmp/recovery.agekey" 2>/dev/null
 age-keygen -y "$tmp/recovery.agekey" > "$tmp/recipients"
 backup=$(PGSERVICE=source infrastructure/postgres/backup.sh "$tmp/backups" "$tmp/recipients" synthetic-pg18)
-PGSERVICE=target infrastructure/postgres/restore.sh "$backup" "$tmp/recovery.agekey" vector_dr_target
-infrastructure/postgres/compare.sh source target
-if PGSERVICE=target infrastructure/postgres/restore.sh "$backup" "$tmp/recovery.agekey" vector_dr_target; then
+export VECTOR_PG_TARGET_CONTAINER VECTOR_PG_TARGET_DATABASE=vector_dr_target
+VECTOR_PG_TARGET_CONTAINER=$(compose ps -q postgres)
+PGSERVICE=vector_compose_target infrastructure/postgres/restore.sh "$backup" "$tmp/recovery.agekey" vector_dr_target
+infrastructure/postgres/compare.sh source vector_compose_target
+if PGSERVICE=vector_compose_target infrastructure/postgres/restore.sh "$backup" "$tmp/recovery.agekey" vector_dr_target; then
   printf 'Restore must reject a populated database.\n' >&2
   exit 1
 fi
@@ -105,6 +127,7 @@ curl --fail --silent --show-error --max-time 10 "http://$(compose port frontend 
     assert.equal(health.aiConfigured, false);
   '
 curl --fail --silent --show-error --max-time 10 -o /dev/null "http://$(compose port frontend 3001)/"
+curl --fail --silent --show-error --max-time 10 -o /dev/null "http://$(compose port frontend 3001)/about"
 curl --fail --silent --show-error --max-time 10 "http://$(compose port frontend 3001)/api/demo/students" |
   node --input-type=module -e '
     import assert from "node:assert/strict";
@@ -123,4 +146,29 @@ compose exec -T worker node --experimental-strip-types scripts/worker-health.ts
 printf 'Compose smoke passed: five services, isolated recovery, pending migrations, catalog, frontend proxy and worker restart.\n'
 if [[ ${VECTOR_RUN_MIXED_PERF:-false} == true ]]; then
   node --experimental-strip-types infrastructure/performance-mixed-stand.mjs
+fi
+
+if [[ $VECTOR_DR_BUNDLE_MODE == true ]]; then
+  scripts/release.sh smoke "$VECTOR_BUILD_REVISION" "$tmp/compose.env" "$project"
+  fingerprint_sql="SELECT count(*) || ':' || count(DISTINCT id) FROM education_routes"
+  before=$(compose exec -T postgres psql -X -qAt -U vector -d vector_dr_target -c "$fingerprint_sql")
+  scripts/release.sh stop-app "$VECTOR_BUILD_REVISION" "$tmp/compose.env" "$project" "$VECTOR_BUILD_REVISION"
+  [[ -z $(compose ps --status running --quiet frontend backend worker ood) ]]
+  [[ $(compose exec -T postgres psql -X -qAt -U vector -d vector_dr_target -c "$fingerprint_sql") == "$before" ]]
+  compose up -d --no-build --pull never --wait --wait-timeout 240
+  scripts/release.sh smoke "$VECTOR_BUILD_REVISION" "$tmp/compose.env" "$project"
+  mkdir -p test-results/bundle-rehearsal
+  printf '{"sha":"%s","archives":"verified_and_imported","restore":"verified","migrations":"verified","readiness":"verified","preCutoverRollback":"verified","databaseVolume":"retained"}\n' \
+    "$VECTOR_BUILD_REVISION" > test-results/bundle-rehearsal/result.json
+fi
+
+if [[ -n ${VECTOR_RELEASE_OUTPUT:-} ]]; then
+  [[ $VECTOR_DR_BUNDLE_MODE == false && ${VECTOR_RUN_MIXED_PERF:-false} == true ]]
+  image_ids=()
+  for service in postgres backend ood frontend; do
+    container=$(compose ps -q "$service")
+    [[ -n $container ]]
+    image_ids+=("$(docker inspect --format '{{.Image}}' "$container")")
+  done
+  infrastructure/release/build-bundle.sh "$VECTOR_RELEASE_OUTPUT" "$VECTOR_BUILD_REVISION" "${image_ids[@]}"
 fi
