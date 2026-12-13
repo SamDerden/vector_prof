@@ -5,10 +5,13 @@
 // queued retrieval-only generation and cold admission under a shared IP.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
+import { cpus, totalmem } from "node:os";
+import { promisify } from "node:util";
 import { issueSessionProof, sessionProofCookieName } from "../backend/lib/session-proof.ts";
+import { verifyPilotAdmission } from "./pilot-admission-stand.mjs";
 
 const env = process.env;
 assert.equal(env.VECTOR_BACKUP_SCOPE, "synthetic");
@@ -22,6 +25,7 @@ const local = execFileSync("docker", ["context", "inspect", "--format", "{{.Endp
 assert.ok(local.startsWith("unix://"));
 const composeArgs = ["compose", "--env-file", env.VECTOR_DR_ENV_FILE, "--file", "compose.yml", "--project-name", env.VECTOR_DR_PROJECT];
 const docker = (args, input) => execFileSync("docker", [...composeArgs, ...args], { encoding: "utf8", input, timeout: 30000 }).trim();
+const exec = promisify(execFile);
 const address = docker(["port", "frontend", "3001"]);
 assert.match(address, /^127\.0\.0\.1:\d+$/);
 const base = "http://" + address;
@@ -36,7 +40,8 @@ assert.equal(health.readiness.generationWorker, "external-process");
 const output = "test-results/mixed-load";
 await mkdir(output, { recursive: true });
 const report = { sha: env.VECTOR_BUILD_REVISION, kind: "isolated_http_no_live_gateway", levels: [], coldAdmission: null,
-  scope: "Warm sessions: real diagnostics, catalogue, routes, feedback and 20% queued retrieval-only generation. Cold admission: 50 new sessions from one source IP. Excludes real AI, auth, PDF, SMTP and workshop load." };
+  host: { logicalCpus: cpus().length, memoryBytes: totalmem() },
+  scope: "Warm sessions: real diagnostics, catalogue, routes, feedback and 20% queued retrieval-only generation. Cold admission: two NAT groups of 50 new sessions behind an authenticated edge. Excludes real AI, auth, PDF, SMTP and workshop load." };
 const catalog = JSON.parse(readFileSync("backend/data/export/navigator.json", "utf8"));
 const profession = catalog.professions.find(p => p.programs?.length);
 assert.ok(profession);
@@ -55,6 +60,49 @@ function summary(rows) {
 function aggregate(rows) {
   const names = [...new Set(rows.map(r => r.operation))];
   return { ...summary(rows), operations: Object.fromEntries(names.map(name => [name, summary(rows.filter(r => r.operation === name))])) };
+}
+const metricsSql = `SELECT json_build_object(
+  'pending',(SELECT count(*) FROM generation_jobs WHERE status='pending'),
+  'running',(SELECT count(*) FROM generation_jobs WHERE status='running'),
+  'connections',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database())
+)`;
+const services = ["postgres", "backend", "worker", "ood", "frontend"];
+const idsByService = Object.fromEntries(services.map(service => [service,docker(["ps","-q",service])]));
+
+async function sampleResources() {
+  const started = performance.now();
+  const database = exec("docker", [...composeArgs, "exec", "-T", "postgres", "psql", "-X", "-qAt",
+    "-v", "ON_ERROR_STOP=1", "-U", "vector", "-d", "vector_dr_target", "-c", metricsSql], {timeout: 15_000})
+    .then(({stdout}) => ({...JSON.parse(stdout), probeMs: Math.round(performance.now()-started)}));
+  const containers = exec("docker", ["stats", "--no-stream", "--format", "{{json .}}", ...Object.values(idsByService)], {timeout: 15_000})
+    .then(({stdout}) => stdout.trim().split("\n").map(line => {
+      const {ID, CPUPerc, MemUsage} = JSON.parse(line);
+      const service = services.find(name => idsByService[name].startsWith(ID));
+      return {service, cpuPercent: Number.parseFloat(CPUPerc), memory: MemUsage};
+    }));
+  const [db, processes] = await Promise.allSettled([database, containers]);
+  return {
+    database: db.status === "fulfilled" ? db.value : null,
+    containers: processes.status === "fulfilled" ? processes.value : null,
+  };
+}
+function elapsedSummary(values) {
+  return summary(values.map(ms => ({ms: Number(ms), status: "measured"})));
+}
+function generationLedger(ids) {
+  const sessionList = ids.map(id => "'" + id + "'").join(",");
+  const ledger = JSON.parse(psql(`SELECT json_build_object(
+    'stored', count(*), 'unique', count(DISTINCT client_request_id),
+    'completed', count(*) FILTER (WHERE status='completed'),
+    'linked',count(*) FILTER (WHERE recommendation_id IS NOT NULL),
+    'waitMs',coalesce(array_agg((stage_timings->'queue'->>'durationMs')::numeric)
+      FILTER (WHERE stage_timings->'queue' ? 'durationMs'), '{}'),
+    'pipelineMs',coalesce(array_agg((stage_timings->'pipeline'->>'durationMs')::numeric)
+      FILTER (WHERE stage_timings->'pipeline' ? 'durationMs'), '{}')
+  ) FROM generation_jobs WHERE session_id=ANY(ARRAY[${sessionList}]::uuid[]);`));
+  return {stored: ledger.stored, completed: ledger.completed, linked: ledger.linked,
+    duplicateRequests: ledger.stored - ledger.unique, wait: elapsedSummary(ledger.waitMs),
+    processing: elapsedSummary(ledger.pipelineMs)};
 }
 async function request(rows, operation, path, session, options = {}) {
   const start = performance.now();
@@ -122,33 +170,54 @@ async function journey(rows, session, withGeneration, generationStats) {
 }
 
 try {
-  // Do not set or spoof IP headers. Observe the actual school-NAT admission gate.
-  const coldRows=[];
-  const cold=await Promise.allSettled(Array.from({length:50},()=>request(coldRows,"cold_session","/api/track/select",randomUUID(),{method:"POST",body:{trackType:"explore",schoolGrade:10}})));
-  report.coldAdmission={...summary(coldRows), networkFailures:cold.filter(x=>x.status==="rejected").length};
+  report.coldAdmission=await verifyPilotAdmission(base, psql, env.VECTOR_INGRESS_TOKEN);
   console.log("Cold admission",JSON.stringify(report.coldAdmission));
-  assert.equal(cold.filter(x=>x.status==="rejected").length,0);
-  assert.ok(coldRows.every(x=>[200,429].includes(x.status)));
+  let finalSessions = [];
   for (const users of [1,50,100,200,500]) {
     const ids=Array.from({length:users},()=>randomUUID());
+    finalSessions=ids;
     seed(ids);
     const rows=[];
     const generation={requested:Math.max(1,Math.round(users*.2)),accepted:0,rejected429:0,completed:0,elapsed:[]};
+    const resources = [];
+    let active = true;
+    const sampling = (async () => {
+      do {
+        resources.push(await sampleResources());
+        if (active) await delay(500);
+      } while (active);
+    })();
     const started=performance.now();
     const outcomes=await Promise.allSettled(ids.map((id,i)=>journey(rows,id,i<generation.requested,generation)));
     const durationMs=Math.round(performance.now()-started);
+    active = false;
+    await sampling;
+    const stored = generationLedger(ids);
     const result={users, durationMs, throughputRps:Math.round(rows.length*1000/Math.max(1,durationMs)), ...aggregate(rows),
       journeysCompleted:outcomes.filter(x=>x.status==="fulfilled").length,
       failures:outcomes.filter(x=>x.status==="rejected").map(x=>String(x.reason?.message??"unknown error")).slice(0,20),
       failedJourneys:outcomes.filter(x=>x.status==="rejected").length,
       generation:{requested:generation.requested,accepted:generation.accepted,rejected429:generation.rejected429,completed:generation.completed,
-        totalLatency:summary(generation.elapsed.map(ms=>({ms,status:"completed"})))}};
+        totalLatency:elapsedSummary(generation.elapsed), ledger:stored}, resources};
     report.levels.push(result);
     console.log("Mixed workload",JSON.stringify(result));
     await writeFile(output+"/report.json",JSON.stringify(report,null,2));
     assert.equal(result.failedJourneys,0,"mixed workload has failed journeys");
     assert.equal(generation.completed,generation.accepted,"accepted jobs must be completed");
+    assert.equal(stored.stored,generation.accepted,"accepted jobs must persist");
+    assert.equal(stored.completed,stored.stored,"accepted jobs must drain");
+    assert.equal(stored.linked,stored.completed,"each completed job must retain a recommendation");
+    assert.equal(stored.duplicateRequests,0,"no duplicate jobs");
+    assert.equal(stored.wait.requests,stored.completed,"each fresh worker claim stores its wait");
+    assert.equal(stored.processing.requests,stored.completed,"each completed job stores its pipeline time");
   }
+  const survived = finalSessions[0];
+  docker(["restart","worker"]);
+  docker(["exec","-T","worker","node","--experimental-strip-types","scripts/worker-health.ts"]);
+  const rows=[];
+  const plan = requireStatus(await request(rows,"after_worker_restart","/api/education-route/unified",survived),[200],"retained route after recovery");
+  assert.equal(plan.items.find(x=>x.key==="program:"+program)?.progress?.status,"done");
+  report.postLoadRecovery={worker:"ready",routeProgress:"done"};
 } finally {
   await writeFile(output+"/report.json",JSON.stringify(report,null,2));
 }

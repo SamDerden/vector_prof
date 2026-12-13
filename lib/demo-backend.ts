@@ -106,6 +106,9 @@ async function request<T>(path: string, session: string, body: unknown): Promise
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (path === "/api/track/select" && response.status === 429) {
+      throw new GenerationRequestError("Сейчас много учеников начинают диагностику. Повтори попытку через минуту.");
+    }
     const error = new Error(payload.error || `Ошибка сервера ${response.status}`) as Error & { status?: number };
     error.status = response.status;
     throw error;

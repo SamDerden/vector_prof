@@ -105,6 +105,11 @@ export default function ImportScreen({ sessionId, initialImportId, onImportChang
         method: "POST", credentials: "same-origin", headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ trackType: "explore" }), signal: controller.signal,
       });
+      if (setup.status === 429) {
+        setMessage("Сейчас много учеников начинают диагностику. Повтори загрузку через минуту.");
+        setWorking(false);
+        return;
+      }
       if (!setup.ok) throw new Error("Could not start import");
       const response = await fetch(importPath(), {
         method: "POST", body: form, credentials: "same-origin", headers, signal: controller.signal,

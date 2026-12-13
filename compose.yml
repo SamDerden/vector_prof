@@ -35,7 +35,7 @@ x-queue-and-ai: &queue-and-ai
 
 services:
   postgres:
-    image: postgres:18.7-bookworm
+    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${VECTOR_POSTGRES_DB:-vector_prof}
@@ -62,6 +62,8 @@ services:
     build:
       context: .
       dockerfile: ml/ood/Dockerfile
+      args:
+        VECTOR_BUILD_REVISION: ${VECTOR_BUILD_REVISION:-}
     init: true
     restart: unless-stopped
     environment:
@@ -87,6 +89,9 @@ services:
       SESSION_PROOF_SECRET: ${SESSION_PROOF_SECRET:?Set SESSION_PROOF_SECRET}
       ASSISTANT_OOD_URL: http://ood:8090
       ASSISTANT_OOD_TOKEN: ${ASSISTANT_OOD_TOKEN:?Set ASSISTANT_OOD_TOKEN}
+      VECTOR_INGRESS_TOKEN: ${VECTOR_INGRESS_TOKEN:-}
+      VECTOR_PILOT_NAT_IPS: ${VECTOR_PILOT_NAT_IPS:-}
+      VECTOR_PILOT_TRACK_LIMIT: ${VECTOR_PILOT_TRACK_LIMIT:-60}
     networks: [private, egress]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -118,6 +123,7 @@ services:
       dockerfile: infrastructure/frontend.Dockerfile
       args:
         BACKEND_INTERNAL_URL: http://backend:3000
+        VECTOR_BUILD_REVISION: ${VECTOR_BUILD_REVISION:-}
     init: true
     restart: unless-stopped
     ports:

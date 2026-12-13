@@ -42,7 +42,23 @@
   text-decoration: none;
 }
 .nav-inner a:hover, .demo-pill:hover { color: var(--vx-accent); text-decoration: underline; }
-.account-entry { white-space: nowrap; }
+.account-entry, .nav-about { white-space: nowrap; }
+
+.project-demo-return {
+  display: flex;
+  justify-content: flex-end;
+  max-width: var(--vx-content);
+  margin-inline: auto;
+  padding-inline: var(--vx-gutter);
+}
+.project-demo-return a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--vx-control);
+  color: var(--vx-accent-hover);
+  font-weight: 650;
+  text-underline-offset: .2em;
+}
 
 main > :is(.hero, .how, .ages) {
   max-width: var(--vx-content);
@@ -119,6 +135,9 @@ main > :is(.hero, .how, .ages) {
 }
 @media (max-width: 760px) {
   .nav-inner nav { display: none; }
+  .home-nav-inner { flex-wrap: wrap; row-gap: 0; }
+  .home-nav-inner nav { display: flex; order: 2; margin-inline-start: auto; }
+  .home-nav-inner nav a:not(.nav-about) { display: none; }
   .nav-actions { gap: 10px; }
   .hero { grid-template-columns: 1fr; }
   .hero h1 { font-size: clamp(2.25rem, 8.5vw, 4.25rem); }
