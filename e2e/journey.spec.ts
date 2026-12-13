@@ -359,6 +359,17 @@ test("route feedback uses radio scales and restores a saved submission after rel
   await openRoute();
   await expect(page.getByRole("heading", { name: "Сохрани свой маршрут" })).toBeVisible();
   const feedback = page.getByRole("region", { name: "Как тебе Вектор?" });
+  for (const [question, low, high] of [
+    ["Насколько понятна диагностика?", "Совсем непонятна", "Очень понятна"],
+    ["Насколько подходят рекомендации?", "Совсем не подходят", "Полностью подходят"],
+    ["Насколько удобно пользоваться сайтом?", "Очень неудобно", "Очень удобно"],
+    ["Насколько полезен маршрут?", "Совсем не полезен", "Очень полезен"],
+  ]) {
+    const group = feedback.getByRole("group", { name: question, exact: true });
+    await expect(group.getByText("1 — " + low, { exact: true })).toBeVisible();
+    await expect(group.getByText("5 — " + high, { exact: true })).toBeVisible();
+    await expect(group.getByRole("radio")).toHaveCount(5);
+  }
   const ratings = feedback.getByRole("radio", { name: "4", exact: true });
   await expect(ratings).toHaveCount(4);
   for (const rating of await ratings.all()) {

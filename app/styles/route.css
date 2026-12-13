@@ -193,3 +193,5 @@
 .route-rating-options input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 3px; }
 
 .vector-journey-stage-list > div > button { width: 100%; }
+
+.route-rating-endpoints { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; max-width: 16rem; font-size: .875rem; line-height: 1.4; color: var(--vx-muted); }

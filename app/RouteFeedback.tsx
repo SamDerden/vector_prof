@@ -6,10 +6,10 @@ import { routeActionError } from "@/lib/route-actions";
 import { sessionHeader } from "@/lib/session-store";
 
 const questions = [
-  ["clarity", "Насколько понятна диагностика?"],
-  ["recommendations", "Насколько подходят рекомендации?"],
-  ["navigation", "Насколько удобно пользоваться сайтом?"],
-  ["usefulness", "Насколько полезен маршрут?"],
+  ["clarity", "Насколько понятна диагностика?", "Совсем непонятна", "Очень понятна"],
+  ["recommendations", "Насколько подходят рекомендации?", "Совсем не подходят", "Полностью подходят"],
+  ["navigation", "Насколько удобно пользоваться сайтом?", "Очень неудобно", "Очень удобно"],
+  ["usefulness", "Насколько полезен маршрут?", "Совсем не полезен", "Очень полезен"],
 ] as const;
 
 export default function RouteFeedback() {
@@ -75,14 +75,15 @@ export default function RouteFeedback() {
   return <section className="vector-journey-panel route-actions" aria-labelledby="route-feedback-title">
     <h2 id="route-feedback-title">Как тебе Вектор?</h2>
     {saved ? <p role="status">Спасибо! Твой отзыв сохранён.</p> : ready ? <form onSubmit={send}>
-      <p>1 — совсем не подходит, 5 — полностью подходит.</p>
+      <p>Выбери оценку от 1 до 5 для каждого вопроса.</p>
       <fieldset disabled={sending} className="route-feedback-fields">
         <legend>Твои оценки</legend>
-        {questions.map(([key, title]) => <fieldset className="route-rating" key={key}>
+        {questions.map(([key, title, low, high]) => <fieldset className="route-rating" key={key} aria-describedby={`route-rating-${key}-scale`}>
           <legend>{title}</legend>
           <div className="route-rating-options">{[1, 2, 3, 4, 5].map(value =>
             <label key={value}><input type="radio" name={key} value={value} required /><span>{value}</span></label>
           )}</div>
+          <div className="route-rating-endpoints" id={`route-rating-${key}-scale`}><span>1 — {low}</span><span>5 — {high}</span></div>
         </fieldset>)}
         <label>Комментарий — по желанию<textarea name="comment" maxLength={2000} rows={3} placeholder="Что было удобно, а что стоит улучшить? Не указывай ФИО и контакты." /></label>
       </fieldset>
