@@ -119,3 +119,6 @@ compose restart worker
 compose exec -T worker node --experimental-strip-types scripts/worker-health.ts
 [[ $(compose exec -T postgres psql -X -qAt -U vector -d vector_dr_target -c "SELECT status FROM generation_jobs WHERE id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'") == completed ]]
 printf 'Compose smoke passed: five services, isolated recovery, pending migrations, catalog, frontend proxy and worker restart.\n'
+if [[ ${VECTOR_RUN_MIXED_PERF:-false} == true ]]; then
+  node --experimental-strip-types infrastructure/performance-mixed-stand.mjs
+fi

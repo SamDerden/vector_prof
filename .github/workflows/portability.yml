@@ -48,4 +48,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends age
       - name: Build, back up, restore and start all services
+        env:
+          VECTOR_RUN_MIXED_PERF: 'true'
         run: infrastructure/test-compose.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: isolated-mixed-load
+          path: test-results/mixed-load
+          if-no-files-found: warn
