@@ -46,7 +46,16 @@ test("T-07 a shared program and a trial stay in sync across professions and the 
   await expect(unified.getByRole("heading",{name:"Вторая учебная профпроба",exact:true})).toBeVisible();
   await expect(unified.getByText(first.title,{exact:true})).toBeVisible();
   await expect(unified.getByText(second.title,{exact:true})).toBeVisible();
+  await page.locator(".vector-journey-stage-list > div").nth(2).getByRole("button").first().click();
+  const skills = page.locator("#route-stage-2");
+  const savedCourse = skills.locator('a[href^="#route-item-"]').filter({hasText:"Учебный кружок"});
+  await expect(savedCourse).toBeVisible();
+  await expect(skills).toContainText("Запланировано");
+  await expect(skills).toContainText("Выполнено: 0 из 1");
+  await savedCourse.click();
+  await expect(unified.locator('article[id^="route-item-"]').filter({hasText:"Учебный кружок"})).toBeVisible();
   await unified.getByRole("combobox",{name:"Статус: Учебный кружок"}).selectOption("done");
+  await expect(skills).toContainText("Выполнено: 1 из 1");
   await expect(unified.getByRole("combobox",{name:"Статус: Учебный кружок"})).toHaveValue("done");
   await expect(unified.locator("article").filter({hasText:"Учебный кружок"})).toContainText("Выполнено: 08.12.2026");
   await unified.getByRole("combobox",{name:"Рефлексия: Учебный кружок"}).selectOption("useful");
