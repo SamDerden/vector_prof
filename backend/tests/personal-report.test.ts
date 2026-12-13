@@ -295,7 +295,7 @@ test("a route without created_at does not guess the latest recommendation", asyn
   assert.match(report, /Сохранённой рекомендации для этой сессии нет/);
 });
 
-test("saved self-guided steps keep ids, age band and survive a missing catalog entry on reread", async () => {
+test("saved self-guided steps keep their age band and show unavailable entries without internal IDs", async () => {
   const catalog = selfGuidedCatalog();
   assert.ok(catalog.steps.length >= 1);
   const step = catalog.steps[0]!;
@@ -333,7 +333,9 @@ test("saved self-guided steps keep ids, age band and survive a missing catalog e
   const senior = await read(10);
   assert.equal(middle.saved.some((item) => item.kind === "step" && item.label === step.title && item.detail === step.grade_5_8_task), true);
   assert.equal(senior.saved.some((item) => item.kind === "step" && item.label === step.title && item.detail === step.grade_9_11_task), true);
-  assert.equal(middle.saved.some((item) => item.label.includes("step_missing")), true);
+  assert.equal(middle.saved.length, savedIds.length);
+  assert.equal(middle.saved.some((item) => item.label === "Сохранённая возможность пока недоступна"), true);
+  assert.equal(middle.saved.some((item) => item.label.includes("step_missing") || item.label.includes("trial_184")), false);
   assert.equal(senior.saved.map((item) => item.label).join("|"), middle.saved.map((item) => item.label).join("|"));
 });
 

@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { generationCapacity, approximateQueueWait } from "../lib/generation-capacity.ts";
 
-test("базовая ёмкость: 20 выполняются и 180 ожидают; бюджет не увеличен", () => {
+test("базовая ёмкость составляет 20 выполняющихся и 30 ожидающих задач", () => {
   const cfg = generationCapacity({});
   assert.equal(cfg.concurrency, 20);
-  assert.equal(cfg.queueLimit, 180);
+  assert.equal(cfg.queueLimit, 30);
   assert.equal(cfg.globalPerMinute, 120);
   assert.equal(cfg.dailyPipelineBudget, 500);
 });
@@ -21,7 +21,7 @@ test("увеличение параллельности и суточного б
 test("ошибки в переменных не приводят к неограниченной очереди", () => {
   const cfg = generationCapacity({ GENERATION_QUEUE_LIMIT: "NaN", GENERATION_CONCURRENCY: "999999",
     GENERATION_GLOBAL_PER_MINUTE: "-1" });
-  assert.equal(cfg.queueLimit, 180);
+  assert.equal(cfg.queueLimit, 30);
   assert.equal(cfg.concurrency, 20);
   assert.equal(cfg.globalPerMinute, 120);
   assert.equal(generationCapacity({ GENERATION_QUEUE_LIMIT: "170" }).queueLimit, 170);

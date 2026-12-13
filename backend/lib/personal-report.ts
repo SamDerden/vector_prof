@@ -463,7 +463,7 @@ export async function loadPersonalReportModel(
     const legacy = program || trial || step ? {} : await legacySaved(query, id);
     if (program || id.startsWith("program:")) {
       const url = httpUrl(program?.organization?.website ?? legacy.url);
-      add({ kind: "program", label: program?.name ?? legacy.title ?? `Сохранённая программа: ${id}`, url });
+      add({ kind: "program", label: program?.name ?? legacy.title ?? "Сохранённая программа пока недоступна", url });
       continue;
     }
     if (trial) {
@@ -481,10 +481,10 @@ export async function loadPersonalReportModel(
       continue;
     }
     if (/^trial_\d{3,4}$/i.test(key)) {
-      add({ kind: "trial", label: legacy.title ?? `Сохранённая проба: ${id}`, url: httpUrl(legacy.url) });
+      add({ kind: "trial", label: legacy.title ?? "Сохранённая проба пока недоступна", url: httpUrl(legacy.url) });
       continue;
     }
-    add({ kind: "other", label: legacy.title ?? `Сохранённая возможность: ${id}`, url: httpUrl(legacy.url) });
+    add({ kind: "other", label: legacy.title ?? "Сохранённая возможность пока недоступна", url: httpUrl(legacy.url) });
   }
   const routeSkills = tier === "middle" || tier === "senior"
     ? (profession?.skills ?? []).map((skill) => skill.name).filter((name) => name.trim()).slice(0, 3)
@@ -496,7 +496,7 @@ export async function loadPersonalReportModel(
     municipality: typeof route.municipality === "string" && route.municipality.trim() ? route.municipality : null,
     professionTitle: typeof route.profession_title === "string" && route.profession_title
       ? route.profession_title
-      : profession?.name ?? (typeof route.profession_key === "string" ? route.profession_key : null),
+      : profession?.name ?? null,
     completed: Array.isArray(route.completed) ? route.completed.map(Number).filter((step) => Number.isInteger(step)) : [],
     saved,
     diagnostic: diagnosticRow

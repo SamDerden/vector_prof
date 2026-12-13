@@ -49,22 +49,24 @@ WHERE id = $1 AND status = 'sending'`;
 export const OWNED_ROUTE_SQL = `SELECT r.*, p.school_grade, p.municipality,
   pr.title AS profession_title, selected.unified_saved_ids,
   snapshot.snapshot_version, snapshot.snapshot_updated_at,
-  s.education_route_progress
+  plan.progress AS education_route_progress
 FROM education_routes r
 JOIN sessions s ON s.id = r.session_id
+JOIN personal_routes membership ON membership.session_id = s.id
+JOIN personal_route_plans plan ON plan.id = membership.plan_id AND plan.account_id = s.account_id
 LEFT JOIN profiles p ON p.session_id = s.id
 LEFT JOIN professions pr ON pr.id::text = r.profession_key
 LEFT JOIN LATERAL (
   SELECT COALESCE(array_agg(item.saved_id ORDER BY er.created_at, er.id, item.position), ARRAY[]::text[]) AS unified_saved_ids
-  FROM personal_route_selections item JOIN education_routes er ON er.id=item.source_route_id
-  WHERE item.session_id=r.session_id AND
-    (SELECT MAX(d.submitted_at) FROM diagnostics d WHERE d.session_id=er.session_id AND d.submitted_at<=er.created_at)
-    IS NOT DISTINCT FROM
-    (SELECT MAX(d.submitted_at) FROM diagnostics d WHERE d.session_id=r.session_id AND d.submitted_at<=r.created_at)
+  FROM personal_routes member
+  JOIN personal_route_selections item ON item.session_id = member.session_id
+  JOIN education_routes er ON er.id = item.source_route_id
+  WHERE member.plan_id = plan.id
 ) selected ON true
 LEFT JOIN LATERAL (
   SELECT SUM(er.version)::bigint AS snapshot_version, MAX(er.updated_at) AS snapshot_updated_at
-  FROM education_routes er WHERE er.session_id=r.session_id
+  FROM personal_routes member JOIN education_routes er ON er.session_id = member.session_id
+  WHERE member.plan_id = plan.id
 ) snapshot ON true
 WHERE r.id = $1 AND s.account_id = $2`;
 

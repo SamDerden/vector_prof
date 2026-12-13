@@ -401,10 +401,10 @@ test("FE-09: картинки идут через next/image, оптимизат
 test("Профпробы сохраняются в маршруте, а не только в состоянии компонента", () => {
   const opportunities = readFileSync(new URL("../app/OpportunityBrowser.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(page, /setPlannedTrials/);
-  assert.match(page, /saved=\{routeSaved\} onSave=\{routeSessionId\?toggleRouteSaved:undefined\}/);
+  assert.match(page, /saved=\{visibleRouteSaved\} onSave=\{routeSessionId\?toggleRouteSaved:undefined\}/);
   assert.match(opportunities, /const id = String\(trial\.id\);\s*const selected = saved\.includes\(id\)/);
   assert.match(opportunities, /onClick=\{\(\) => onSave\?\.\(id\)\}/);
   assert.match(page, /toggleRouteSaved\(String\(selectedTrial\.id\)\)/);
-  assert.match(page, /routeSaved\.includes\(String\(selectedTrial\.id\)\)/);
-  assert.match(page, /function toggleRouteSaved\(id:string\)[^\n]*writeLocalRoute[^\n]*rememberRoute\(\)/);
+  assert.match(page, /visibleRouteSaved\.includes\(String\(selectedTrial\.id\)\)/);
+  assert.match(page, /function toggleRouteSaved\(id: string\)[\s\S]*?writeLocalRoute[\s\S]*?rememberRoute\(\)/);
 });

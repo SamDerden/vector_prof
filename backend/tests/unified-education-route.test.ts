@@ -14,9 +14,9 @@ test("the canonical plan deduplicates program aliases while preserving sources",
     row("prof_003",["trial_9999"],4),
   ];
   const result = await readUnifiedRoute(async (sql,params)=>{
-    assert.match(sql,/FROM personal_routes plan/);
-    assert.match(sql,/WHERE plan\.session_id = \$1/);
-    assert.deepEqual(params,[SESSION]);
+    assert.match(sql,/JOIN personal_routes member ON member\.plan_id = plan\.id/);
+    assert.match(sql,/viewer\.account_id IS NOT DISTINCT FROM \$2::uuid/);
+    assert.deepEqual(params,[SESSION,null]);
     return {rows:data};
   },SESSION);
   assert.equal(result.length,4);

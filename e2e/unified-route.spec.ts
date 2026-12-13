@@ -1,8 +1,8 @@
 import {expect,test} from "@playwright/test";
 import {categories,first,second,fixture,goCategory} from "./navigation-fixture";
 
-test("T-07 read projection: program from A and trial from B appear together in the route",async({page,baseURL})=>{
-  const secondWithTrial={...second,trials:[{id:"trial_002",title:"Вторая учебная профпроба",description:"Синтетическая проба"}]};
+test("T-07 a shared program and a trial stay in sync across professions and the plan",async({page,baseURL})=>{
+  const secondWithTrial={...second,programs:[first.programs[0]],trials:[{id:"trial_002",title:"Вторая учебная профпроба",description:"Синтетическая проба"}]};
   await page.route("**/api/session",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({recommendation:{summary:"Синтетический профиль",hypotheses:[first,secondWithTrial],interestTags:["техника"],activities:[]}})}));
   const {routes}=await fixture(page,baseURL!,10);
   const progressByKey=new Map<string,{status:string;reflection:string|null;completedAt:string|null;updatedAt:string|null}>();
@@ -34,6 +34,9 @@ test("T-07 read projection: program from A and trial from B appear together in t
   await page.getByRole("button",{name:"← К профессии",exact:true}).click();
   await page.getByRole("button",{name:"← Все гипотезы",exact:true}).click();
   await page.locator(".vector-direction").filter({hasText:second.title}).getByRole("button",{name:"Изучить профессию"}).click();
+  await page.locator(".vector-profession-category-grid").getByRole("button",{name:/Кружки и курсы/}).click();
+  await expect(page.getByRole("button",{name:/Сохранено в план/})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"← К профессии",exact:true}).click();
   await page.locator(".vector-profession-category-grid").getByRole("button",{name:/Профессиональные пробы/}).click();
   await page.getByRole("button",{name:"Сохранить в план",exact:true}).click();
   await expect.poll(()=>routes.get("prof_002")?.saved).toEqual(["trial_002"]);
@@ -53,4 +56,7 @@ test("T-07 read projection: program from A and trial from B appear together in t
   await expect(unified.getByRole("heading",{name:"Учебный кружок",exact:true})).toHaveCount(0);
   await expect(unified.getByRole("heading",{name:"Вторая учебная профпроба",exact:true})).toBeVisible();
   await expect.poll(()=>routes.get("prof_002")?.saved).toEqual(["trial_002"]);
+  await page.getByRole("button",{name:"К профессии",exact:true}).click();
+  await page.locator(".vector-profession-category-grid").getByRole("button",{name:/Кружки и курсы/}).click();
+  await expect(page.getByRole("button",{name:"Сохранить в план",exact:true})).toHaveAttribute("aria-pressed","false");
 });
