@@ -60,6 +60,16 @@ test("T-07 a shared program and a trial stay in sync across professions and the 
   await expect(unified.locator("article").filter({hasText:"Учебный кружок"})).toContainText("Выполнено: 08.12.2026");
   await unified.getByRole("combobox",{name:"Рефлексия: Учебный кружок"}).selectOption("useful");
   await expect(unified.getByRole("combobox",{name:"Рефлексия: Учебный кружок"})).toHaveValue("useful");
+  await page.locator(".vector-journey-stage-list > div").nth(3).getByRole("button").first().click();
+  const experience = page.locator("#route-stage-3");
+  await expect(experience).toContainText("Учебный кружок");
+  await expect(experience).toContainText("Полезно");
+  await expect(experience).not.toContainText("Вторая учебная профпроба");
+  await page.locator(".vector-journey-stage-list > div").nth(4).getByRole("button").first().click();
+  const choice = page.locator("#route-stage-4");
+  await expect(choice).toContainText(first.title);
+  await expect(choice).toContainText("Выполнено действий: 1. Полезных по твоей оценке: 1.");
+  await expect(choice.getByRole("button",{name:"Посмотреть колледжи и вузы"})).toBeVisible();
   await unified.locator("article").filter({hasText:"Учебный кружок"}).getByRole("button",{name:"Убрать из общего маршрута"}).click();
   await expect.poll(()=>routes.get("prof_001")?.saved).toEqual([]);
   await expect(unified.getByRole("heading",{name:"Учебный кружок",exact:true})).toHaveCount(0);
