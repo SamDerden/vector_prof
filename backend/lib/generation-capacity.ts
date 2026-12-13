@@ -14,7 +14,7 @@ export function generationCapacity(env: NodeJS.ProcessEnv = process.env): Genera
   const daily = boundedGenerationInteger(env, "GENERATION_DAILY_BUDGET", 500, 1, 10000);
   return {
     concurrency: env.GENERATION_GATEWAY_CAPACITY_VERIFIED === "true" ? requested : Math.min(requested, 20),
-    queueLimit: boundedGenerationInteger(env, "GENERATION_QUEUE_LIMIT", 30, 0, 500),
+    queueLimit: boundedGenerationInteger(env, "GENERATION_QUEUE_LIMIT", 180, 0, 500),
     globalPerMinute: boundedGenerationInteger(env, "GENERATION_GLOBAL_PER_MINUTE", 120, 1, 1000),
     sessionPerMinute: boundedGenerationInteger(env, "GENERATION_SESSION_PER_MINUTE", 5, 1, 20),
     dailyPipelineBudget: env.GENERATION_GATEWAY_BUDGET_VERIFIED === "true" ? daily : Math.min(daily, 500),

@@ -4,13 +4,13 @@ import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { enqueueGenerationJob, READ_JOB_SQL } from '../lib/generation-jobs.ts';
-test('PGlite admission: 20 running + 30 waiting by default; overflow rejected; refresh reuses the stored job',async t=>{
+test('PGlite admission: 20 running + 180 waiting by default; overflow rejected; refresh reuses the stored job',async t=>{
  const previousLimit=process.env.GENERATION_QUEUE_LIMIT;
  delete process.env.GENERATION_QUEUE_LIMIT;
  t.after(()=>{
   if(previousLimit!==undefined)process.env.GENERATION_QUEUE_LIMIT=previousLimit;
  });
- const waiting=30;
+ const waiting=180;
  const db=new PGlite();
  const query=async(sql:string,args:unknown[]=[])=>{const r=await db.query<Record<string,unknown>>(sql,args);return {rows:r.rows,rowCount:r.affectedRows??r.rows.length};};
  try {
