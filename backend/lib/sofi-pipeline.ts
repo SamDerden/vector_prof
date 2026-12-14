@@ -153,7 +153,7 @@ export async function runSofiPipeline(
     configVersion
   );
   const cached = getFromCache(cacheKey);
-  if (!audit && isSofiResult(cached)) {
+  if (!audit && isSofiResult(cached) && (tier === "1-4" || (cached.hypotheses?.length ?? 0) > 0)) {
     const diagnostics=cached.generation?.diagnostics;
     return diagnostics && cached.generation ? {...cached, generation:{...cached.generation, diagnostics:{...diagnostics,cacheHit:true,requests:0,responses:0,validationErrors:0,lastRequestError:null,reportedTokens:null,usageComplete:false,reportedCostUsd:null,costComplete:false,embeddingDurationMs:retrieval.embeddingDurationMs??null,pipelineDurationMs:Date.now()-pipelineStartedAt}}} : cached;
   }
@@ -412,6 +412,26 @@ export async function runSofiPipeline(
     }
   }
 
+  // A structurally valid but empty LLM result is not a successful recommendation
+  // if the evidence-backed retrieval path can supply actual catalog hypotheses.
+  // Never invent IDs to meet a target count; a genuine no_match stays explicit.
+  if (tier !== "1-4" && mode === "llm" && (result.hypotheses?.length ?? 0) === 0) {
+    const fallback = await buildFallbackResponse({ dossier, retrieval, ctx: postprocessContext, catalogVersion });
+    if (fallback.hypotheses.length > 0 || fallback.status === "fallback") {
+      result = fallback;
+      mode = "retrieval_only";
+      fallbackReason = "validation";
+      audit?.onGeneration?.({ status: "fallback", reason: "empty_professional_result" });
+      console.warn("[AI] empty professional result; evidence-backed fallback", { tier, hypotheses: fallback.hypotheses.length });
+    } else {
+      result = { ...result, status: fallback.status, summary: fallback.summary, next_step: fallback.next_step };
+    }
+  }
+  if (tier !== "1-4" && (result.hypotheses?.length ?? 0) === 0 &&
+      result.status !== "low_signal" && result.status !== "no_match") {
+    throw new Error("Empty professional result without an explicit no-match status");
+  }
+
   // Preserve the ZIP elementary.ts evidence threshold and explicit trial mappings.
   // The LLM writes age-friendly explanations, not the final catalog ID selection.
   if (elementary && signalAnswers.length >= agePolicy.min_signal_answers) {
@@ -446,7 +466,7 @@ export async function runSofiPipeline(
   };
   // Do not cache degraded retrieval-only responses: a transient gateway outage
   // must not keep masking a recovered LLM or semantic retrieval service.
-  if (!audit && mode === "llm" && retrieval.mode === "semantic") {
+  if (!audit && mode === "llm" && retrieval.mode === "semantic" && (tier === "1-4" || (result.hypotheses?.length ?? 0) > 0)) {
     setCache(cacheKey, result);
   }
   return result;

@@ -201,3 +201,37 @@ test("duplicate model recommendations are not accepted as five; only validated d
   await assert.rejects(generateValidatedResponse({async chat(){return {text:JSON.stringify({...repeated,hypotheses:[...unique.slice(0,4),invalid]}),latencyMs:1};}},[],ctx,Date.now()+10000),/LLM_VALIDATION_FAILED/);
  }
 });
+
+
+test("one supported candidate still triggers reconsideration of an empty senior result", async () => {
+  const ctx = { ...context, answerRefs: new Set(["A1", "A2"]) };
+  const full = { ...payload, path_note: "", industries: [], hypotheses: [{ ...payload.hypotheses[0], activity_links: [], trial_ids: [], program_ids: [] }] };
+  let calls = 0;
+  const result = await generateValidatedResponse({ async chat() {
+    calls++; return { text: JSON.stringify(calls === 1 ? { ...full, status: "no_match", hypotheses: [] } : full), latencyMs: 1 };
+  } }, [], ctx, Date.now() + 10000);
+  assert.equal(calls, 2);
+  assert.ok("hypotheses" in result.validation.data);
+  assert.equal(result.validation.data.hypotheses.length, 1);
+});
+
+test("persistent empty senior model result falls back to actual evidence-backed candidates", async () => {
+  const prepared = prepareSofiInput({
+    profile: { schoolGrade: 9, municipality: "Екатеринбург" },
+    diagnosticAnswers: [
+      { questionId: "future_direction", answer: "Хочу проектировать механизмы, ремонтировать станки и разбираться в оборудовании" },
+      { questionId: "tasks", answer: "Хочу попробовать реальную задачу и обсудить, что получилось" },
+    ],
+  });
+  const expected = await runSofiPipeline({ prepared, professions: [] }, { retrievalOnly: true });
+  assert.ok((expected.hypotheses?.length ?? 0) > 0, "fixture must have catalog-backed matches");
+  let calls = 0;
+  const empty = { ...payload, path_note: "", industries: [], status: "no_match", hypotheses: [] };
+  const result = await runSofiPipeline({ prepared, professions: [] }, { client: { async chat() {
+    calls++; return { text: JSON.stringify(empty), latencyMs: 1 };
+  } } });
+  assert.equal(calls, 2);
+  assert.equal(result.generation?.mode, "retrieval_only");
+  assert.equal(result.generation?.diagnostics?.fallbackReason, "validation");
+  assert.deepEqual(result.hypotheses, expected.hypotheses);
+});

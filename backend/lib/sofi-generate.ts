@@ -773,6 +773,23 @@ async function finishOwnedGeneration(source: {
           mapping: item.mapping,
         }];
       });
+  // Do not complete or persist a technically empty professional recommendation.
+  // A genuine low_signal/no_match remains an explicit, age-appropriate outcome.
+  if (!junior && hypotheses.length === 0 &&
+      ((sofiResult.hypotheses?.length ?? 0) > 0 || sofiResult.status === "ok" || sofiResult.status === "fallback")) {
+    console.error("[Sofi mapping] empty professional result; refusing to persist");
+    if (ownedJob && ownFailure && ownedJob.lockedBy) {
+      const failed = await failGenerationJob(input.deps.query, {
+        jobId: ownedJob.id, sessionId: input.sessionId, errorCode: "pipeline_failed",
+        stageTimings: { pipeline: { durationMs: pipelineDurationMs } }, owner: ownedJob.lockedBy,
+      });
+      if ((failed.rowCount ?? failed.rows.length) < 1) {
+        return outcomeForCurrentJob(input.deps, input.sessionId, input.idempotencyKey);
+      }
+    }
+    return { ok: false, status: 502, error: "AI service request failed",
+      details: ownedJob ? { requestId: input.idempotencyKey, jobStatus: "failed", errorCode: "pipeline_failed" } : undefined };
+  }
   const payload = junior
     ? { ...adapted.aiPayload, hypotheses: [] }
     : adapted.aiPayload;
