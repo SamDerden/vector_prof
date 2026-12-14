@@ -400,3 +400,16 @@ test("retrying an open generation restores it without submitting another diagnos
     assert.equal(readGenerationRequest({mode:'own'},store)?.state,'settled');
   } finally { restore(); }
 });
+
+
+test("a saved catalog-only recommendation restores its actual notice without generating again",async()=>{
+ const store=storage([["X-Session-ID",OWN]]);
+ const calls:string[]=[];
+ const restored=await resumeStoredGeneration({mode:"own"},{storage:store,fetchImpl:async(url,init)=>{
+  calls.push(String(url));assert.notEqual(init?.method,"POST");
+  return Response.json({recommendation:{summary:"Сохранено",generation:{mode:"retrieval_only"}}});
+ }});
+ assert.ok(restored&&"result" in restored);
+ assert.match(restored.notice??"",/ответ модели сейчас не использован/);
+ assert.equal(calls.length,1);
+});

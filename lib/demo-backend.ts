@@ -256,7 +256,8 @@ export async function resumeStoredGeneration(
     }
   }
   if (body.recommendation && typeof body.recommendation === "object") {
-    return { result: body.recommendation, notice: null };
+    const saved = presentGeneration(201, body.recommendation, true);
+    if (saved.ok && !saved.pending) return { result: saved.body, notice: saved.notice };
   }
   return null;
 }

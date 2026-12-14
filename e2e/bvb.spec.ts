@@ -12,7 +12,7 @@ for (const grade of [6,7,8,9,10,11]) {
       if(r.method()==="POST"&&u.pathname==="/api/diagnostics/import")uploads++;
     });
     await page.goto("/");
-    await page.locator("main > .hero").getByRole("button",{name:"Начать исследование →"}).click();
+    await page.locator("main > .hero").getByRole("button",{name:"Начать маршрут →"}).click();
     await page.getByRole("button",{name:/Загрузить PDF/}).click();
     await expect(page.locator("#import-grade")).toHaveCount(0);
     const imported=page.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/diagnostics/import");

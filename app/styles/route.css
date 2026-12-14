@@ -1,4 +1,4 @@
-.vector-journey{background:var(--vx-paper);border-radius:var(--vx-radius);padding:18px 18px 28px;color:var(--vx-ink)}
+.vector-journey{background:var(--vx-brand-panel);border-radius:var(--vx-radius);padding:18px 18px 28px;color:var(--vx-ink)}
 .vector-journey-intro{align-self:center;padding:18px 0}
 .vector-journey-eyebrow{display:inline-block;background:#ffffffb8;padding:10px 18px;border-radius:25px;box-shadow:0 4px 12px #7384be33;font-weight:750}
 .vector-journey-intro h1{font-size:clamp(26px,3vw,43px);line-height:1.1;margin:15px 0 10px;color:#111644}
@@ -175,7 +175,7 @@
   border-radius:var(--vx-radius);
 }
 
-.vector-journey-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, .75fr); align-items: center; gap: var(--vx-space); border-radius: var(--vx-radius); background: var(--vx-accent-soft); padding: var(--vx-space); margin-bottom: 16px; }
+.vector-journey-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, .75fr); align-items: center; gap: var(--vx-space); border-radius: var(--vx-radius); background: var(--vx-brand-hero); padding: var(--vx-space); margin-bottom: 16px; }
 .vector-journey-intro h1 { margin: 8px 0; font-size: clamp(1.7rem, 3.65vw, 3.4rem); line-height: 1.07; letter-spacing: -.045em; overflow-wrap: anywhere; }
 .vector-journey-intro p { margin: 8px 0; color: var(--vx-muted); max-width: 52ch; }
 .vector-journey-art { width: 100%; max-height: 280px; object-fit: cover; border-radius: var(--vx-radius-small); }
