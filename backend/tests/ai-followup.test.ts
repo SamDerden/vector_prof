@@ -166,3 +166,23 @@ test("supported full dossier retries honest no_match and corrects inconsistent l
  const confirmed=await generateValidatedResponse({async chat(){calls++;return {text:JSON.stringify(noMatch),latencyMs:1};}},[],ctx,Date.now()+10000);
  assert.equal(calls,2);assert.equal(confirmed.validation.data.status,"no_match");
 });
+
+test("live false_low_signal metadata is reconciled only after correction and full validation",async()=>{
+ const ctx:ValidationContext={...context,answerRefs:new Set(["A1","A2"])};
+ const answer={...payload,industries:[],path_note:"",status:"low_signal",hypotheses:[{...payload.hypotheses[0],activity_links:[],trial_ids:[],program_ids:[]}]};
+ let calls=0;
+ const result=await generateValidatedResponse({async chat(messages){calls++;assert.ok(messages.some(m=>m.role==="system"&&m.content.includes("status low_signal запрещён")));return {text:JSON.stringify(answer),latencyMs:1};}},[],ctx,Date.now()+10000);
+ assert.equal(calls,2);assert.equal(result.validation.data.status,"ok");assert.equal(result.sanitized,true);
+ assert.ok("hypotheses" in result.validation.data);assert.deepEqual(result.validation.data.hypotheses,answer.hypotheses);
+ for(const invalid of [{...answer,hypotheses:[{...answer.hypotheses[0],evidence_refs:["A99"]}]},{...answer,summary:"Недостаточно данных для рекомендаций."},{...answer,hypotheses:[]}]){
+  await assert.rejects(generateValidatedResponse({async chat(){return {text:JSON.stringify(invalid),latencyMs:1};}},[],ctx,Date.now()+10000),/LLM_VALIDATION_FAILED/);
+ }
+});
+test("junior runtime contract treats industries rather than empty profession candidates as the target",async()=>{
+ const ctx:ValidationContext={...context,tier:"1-4",answerRefs:new Set(["A1","A2"]),candidateProfessionIds:new Set(),industryEvidenceRefs:{ind_001:new Set(["A1"])}};
+ const answer={schema_version:"1.0.0",status:"low_signal",summary:"Тебе интересно изучать природу.",interest_tags:[{industry_id:"ind_001",tag:"Природа",why:"Тебе нравится наблюдать за растениями.",evidence_refs:["A1"]}],activity_ids:[],next_step:"Рассмотри растения рядом с домом.",warnings:[]};
+ const result=await generateValidatedResponse({async chat(messages){assert.ok(messages.some(m=>m.role==="system"&&m.content.includes("Пустой candidates для младших — норма")));return {text:JSON.stringify(answer),latencyMs:1};}},[],ctx,Date.now()+10000);
+ assert.equal(result.validation.data.status,"ok");assert.equal(result.sanitized,true);
+ assert.ok("interest_tags" in result.validation.data);assert.deepEqual(result.validation.data.interest_tags,answer.interest_tags);
+ await assert.rejects(generateValidatedResponse({async chat(){return {text:JSON.stringify({...answer,interest_tags:[{...answer.interest_tags[0],evidence_refs:["A2"]}]}),latencyMs:1};}},[],ctx,Date.now()+10000),/LLM_VALIDATION_FAILED/);
+});

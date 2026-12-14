@@ -60,6 +60,34 @@ function dropInvalidOptionalSections(raw: string, errors: string[]): string {
   return JSON.stringify(data);
 }
 
+
+function runtimeStatusContract(context: ValidationContext): string {
+  const policy = agePolicy.tiers.find(tier => tier.id === context.tier)!;
+  const enough = context.answerRefs.size >= agePolicy.min_signal_answers;
+  return [
+    "ОБЯЗАТЕЛЬНЫЙ КОНТРАКТ СЕРВЕРА. Сигнал уже посчитан сервером, не пересчитывай его.",
+    enough ? "Значимых ответов достаточно. status low_signal запрещён." : "Значимых ответов недостаточно; не придумывай рекомендации.",
+    "Если возвращаешь хотя бы одну обоснованную рекомендацию, status должен быть ok. При no_match и low_signal списки рекомендаций пусты.",
+    context.tier === "1-4" ? "Пустой candidates для младших — норма, не причина no_match: выбирай подтверждённые industries. Используй только evidence_refs конкретного направления." : "Используй только кандидатов и их подтверждающие evidence_refs.",
+    `Пиши короткими отдельными предложениями: целевой предел ${Math.max(4,policy.max_sentence_words-2)} слов, абсолютный предел ${policy.max_sentence_words}. Не используй цифры в тексте.`,
+  ].join("\n");
+}
+
+// Correct only contradictory status metadata, never fabricate hypotheses or
+// evidence. This is eligible only after the existing model correction attempt,
+// and must still pass every original validation rule before acceptance.
+function reconcileReturnedStatus(raw: string, context: ValidationContext): string {
+  if (context.answerRefs.size < agePolicy.min_signal_answers) return raw;
+  try {
+    const data = JSON.parse(extractJson(raw));
+    const items = context.tier === "1-4" ? data?.interest_tags : data?.hypotheses;
+    if (data?.status !== "low_signal" || !Array.isArray(items) || items.length === 0) return raw;
+    // Do not contradict the model's actual prose when it asserts insufficient answers.
+    if ([data.summary,data.next_step].some(v=>typeof v==="string" && /(?:недостаточно|мало|не хватает|слишком мало).{0,35}(?:ответ|данн|сведен|информац)|(?:ответ|данн|сведен|информац).{0,35}(?:недостаточ|не хватает|слишком мало)/iu.test(v))) return raw;
+    return JSON.stringify({...data,status:"ok"});
+  } catch { return raw; }
+}
+
 function elementaryCorrectionContract(context: ValidationContext) {
   const policy = agePolicy.tiers.find(tier => tier.id === "1-4")!;
   return {
@@ -86,7 +114,9 @@ export async function generateValidatedResponse(
   calls: GenerationCall[];
   sanitized: boolean;
 }> {
-  let correctionMessages = messages;
+  const statusContract = runtimeStatusContract(context);
+  const baseMessages: ChatMessage[] = [{role:"system",content:statusContract}, ...messages];
+  let correctionMessages = baseMessages;
   let lastErrors: string[] = [];
   const calls: GenerationCall[] = [];
   const responseFormat = getRecommendationResponseFormat(context.tier);
@@ -161,6 +191,18 @@ export async function generateValidatedResponse(
       finishReason: response.finishReason, errors: validation.success ? [] : validation.errors });
 
     let responseTextForCorrection = cleaned;
+    if (!validation.success && attempt === 2) {
+      const reconciled = reconcileReturnedStatus(cleaned, context);
+      if (reconciled !== cleaned) {
+        const checked = validateResponse(reconciled, context);
+        if (checked.success) { accept(checked,true,attempt); return finish(attempt); }
+        // Digit cleanup may be used, but only followed by complete validation.
+        if (checked.errors.every(error=>error.includes("содержит цифры"))) {
+          const repaired = validateResponse(softSanitizeResponse(reconciled, context),context);
+          if (repaired.success) { accept(repaired,true,attempt); return finish(attempt); }
+        }
+      }
+    }
     const shortMessage = "Повторно проверь переданные ответы и evidence_refs каждой профессии. Если связь подтверждается, дополни ответ уникальными обоснованными профессиями из кандидатов до пяти и status ok. Если подходящих профессий действительно нет, сохрани no_match. Не выдумывай недостающие варианты.";
     let errorsForCorrection: string[];
     if (validation.success) {
@@ -217,11 +259,11 @@ export async function generateValidatedResponse(
           ". Удали цифры и любые числовые значения из всех текстовых полей, сократи каждое предложение до возрастного лимита, добавь warning related_trial_warning при смежном пути. Используй только allowed_ids; industry_id должен соответствовать профессии. Сохрани обязательные поля.",
       };
       correctionMessages = [
-        ...messages,
+        ...baseMessages,
         { role: "assistant", content: responseTextForCorrection },
         {
           role: "user",
-          content: JSON.stringify({ validation_errors: lastErrors, ...contract }),
+          content: JSON.stringify({ validation_errors: lastErrors, ...contract, server_status_contract:statusContract }),
         },
       ];
     }
