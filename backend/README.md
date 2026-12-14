@@ -138,6 +138,9 @@ curl -X POST http://localhost:3000/api/clarification/submit \
 
 Нужны `AI_API_BASE_URL`, `AI_API_KEY`, `AI_MODEL` в `.env.local` и сохранённая диагностика.
 
+Для корпоративного LiteLLM базовый URL — `https://litellmru.ds-hub-cf.ru` **без `/v1`** и без суффикса endpoint. Backend и Worker используют этот же адрес. Клиент `gatewayEndpoint` добавляет `/chat/completions` для GigaChat-3-Lightning или `/embeddings` для EmbeddingsGigaR; итоговые URL не содержат `/v1`. `LLM_BASE_URL`, если задан, имеет приоритет над `AI_API_BASE_URL`: не оставляйте там старый адрес. Ключ передаётся только через серверный секрет.
+
+
 ```bash
 curl -X POST http://localhost:3000/api/recommendations/generate \
   -H "Content-Type: application/json" \

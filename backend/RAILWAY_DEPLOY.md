@@ -21,6 +21,12 @@ CLI должен быть связан с утверждённым проект�
 
 После запуска сравните deployment ID, source SHA и статус `SUCCESS`. Публичный workflow **Navigation regression and deployment smoke** принимает HTTPS-origin и SHA текущего запуска. Для периодического read-only smoke переменная GitHub Actions `VECTOR_PRODUCTION_URL` указывает на согласованное публичное окружение. Пока она не задана, CI прогоняет изолированное E2E без привязки к домену старого аккаунта.
 
+## Корпоративный AI Gateway
+
+Для корпоративного LiteLLM базовый URL — `https://litellmru.ds-hub-cf.ru` **без `/v1`** и без суффикса endpoint. Backend и Worker используют этот же адрес. Клиент `gatewayEndpoint` добавляет `/chat/completions` для GigaChat-3-Lightning или `/embeddings` для EmbeddingsGigaR; итоговые URL не содержат `/v1`. `LLM_BASE_URL`, если задан, имеет приоритет над `AI_API_BASE_URL`: не оставляйте там старый адрес. Ключ передаётся только через серверный секрет.
+
+В Railway проверьте `AI_API_BASE_URL` и возможный `LLM_BASE_URL` отдельно в Backend и Worker. Секреты не помещайте в Git; проверяйте живые chat и embeddings отдельно от healthcheck. См. [реестр переменных](../docs/deployment-variables.md#шлюз-и-поиск).
+
 ## Синхронизация каталога
 
 Канонический Data Freeze — `backend/data/export/navigator.json`, версия `data_freeze_1_json_v1`. Для уже восстановленной БД используется `npm run db:audit:freeze` с разрешённым доступом на чтение. Импорт `npm run db:sync` требует одобренного плана, копии, подтверждения источника и целевой БД. Сверяйте UUID и внешние ключи по агрегатам и хэшам. Прежние каталоги, AN-04 и неопубликованная часть AN-05 сохраняют собственные правила выдачи.
