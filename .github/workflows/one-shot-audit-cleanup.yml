@@ -1,0 +1,70 @@
+name: One-shot historical audit archive and cleanup
+on:
+  push:
+    branches: ['maintenance/archive-historical-audits-2026-12-14']
+    paths: ['.github/workflows/one-shot-audit-cleanup.yml']
+permissions:
+  contents: write
+  pull-requests: read
+  actions: read
+jobs:
+  archive-and-delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Archive reviewed historical refs and obsolete backup branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "SamDerden/vector_prof"
+          test "$GITHUB_REF" = "refs/heads/maintenance/archive-historical-audits-2026-12-14"
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          initial="41b46305e3338c2d9ad9ad98395a18f4fc6f2674"
+          git merge-base --is-ancestor "$initial" origin/main
+          archive_tag() {
+            local sha="$1" tag="$2" ref="refs/tags/$2" found
+            found="$(git ls-remote --refs origin "$ref" | cut -f1)"
+            if [ -z "$found" ]; then git push origin "$sha:$ref"; fi
+            test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$sha"
+          }
+          # The reviewed audit refs contain historic one-off workflows/scripts, not a release.
+          # Preserve their complete commit trees in archive tags before deleting branches.
+          test "$(git ls-remote --refs origin refs/tags/archive/consolidation-2026-12-14/main-before | cut -f1)" = "$initial"
+          skipped=0
+          deleted=0
+          while read -r sha name; do
+            [ -n "$name" ] || continue
+            current="$(git ls-remote --refs origin "refs/heads/$name" | cut -f1)"
+            if [ "$current" != "$sha" ]; then echo "SKIP moved/missing: $name"; skipped=$((skipped+1)); continue; fi
+            git fetch --no-tags origin "refs/heads/$name"
+            refs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[] | .head.ref, .base.ref')"
+            if grep -Fxq "$name" <<< "$refs"; then echo "SKIP open PR: $name"; skipped=$((skipped+1)); continue; fi
+            encoded="$(jq -rn --arg b "$name" '$b|@uri')"
+            running="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=$encoded&per_page=100" --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
+            if [ "$running" != 0 ]; then echo "SKIP active CI: $name"; skipped=$((skipped+1)); continue; fi
+            archive_tag "$sha" "archive/consolidation-2026-12-14/$name"
+            git push --force-with-lease="refs/heads/$name:$sha" origin ":refs/heads/$name"
+            test -z "$(git ls-remote --refs origin "refs/heads/$name")"
+            echo "DELETED $name $sha"
+            deleted=$((deleted+1))
+          done <<'BRANCHES'
+          3a2892e28768ea1c67a2801785c163cfd085f135 audit/acceptance-review-materials-2026-12-04
+          ab2e1834a2708cf085a50029495e90ef427c8122 audit/live-ai-approved-2026-12-04
+          395a0f078834fd8be2796648d611871f0921293e audit/live-ai-diagnostics-2026-12-04
+          6cacaf2a8d99a7733dfdc89fad2e214375301fe6 audit/live-fallback-three-2026-12-04
+          c39be63ccb5227d42732e20c21bd89fb28f49d49 audit/production-final-2026-12-04
+          bbaa3c79774185af16649708ea65fe47fb3adf74 audit/production-final-readonly-2026-12-04
+          ab9bc2657701d1e47672d24c8b772f345d2eb155 audit/production-readonly-2026-12-04
+          32c860c514605d903027df33a39803caf21558d7 audit/release-acceptance-2026-12-04
+          349e8771d042c0d5f9d35df104fd30c1c2ab3a58 audit/worker-production-2026-12-04
+          41b46305e3338c2d9ad9ad98395a18f4fc6f2674 backup/main-before-consolidation-2026-12-14
+          BRANCHES
+          echo "SUMMARY deleted=$deleted skipped=$skipped"
+          test "$skipped" = 0
+          archive_tag "$GITHUB_SHA" "archive/consolidation-2026-12-14/maintenance-historical-audits"
+          git push --force-with-lease="refs/heads/maintenance/archive-historical-audits-2026-12-14:$GITHUB_SHA" origin ":refs/heads/maintenance/archive-historical-audits-2026-12-14"
