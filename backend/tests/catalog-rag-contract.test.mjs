@@ -1,19 +1,24 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-const graph=JSON.parse(readFileSync(new URL("../data/navigator_full_graph.json",import.meta.url),"utf8"));
+import { validateFreezeEmbeddingIndex } from "../lib/ai/freeze-embedding.ts";
+import { loadRuntimeCatalog } from "../lib/runtime-catalog.ts";
+
+const { origin, catalog } = loadRuntimeCatalog(fileURLToPath(new URL("../", import.meta.url)));
 const index=JSON.parse(readFileSync(new URL("../data/catalog.index.json",import.meta.url),"utf8"));
-const normalized=JSON.parse(readFileSync(new URL("../data/catalog.normalized.json",import.meta.url),"utf8"));
 
-test("RAG index is built for the exact normalized catalog snapshot",()=>{
- assert.equal(index.catalog_version,normalized.version,"Stale index catalog version");
- assert.equal(index.entries.length,normalized.chunks.length,"Missing or extra indexed chunks");
- assert.ok(index.entries.length>0,"Index is empty");
+test("RAG index matches the active Data Freeze snapshot, including chunk text and metadata", () => {
+ assert.equal(origin, "data_freeze_1");
+ assert.equal(index.catalog_version, catalog.version, "Stale index catalog version");
+ assert.equal(index.entries.length, catalog.chunks.length, "Missing or extra indexed chunks");
+ assert.ok(index.entries.length > 0, "Index is empty");
+ assert.deepEqual(validateFreezeEmbeddingIndex(index, catalog), []);
 });
-test("every RAG profession and industry reference belongs to graph v3",()=>{
- const professions=new Set(graph.professions.map(p=>p.profession_id));
- const industries=new Set(graph.industries.map(p=>p.industry_id));
+test("every RAG profession and industry reference belongs to the active catalog", () => {
+ const professions = new Set(catalog.professions.map(profession => profession.profession_id));
+ const industries = new Set(catalog.industries.map(industry => industry.id));
  const unknown=[];
  for(const e of index.entries){
   const p=e.metadata?.profession_id, i=e.metadata?.industry_id;

@@ -77,7 +77,7 @@ jobs:
           set -o pipefail
           mkdir -p /tmp/vector-pg-results
           failed=0
-          for name in account-auth-pg account-delete-catalog bvb-import report-email-pg freeze-profession-sync self-guided-steps; do
+          for name in account-auth-pg account-delete-catalog bvb-import report-email-pg freeze-profession-sync clean-stand self-guided-steps; do
             timeout --kill-after=5s 90s node --experimental-strip-types --import ./tests/register-app-alias.mjs --test --test-timeout=75000 "tests/${name}.integration.test.ts" 2>&1 | tee "/tmp/vector-pg-results/${name}.txt" || failed=1
             grep -q '^# skipped 0$' "/tmp/vector-pg-results/${name}.txt" || failed=1
           done
