@@ -1,0 +1,24 @@
+name: Railway current public domain read-only readiness
+on:
+  push:
+    branches: [qa/railway-auth-live-2026-12-14]
+    paths: [.github/workflows/railway-current-domain-readiness.yml]
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read current public health only
+        run: |
+          node --input-type=module <<'JS'
+          for(const origin of ['https://vector-app.up.railway.app','https://vector-prof-demo-2026.up.railway.app']){
+           try{
+            const r=await fetch(origin+'/api/health',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
+            const p=await r.json().catch(()=>({}));
+            console.log(JSON.stringify({origin,http:r.status,revision:p.revision??null,db:p.database??null,ai:p.aiConfigured??null,registration:p.readiness?.registrationOpen??null,smtp:p.readiness?.smtpConnectivity?.status??null}));
+            if(origin.includes('vector-app.')&&(r.status!==200||p.database!=='connected'))process.exitCode=1;
+           }catch(e){console.log(JSON.stringify({origin,error:e.name}));if(origin.includes('vector-app.'))process.exitCode=1;}
+          }
+          JS
