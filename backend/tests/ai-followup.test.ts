@@ -68,6 +68,39 @@ test("optional metadata repair does not make unsupported evidence valid", async 
   }, [], context, Date.now() + 10000), /LLM_VALIDATION_FAILED.*A99/);
 });
 
+test("a middle-grade correction carries age wording and the profession's exact evidence references", async () => {
+  const middleGradeContext: ValidationContext = { ...context, tier: "5-8", answerRefs: new Set(["A1", "A2"]) };
+  const hypothesis = payload.hypotheses[0];
+  const valid = {
+    schema_version: payload.schema_version, status: "ok", summary: payload.summary,
+    next_step: payload.next_step, warnings: [], industries: [],
+    hypotheses: [{
+      profession_id: hypothesis.profession_id, industry_id: hypothesis.industry_id, why: hypothesis.why,
+      evidence_refs: ["A1"], activity_links: [], match_strength: hypothesis.match_strength,
+      what_to_try: hypothesis.what_to_try, trial_ids: [],
+    }],
+  };
+  const invalid = { ...valid, summary: "Это твои склонности.", hypotheses: [{ ...valid.hypotheses[0], evidence_refs: [] }] };
+  let calls = 0;
+  const result = await generateValidatedResponse({
+    async chat(messages) {
+      if (++calls === 1) {
+        assert.match(messages[0].content, /стоп-слов: .*склонности/);
+        assert.match(messages[0].content, /evidence_refs — непустой массив строк/);
+        return { text: JSON.stringify(invalid), latencyMs: 1 };
+      }
+      const correction = JSON.parse(messages.at(-1)!.content);
+      assert.ok(correction.validation_errors.some((error: string) => error.startsWith("hypotheses.0.evidence_refs:")));
+      assert.ok(correction.forbidden_words.includes("склонности"));
+      assert.deepEqual(correction.allowed_ids.evidence_by_profession.prof_001, ["A1"]);
+      assert.match(correction.instruction, /непустой JSON-массив строк/);
+      return { text: JSON.stringify(valid), latencyMs: 1 };
+    },
+  }, [], middleGradeContext, Date.now() + 10000);
+  assert.equal(calls, 2);
+  assert.deepEqual(result.validation.data, valid);
+});
+
 test("retrieval fallback reports both rejected chat attempts", async () => {
   const prepared = prepareSofiInput({
     profile: { schoolGrade: 9, municipality: "Екатеринбург" },

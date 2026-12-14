@@ -70,7 +70,9 @@ function runtimeStatusContract(context: ValidationContext): string {
     "Если возвращаешь хотя бы одну обоснованную рекомендацию, status должен быть ok. При no_match и low_signal списки рекомендаций пусты.",
     "Каждый profession_id или industry_id в списке рекомендаций должен быть уникальным. Пересчитай уникальные идентификаторы до ответа. Не повторяй одну профессию как альтернативную. Не выдумывай недостающие варианты.",
     context.tier === "1-4" ? "Пустой candidates для младших — норма, не причина no_match: выбирай подтверждённые industries. Используй только evidence_refs конкретного направления." : "Используй только кандидатов и их подтверждающие evidence_refs.",
+    "evidence_refs — непустой массив строк с идентификаторами ответов. Копируй их из переданных данных дословно. Не подставляй текст ответа, объекты или идентификаторы профессий.",
     `Пиши короткими отдельными предложениями: целевой предел ${Math.max(4,policy.max_sentence_words-2)} слов, абсолютный предел ${policy.max_sentence_words}. Не используй цифры в тексте.`,
+    `Переформулируй текст без возрастных стоп-слов: ${validationPatterns.forbidden_words_by_tier[context.tier].join(", ")}.`,
   ].join("\n");
 }
 
@@ -274,10 +276,13 @@ export async function generateValidatedResponse(
           activity_types: [...(context.activityTypes ?? [])],
           evidence_by_profession: Object.fromEntries(Object.entries(context.candidateEvidenceRefs ?? {}).map(([id, refs]) => [id, [...refs]])),
         },
-        instruction:
-          "Исправь ответ. Верни ТОЛЬКО валидный JSON-объект, без markdown, без текста до или после JSON; если исправить невозможно — {}. Ошибки: " +
-          lastErrors.slice(0, 8).join("; ") +
-          ". Удали цифры и любые числовые значения из всех текстовых полей, сократи каждое предложение до возрастного лимита, добавь warning related_trial_warning при смежном пути. Используй только allowed_ids; industry_id должен соответствовать профессии. Сохрани обязательные поля.",
+        forbidden_words: validationPatterns.forbidden_words_by_tier[context.tier],
+        instruction: [
+          "Исправь validation_errors. Верни полный JSON-объект по заданной схеме, без Markdown. Сохрани поля, уже прошедшие проверку.",
+          "Переформулируй нарушающие правила текстовые поля без слов из forbidden_words, цифр и оценок способностей. Соблюдай предел длины предложения для возраста.",
+          "У каждой гипотезы evidence_refs — непустой JSON-массив строк. Скопируй ID из evidence_by_profession для её profession_id. Не меняй корректные ссылки и не придумывай новые.",
+          "Приводи примеры из каталога, используй только разрешённые ID и сохраняй связь industry_id с профессией. При смежной пробе добавь related_trial_warning.",
+        ].join(" "),
       };
       correctionMessages = [
         ...baseMessages,
