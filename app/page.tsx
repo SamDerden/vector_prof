@@ -1,6 +1,6 @@
 "use client";
 import { toggleClarificationChoice } from "../lib/clarification-selection";
-import {useEffect,useRef,useState} from "react";
+import {Fragment,useEffect,useRef,useState} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import VectorLogo from "./VectorLogo";
@@ -32,7 +32,7 @@ import {importPath, parseImportBody} from "@/lib/diagnostics-import";
 
 import {generateDemoWithBackend,fetchDemoStudents,fetchClarificationQuestions,backendGet,generationErrorMessage,generationScreenFromResume,resumeStoredGeneration,type StudentDossier,type ClarificationQuestion,type GenerationQueueUpdate} from "@/lib/demo-backend";
 import {professionKeyFor,adoptStoredServerRoute,persistEducationRoute,readLocalRoute,restoreEducationRoute,routeStorageKey,saveLocalRouteAfterConflict,writeLocalRoute,ROUTE_UNSYNCED_NOTICE,type RouteSyncResult} from "@/lib/education-route";
-import {activityTitles,bandExplanation,gradeBand,GRADE_BANDS,hasActionableRoute,interestLabels,showsEducationPrograms,showsProfessions} from "@/lib/age-view";
+import {bandExplanation,gradeBand,GRADE_BANDS,hasActionableRoute,interestLabels,showsEducationPrograms,showsProfessions} from "@/lib/age-view";
 
 type Option={value:string,label:string,allow_custom_text?:boolean};
 type Q={question_id:string,text:string,type:string,options:Option[],max_selections?:number};
@@ -501,7 +501,46 @@ export default function Home(){
   {view==="results"&&showsProfessions(grade)&&<section className="vector-results">
  <div className="vector-results-hero"><Image src="/assets/mascots/snegurochka/snegurochka_celebrate.png" alt="Снегурочка празднует" width={1182} height={1331} sizes="(max-width: 700px) 45vw, 300px" /><div className="vector-results-intro"><h1>{!showsProfessions(grade)?"Твои интересы":"Мои профессиональные гипотезы"}</h1><p>{result?.summary||"На основе твоих ответов мы подобрали направления, которые могут тебе подойти. Это не окончательный выбор, а старт для исследования и пробы!"}</p>{demoAiNotice&&<p role="status" className="muted">{demoAiNotice}</p>}</div><Image src="/assets/mascots/leshii/leshii_checklist.png" alt="Леший с чек-листом" width={1312} height={1199} sizes="(max-width: 700px) 45vw, 300px" /></div>
  <div className="vector-results-layout"><aside className="vector-profile">{!showsProfessions(grade)?<><h2>◎ Твои интересы</h2><p>Здесь только интересы из ответа. Профессии для 1–4 классов не показываем.</p>{interestLabels(result?.interestTags).length?<div className="vector-direction-tags">{interestLabels(result?.interestTags).map((tag:string)=><span key={tag}>{tag}</span>)}</div>:<p className="muted">Подтверждённые интересы в ответе пока не пришли.</p>}</>:<><h2>◎ Сферы рекомендаций</h2><p>Диаграмма показывает, сколько предложенных профессий относится к каждой сфере. Это не процент совпадения и не оценка способностей.</p>{(()=>{const counts=new Map<string,number>();for(const h of (result?.hypotheses||[])){const name=typeof h.industryName==="string"?h.industryName.trim():"";if(name)counts.set(name,(counts.get(name)||0)+1)}const entries=[...counts.entries()].sort((a,b)=>b[1]-a[1]);const max=Math.max(1,...entries.map(x=>x[1]));return entries.length?<div className="vector-sector-chart" role="img" aria-label="Количество рекомендованных профессий по сферам">{entries.map(([name,count])=><div className="vector-sector-row" key={name}><div className="vector-sector-label"><strong>{name}</strong><span>{count} из {(result?.hypotheses||[]).length}</span></div><div className="vector-sector-track"><span style={{width:`${count/max*100}%`}}/></div></div>)}</div>:<p className="muted">Для диаграммы пока нет подтверждённых данных о сферах профессий. Мы не показываем выдуманные проценты.</p>})()}</>}</aside>
- <div className="vector-directions"><h2>{!showsProfessions(grade)?"Что можно попробовать":"Твои профессиональные гипотезы"}</h2><p className="vector-hypothesis-intro">Сравни, чем занимаются специалисты и что в твоих ответах подсказало это направление.</p>{(result?.hypotheses||[]).length>0&&<button type="button" className="pill outline" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(value=>!value)}>Сохранённые гипотезы ({(result?.hypotheses||[]).filter((h:any)=>savedDirections.includes(String(h.professionId))).length})</button>}{favoritesOnly&&!(result?.hypotheses||[]).some((h:any)=>savedDirections.includes(String(h.professionId)))&&<p role="status">Пока ничего не сохранено. Нажми на сердечко у интересующей гипотезы.</p>}{!showsProfessions(grade)?(activityTitles(result?.activities).length?<div className="vector-direction-list">{activityTitles(result?.activities).map(activity=><article className="vector-direction" key={activity.id}><div className="vector-direction-body"><span className="vector-match">Активность из каталога</span><h3>{activity.title}</h3></div></article>)}</div>:<p className="muted">Пока нет подходящих занятий из каталога. Попробуй вернуться к ответам.</p>):<div className="vector-direction-list">{(result?.hypotheses||[]).filter((h:any)=>!favoritesOnly||savedDirections.includes(String(h.professionId))).map((h:any,i:number)=>{const name=String(h.title||"Направление");const category=/дизайн|твор|креатив|медиа|искус|контент/i.test(name)?"creative":/наук|исслед|био|хим|эколог|медицин/i.test(name)?"science":/програм|цифр|информац|it|айти|технолог|разработ/i.test(name)?"tech":"general";const artwork=professionImage(name,h.catalogProfessionId,h.professionId);const id=String(h.professionId);const saved=savedDirections.includes(id);return <article className="vector-direction" key={name+i}><div className={`vector-direction-art vector-art-${category}`} aria-hidden="true">{artwork?<Image className="vector-profession-image" src={artwork} alt="" fill sizes="(max-width: 600px) 90vw, 320px" />:<span>{category==="tech"?"⌘":category==="creative"?"✦":category==="science"?"⚗":"✧"}</span>}</div><div className="vector-direction-body"><span className="vector-match">{h.industryName||"Профессиональная гипотеза"}</span><h3>{name}</h3><p>{h.reason||"Изучи направление и попробуй подходящие активности."}</p>{Array.isArray(h.tags)&&<div className="vector-direction-tags">{h.tags.map((t:string)=><span key={t}>{t}</span>)}</div>}</div><button className="pill outline" onClick={()=>openProfession(String(h.professionId))}>Изучить профессию →</button><button className={`vector-favorite ${saved?"saved":""}`} aria-label={saved?"Убрать из избранного":"Добавить в избранное"} aria-pressed={saved} onClick={()=>favoriteProfession(id)}>{saved?"♥":"♡"}</button></article>})}</div>}{!showsProfessions(grade)?null:!(result?.hypotheses||[]).length&&<p className="muted">Гипотезы пока не получены. Повтори анализ, чтобы увидеть рекомендации из каталога.</p>}</div></div>
+ <div className="vector-directions">
+   <h2>Твои профессиональные гипотезы</h2>
+   <p className="vector-hypothesis-intro">Сравни, чем занимаются специалисты и что в твоих ответах подсказало это направление.</p>
+   {allRouteHypotheses.length > 0 && <button type="button" className="pill outline" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(value => !value)}>Сохранённые гипотезы ({allRouteHypotheses.filter((h:any) => savedDirections.includes(String(h.professionId))).length})</button>}
+   {favoritesOnly && !allRouteHypotheses.some((h:any) => savedDirections.includes(String(h.professionId))) && <p role="status">Пока ничего не сохранено. Нажми на сердечко у интересующей гипотезы.</p>}
+   <div className="vector-direction-list">
+     {[
+       { label: "Основные гипотезы", items: allRouteHypotheses.slice(0, 3) },
+       { label: "Альтернативные гипотезы", items: allRouteHypotheses.slice(3) },
+     ].map(({ label, items }) => {
+       const visible = items.filter((h:any) => !favoritesOnly || savedDirections.includes(String(h.professionId)));
+       if (!visible.length) return null;
+       return <Fragment key={label}>
+         <h3 className="vector-hypothesis-group">{label}</h3>
+         {visible.map((h:any) => {
+           const name = String(h.title || "Направление");
+           const category = /дизайн|твор|креатив|медиа|искус|контент/i.test(name) ? "creative" : /наук|исслед|био|хим|эколог|медицин/i.test(name) ? "science" : /програм|цифр|информац|it|айти|технолог|разработ/i.test(name) ? "tech" : "general";
+           const artwork = professionImage(name,h.catalogProfessionId,h.professionId);
+           const id = String(h.professionId);
+           const saved = savedDirections.includes(id);
+           return <article className="vector-direction" key={id}>
+             <div className={`vector-direction-art vector-art-${category}`} aria-hidden="true">
+               {artwork ? <Image className="vector-profession-image" src={artwork} alt="" fill sizes="(max-width: 600px) 90vw, 320px" />
+                 : <span>{category === "tech" ? "⌘" : category === "creative" ? "✦" : category === "science" ? "⚗" : "✧"}</span>}
+             </div>
+             <div className="vector-direction-body">
+               <span className="vector-match">{h.industryName || "Профессиональная гипотеза"}</span>
+               <h4>{name}</h4>
+               <p>{h.reason || "Изучи направление и попробуй подходящие активности."}</p>
+               {Array.isArray(h.tags) && <div className="vector-direction-tags">{h.tags.map((tag:string) => <span key={tag}>{tag}</span>)}</div>}
+             </div>
+             <button className="pill outline" onClick={() => openProfession(id)}>Изучить профессию →</button>
+             <button className={`vector-favorite ${saved ? "saved" : ""}`} aria-label={saved ? "Убрать из избранного" : "Добавить в избранное"} aria-pressed={saved} onClick={() => favoriteProfession(id)}>{saved ? "♥" : "♡"}</button>
+           </article>;
+         })}
+       </Fragment>;
+     })}
+   </div>
+   {!allRouteHypotheses.length && <p className="muted">Гипотезы пока не получены. Повтори анализ, чтобы увидеть рекомендации из каталога.</p>}
+ </div></div>
  <div className="vector-route-banner"><Image src="/assets/vector-stories/investigate-a-profession.webp" alt="" {...imageSize("/assets/vector-stories/investigate-a-profession.webp")} sizes="(max-width: 700px) 120px, 300px" /><div><h2>{!showsProfessions(grade)?"Интересы можно проверить на практике":"Сначала исследуй профессию"}</h2><p>{!showsProfessions(grade)?"Выше собраны интересы и занятия из результата диагностики.":"Выбери интересующую гипотезу, узнай о ней больше и посмотри реальные возможности. После этого можно построить маршрут."}</p></div><button className="pill primary" onClick={()=>{setView("profile")}}>← Мой профиль интересов</button></div>
  </section>}
  {view==="opportunities"&&plan.notice&&<p role="status">{plan.notice}</p>}

@@ -3,18 +3,19 @@
 .vector-direction-tags span{background:#e0f0ff;border-radius:100px;padding:7px 12px;color:#23326a;font-size:12px;font-weight:700}
 .vector-directions{min-width:0}
 .vector-direction-list{display:grid;gap:15px}
+.vector-hypothesis-group{margin:8px 0 0;color:#111b49;font-size:clamp(16px,1.7vw,21px)}
 .vector-direction{display:flex;align-items:stretch;gap:16px;padding:12px;position:relative;min-height:170px}
-.vector-direction:first-child{border:2px solid #73df6a}
+.vector-direction:first-of-type{border:2px solid #73df6a}
 .vector-direction-art{width:29%;min-width:120px;display:grid;place-items:center;border-radius:18px;background:linear-gradient(135deg,#d4f6ff,#a9c5ff);flex-shrink:0}
 .vector-direction-art span{font-size:76px;color:#5d66e2;text-shadow:0 5px 18px #ffffffaa}
 .vector-direction-body{flex:1;min-width:0;padding:9px 22px 8px 0}
-.vector-direction:nth-child(2) .vector-match{background:#e7d8ff;color:#563e85}
-.vector-direction:nth-child(3) .vector-match{background:#c9efff;color:#205b83}
-.vector-direction-body h3{font-size:clamp(19px,2vw,27px);margin:8px 0 5px;color:#111844}
+.vector-direction:nth-of-type(2) .vector-match{background:#e7d8ff;color:#563e85}
+.vector-direction:nth-of-type(3) .vector-match{background:#c9efff;color:#205b83}
+.vector-direction-body :is(h3,h4){font-size:clamp(19px,2vw,27px);margin:8px 0 5px;color:#111844}
 .vector-direction-body p{font-size:14px;color:#394b72;line-height:1.4;margin:0 0 12px}
 .vector-direction-tags{display:flex;flex-wrap:wrap;gap:7px}
 .vector-direction-tags span{background:#ffffffd9;border:1px solid #e4e8ff}
-@media(max-width:600px){.vector-direction{gap:10px;padding:8px;min-height:135px}.vector-direction-art{width:30%;min-width:82px}.vector-direction-art span{font-size:43px}.vector-direction-body{padding:7px 20px 5px 0}.vector-direction-body h3{font-size:17px}.vector-direction-body p{font-size:12px}}
+@media(max-width:600px){.vector-direction{gap:10px;padding:8px;min-height:135px}.vector-direction-art{width:30%;min-width:82px}.vector-direction-art span{font-size:43px}.vector-direction-body{padding:7px 20px 5px 0}.vector-direction-body :is(h3,h4){font-size:17px}.vector-direction-body p{font-size:12px}}
 .vector-trial-screen{padding:20px 24px 30px;border-radius:var(--vx-radius);background:var(--vx-brand-panel);color:var(--vx-ink)}
 .vector-trial-screen>h2{font-size:27px;margin:22px 0}
 .vector-trial-hero{display:flex;align-items:center;gap:22px;min-height:245px;padding:16px 25px;margin:18px 0 24px;border:1px solid #fff;background:#ffffff9c;backdrop-filter:blur(10px);border-radius:24px}

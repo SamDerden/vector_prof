@@ -45,6 +45,25 @@ test("a saved hypothesis returns after reload and can be found by the saved filt
   await expect(page.locator(".vector-direction").filter({ hasText: second.title })).toHaveCount(0);
 });
 
+test("the three main hypotheses and two alternatives keep their group when saved and restored", async ({ page, baseURL }) => {
+  const extra = ["В", "Г", "Д"].map((letter, index) => {
+    const id = `prof_00${index + 3}`;
+    return { ...second, professionId: id, catalogProfessionId: id, title: `Учебная профессия ${letter}` };
+  });
+  await fixture(page, baseURL!, 10, [], [], extra);
+  await page.getByRole("button", { name: "← Все гипотезы", exact: true }).click();
+  const results = page.locator(".vector-direction-list");
+  await expect(results.getByRole("heading")).toHaveText([
+    "Основные гипотезы", first.title, second.title, extra[0].title,
+    "Альтернативные гипотезы", extra[1].title, extra[2].title,
+  ]);
+  await results.locator("article").filter({ hasText: extra[1].title }).getByRole("button", { name: "Добавить в избранное" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Посмотреть профессиональные гипотезы" }).click();
+  await page.getByRole("button", { name: "Сохранённые гипотезы (1)" }).click();
+  await expect(results.getByRole("heading")).toHaveText(["Альтернативные гипотезы", extra[1].title]);
+});
+
 test("a trial opens the profession workshop with a question and the route practice step", async ({ page, baseURL }) => {
   await fixture(page, baseURL!, 7);
   await goCategory(page, categories[0]);
