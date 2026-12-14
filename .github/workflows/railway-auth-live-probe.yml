@@ -1,0 +1,35 @@
+name: Railway auth live readiness probe
+on:
+  push:
+    branches: [qa/railway-auth-live-2026-12-14]
+    paths: [.github/workflows/railway-auth-live-probe.yml]
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm live DB, mail TLS AUTH and registration precondition without creating accounts
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const origin = 'https://vector-prof-demo-2026.up.railway.app';
+          let health;
+          for (let i=0;i<18;i++) {
+            try {
+              const r=await fetch(origin+'/api/health',{signal:AbortSignal.timeout(10000),cache:'no-store'});
+              const p=await r.json();
+              const a=p.readiness??{};
+              const s=a.smtpConnectivity??{};
+              health={http:r.status,revision:p.revision,database:p.database,registrationOpen:a.registrationOpen,emailDeliveryReady:a.emailDeliveryReady,smtp:{status:s.status,code:s.code,authenticated:s.authenticated,secure:s.secure,credentialsConfigured:s.credentialsConfigured,senderMatchesExpected:s.senderMatchesExpected},sessionProofConfigured:a.sessionProofConfigured};
+              console.log(JSON.stringify(health));
+              if(health.emailDeliveryReady && ['ok','failed'].includes(s.status))break;
+            } catch(e) { console.log('health unavailable: '+e.name); }
+            await new Promise(r=>setTimeout(r,7000));
+          }
+          const reg=await fetch(origin+'/api/auth/register',{method:'POST',headers:{'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(15000)});
+          const result=await reg.json().catch(()=>({}));
+          console.log(JSON.stringify({registrationMalformedRequest:reg.status,error:result.error??null,accountCreated:false}));
+          if(health?.database!=='connected'||health?.registrationOpen!==true||health?.emailDeliveryReady!==true||health?.smtp?.status!=='ok'||health?.smtp?.authenticated!==true||reg.status!==400||result.error!=='validation')process.exitCode=1;
+          JS
