@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { getPool, pool } from "../lib/db.ts";
 import { startGenerationWorker } from "../lib/generation-worker.ts";
 import { limitedPipeline } from "../lib/limited-pipeline.ts";
+import { startAssistantRetentionCleanup } from "../lib/assistant-retention.ts";
 
 async function main() {
   const stop = startGenerationWorker({
@@ -12,11 +13,12 @@ async function main() {
     pipeline: limitedPipeline,
     modelName: process.env.LLM_MODEL ?? process.env.AI_MODEL ?? "sofi",
   });
+  const stopCleanup = startAssistantRetentionCleanup((sql,args)=>pool.query(sql,args),process.env.ASSISTANT_RETENTION_DAYS);
   let stopping = false;
   const shutdown = () => {
     if (stopping) return;
     stopping = true;
-    void stop().then(() => getPool().end()).catch(() => {
+    void Promise.all([stop(),stopCleanup()]).then(() => getPool().end()).catch(() => {
       console.error("generation worker did not drain cleanly");
       process.exitCode = 1;
     });
