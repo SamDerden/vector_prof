@@ -2,7 +2,8 @@
 // Never run against the old stand, never log credentials, cookies, or model text.
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-const BASE='https://vector-prof-demo-2026.up.railway.app';
+// Domain verified on Railway project bf64a566-9e8c-4e05-8181-17f635d3084c.
+const BASE='https://vector-app.up.railway.app';
 const env=process.env;
 if(env.E2E_CONFIRM_REMOTE_WRITES!=='true'||env.E2E_CONFIRM_GUARD_APPROVED!=='true')throw Error('Documented live QA and guard budget approval required');
 if(!env.WORKSHOP_DEMO_EMAIL||!env.WORKSHOP_DEMO_PASSWORD||!env.WORKSHOP_DEMO_ACCOUNT_ID)throw Error('Set authorized test account credentials securely');
@@ -29,6 +30,8 @@ function check(label,result,allowed=[200]){
  console.log(JSON.stringify({step:label,http:result.http,error:typeof result.json?.error==='string'&&/^[a-z_]+$/.test(result.json.error)?result.json.error:null}));
  if(!allowed.includes(result.http))throw Error(label+' failed');
 }
+const health=await request('GET','/api/health');check('current_release',health);
+if(!env.WORKSHOP_EXPECTED_REVISION||health.json?.revision!==env.WORKSHOP_EXPECTED_REVISION)throw Error('Expected deployed revision required');
 const login=await request('POST','/api/auth/login',{email:env.WORKSHOP_DEMO_EMAIL,password:env.WORKSHOP_DEMO_PASSWORD});
 check('login',login);
 try {
@@ -61,9 +64,10 @@ try {
  for(const prof of professions){
   const quota=await request('GET','/api/profession-assistant/conversations?profession_id='+prof.profession_id);check('quota_'+prof.profession_id,quota);
   if(quota.json?.quota?.profession_remaining<1)throw Error('No quota');
-  const id=await question(prof,'Чем занимается специалист?');
+  const id=await question(prof,prof===professions[0]?'Чем занимается биотехнолог?':'Чем занимается специалист?');
   if(prof===professions[0]){
    await question(prof,'Какие школьные предметы мне пригодятся?',id);
+   await question(prof,'Как я могу попробовать себя в этой профессии уже сейчас?',id);
    await question(prof,'А где этому учат?',id);
   }
  }
