@@ -24,12 +24,14 @@ jobs:
               const s=a.smtpConnectivity??{};
               health={http:r.status,revision:p.revision,database:p.database,registrationOpen:a.registrationOpen,emailDeliveryReady:a.emailDeliveryReady,smtp:{status:s.status,code:s.code,authenticated:s.authenticated,secure:s.secure,credentialsConfigured:s.credentialsConfigured,senderMatchesExpected:s.senderMatchesExpected},sessionProofConfigured:a.sessionProofConfigured};
               console.log(JSON.stringify(health));
-              if(health.emailDeliveryReady && ['ok','failed'].includes(s.status))break;
+              if(health.registrationOpen === true && health.emailDeliveryReady && ['ok','failed'].includes(s.status))break;
             } catch(e) { console.log('health unavailable: '+e.name); }
             await new Promise(r=>setTimeout(r,7000));
           }
           const reg=await fetch(origin+'/api/auth/register',{method:'POST',headers:{'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(15000)});
           const result=await reg.json().catch(()=>({}));
           console.log(JSON.stringify({registrationMalformedRequest:reg.status,error:result.error??null,accountCreated:false}));
-          if(health?.database!=='connected'||health?.registrationOpen!==true||health?.emailDeliveryReady!==true||health?.smtp?.status!=='ok'||health?.smtp?.authenticated!==true||reg.status!==400||result.error!=='validation')process.exitCode=1;
+          const me=await fetch(origin+'/api/auth/me',{signal:AbortSignal.timeout(10000),cache:'no-store'});
+          console.log(JSON.stringify({anonymousAccountEndpoint:me.status}));
+          if(me.status!==200||health?.revision!=='bfd5c8c3f289e4c89faf115d0873f557e1ec6a0d'||health?.database!=='connected'||health?.registrationOpen!==true||health?.emailDeliveryReady!==true||health?.smtp?.status!=='ok'||health?.smtp?.authenticated!==true||reg.status!==400||result.error!=='validation')process.exitCode=1;
           JS
