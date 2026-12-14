@@ -186,3 +186,18 @@ test("junior runtime contract treats industries rather than empty profession can
  assert.ok("interest_tags" in result.validation.data);assert.deepEqual(result.validation.data.interest_tags,answer.interest_tags);
  await assert.rejects(generateValidatedResponse({async chat(){return {text:JSON.stringify({...answer,interest_tags:[{...answer.interest_tags[0],evidence_refs:["A2"]}]}),latencyMs:1};}},[],ctx,Date.now()+10000),/LLM_VALIDATION_FAILED/);
 });
+
+test("duplicate model recommendations are not accepted as five; only validated distinct items survive the final correction", async()=>{
+ const ids=["prof_001","prof_002","prof_003","prof_004","prof_005"];
+ const ctx:ValidationContext={...context,answerRefs:new Set(["A1","A2"]),catalogProfessionIds:new Set(ids),candidateProfessionIds:new Set(ids),candidateEvidenceRefs:Object.fromEntries(ids.map(id=>[id,new Set(["A1"])])),professionIndustryById:Object.fromEntries(ids.map(id=>[id,"ind_001"]))};
+ const unique=ids.map(profession_id=>({...payload.hypotheses[0],profession_id,activity_links:[],trial_ids:[],program_ids:[]}));
+ const repeated={...payload,industries:[],path_note:"",hypotheses:[...unique.slice(0,4),unique[0]]};
+ let calls=0;
+ const accepted=await generateValidatedResponse({async chat(messages){calls++;assert.ok(messages.some(m=>m.role==="system"&&m.content.includes("должен быть уникальным")));return {text:JSON.stringify(repeated),latencyMs:1};}},[],ctx,Date.now()+10000);
+ assert.equal(calls,2);assert.equal(accepted.sanitized,true);
+ assert.ok("hypotheses" in accepted.validation.data);
+ assert.deepEqual(accepted.validation.data.hypotheses.map(h=>h.profession_id),ids.slice(0,4));
+ for(const invalid of [{...unique[0],evidence_refs:["A99"]},{...unique[0],why:"У тебя талант. Ты точно станешь инженером."}]){
+  await assert.rejects(generateValidatedResponse({async chat(){return {text:JSON.stringify({...repeated,hypotheses:[...unique.slice(0,4),invalid]}),latencyMs:1};}},[],ctx,Date.now()+10000),/LLM_VALIDATION_FAILED/);
+ }
+});

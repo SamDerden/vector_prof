@@ -68,6 +68,7 @@ function runtimeStatusContract(context: ValidationContext): string {
     "ОБЯЗАТЕЛЬНЫЙ КОНТРАКТ СЕРВЕРА. Сигнал уже посчитан сервером, не пересчитывай его.",
     enough ? "Значимых ответов достаточно. status low_signal запрещён." : "Значимых ответов недостаточно; не придумывай рекомендации.",
     "Если возвращаешь хотя бы одну обоснованную рекомендацию, status должен быть ok. При no_match и low_signal списки рекомендаций пусты.",
+    "Каждый profession_id или industry_id в списке рекомендаций должен быть уникальным. Пересчитай уникальные идентификаторы до ответа. Не повторяй одну профессию как альтернативную. Не выдумывай недостающие варианты.",
     context.tier === "1-4" ? "Пустой candidates для младших — норма, не причина no_match: выбирай подтверждённые industries. Используй только evidence_refs конкретного направления." : "Используй только кандидатов и их подтверждающие evidence_refs.",
     `Пиши короткими отдельными предложениями: целевой предел ${Math.max(4,policy.max_sentence_words-2)} слов, абсолютный предел ${policy.max_sentence_words}. Не используй цифры в тексте.`,
   ].join("\n");
@@ -86,6 +87,26 @@ function reconcileReturnedStatus(raw: string, context: ValidationContext): strin
     if ([data.summary,data.next_step].some(v=>typeof v==="string" && /(?:недостаточно|мало|не хватает|слишком мало).{0,35}(?:ответ|данн|сведен|информац)|(?:ответ|данн|сведен|информац).{0,35}(?:недостаточ|не хватает|слишком мало)/iu.test(v))) return raw;
     return JSON.stringify({...data,status:"ok"});
   } catch { return raw; }
+}
+
+// A duplicate identifier is a structural defect, not permission to discard
+// unrelated invalid material. First verify that every original item passed
+// the existing validator apart from duplicate identifiers. Only then keep
+// the first occurrence; revalidate the entire normalized response.
+function deduplicateValidatedItems(raw: string, context: ValidationContext): string {
+  const checked = validateResponse(raw, context);
+  if (checked.success || !checked.errors.length ||
+      !checked.errors.every(error => /^(?:hypotheses|interest_tags)\[\d+\]: повторяющийся (?:profession_id|industry_id)$/.test(error))) return raw;
+  const data = JSON.parse(extractJson(raw));
+  const field = context.tier === "1-4" ? "interest_tags" : "hypotheses";
+  const key = context.tier === "1-4" ? "industry_id" : "profession_id";
+  const seen = new Set<string>();
+  data[field] = data[field].filter((item: Record<string,string>) => {
+    if (seen.has(item[key])) return false;
+    seen.add(item[key]);
+    return true;
+  });
+  return JSON.stringify(data);
 }
 
 function elementaryCorrectionContract(context: ValidationContext) {
@@ -192,15 +213,15 @@ export async function generateValidatedResponse(
 
     let responseTextForCorrection = cleaned;
     if (!validation.success && attempt === 2) {
-      const reconciled = reconcileReturnedStatus(cleaned, context);
+      let reconciled = reconcileReturnedStatus(cleaned, context);
+      const preliminary = validateResponse(reconciled, context);
+      if (!preliminary.success && preliminary.errors.some(error=>error.includes("содержит цифры"))) {
+        try { reconciled = softSanitizeResponse(reconciled, context); } catch { /* full validation still required */ }
+      }
+      reconciled = deduplicateValidatedItems(reconciled, context);
       if (reconciled !== cleaned) {
         const checked = validateResponse(reconciled, context);
         if (checked.success) { accept(checked,true,attempt); return finish(attempt); }
-        // Digit cleanup may be used, but only followed by complete validation.
-        if (checked.errors.every(error=>error.includes("содержит цифры"))) {
-          const repaired = validateResponse(softSanitizeResponse(reconciled, context),context);
-          if (repaired.success) { accept(repaired,true,attempt); return finish(attempt); }
-        }
       }
     }
     const shortMessage = "Повторно проверь переданные ответы и evidence_refs каждой профессии. Если связь подтверждается, дополни ответ уникальными обоснованными профессиями из кандидатов до пяти и status ok. Если подходящих профессий действительно нет, сохрани no_match. Не выдумывай недостающие варианты.";
