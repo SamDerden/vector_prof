@@ -158,7 +158,7 @@ export async function generateValidatedResponse(
     // or discard a valid honest no_match just to obtain five items.
     const short = context.tier !== "1-4" && (
       (value.data.status === "ok" && count(value) < Math.min(5, supported)) ||
-      (value.data.status === "no_match" && supported > 0 && context.answerRefs.size >= agePolicy.min_signal_answers)
+      (value.data.status === "no_match" && supported > 0)
     );
     return !short || attempt === 2 || deadlineAt - Date.now() < 4000;
   }
