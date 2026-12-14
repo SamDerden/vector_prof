@@ -13,7 +13,7 @@ import { buildElementaryTargets } from "@/lib/ai/elementary";
 import { EmbeddingQueryConfigError, embeddingQueryVersion, readEmbeddingQueryMode } from "@/lib/ai/embedding-query";
 import { AiConfigError, assertNoMockEmbeddingsInProduction } from "@/lib/ai/runtime-guards";
 import { generateValidatedResponse } from "@/lib/ai/generate";
-import { classifyFallback, createGenerationCounters, safeRetrievalCodes, type FallbackReason } from "@/lib/ai/generation-diagnostics";
+import { classifyFallback, createGenerationCounters, safeRetrievalCodes, safeValidationReasons, type FallbackReason } from "@/lib/ai/generation-diagnostics";
 import { OpenAICompatibleClient } from "@/lib/ai/llm/openaiCompatible";
 import { postprocess, type PostprocessContext } from "@/lib/ai/postprocess";
 import { buildPrompt } from "@/lib/ai/prompts";
@@ -328,6 +328,10 @@ export async function runSofiPipeline(
         (event) => {
           if (typeof event.attempt === "number") attempts = event.attempt;
           counters.observe(event);
+          if(event.status==="response" && Array.isArray(event.errors) && event.errors.length) {
+            const finish=typeof event.finishReason==="string" && ["stop","length","content_filter","tool_calls"].includes(event.finishReason)?event.finishReason:"other";
+            console.warn("[AI] validation diagnostics", {tier,attempt:event.attempt,finish,rawHypotheses:typeof event.rawHypothesisCount==="number"?event.rawHypothesisCount:null,reasonCodes:safeValidationReasons(event.errors)});
+          }
           audit?.onGeneration?.(event);
         },
         audit?.maxTokens

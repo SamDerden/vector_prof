@@ -60,6 +60,55 @@ function dropInvalidOptionalSections(raw: string, errors: string[]): string {
   return JSON.stringify(data);
 }
 
+
+function runtimeStatusContract(context: ValidationContext): string {
+  const policy = agePolicy.tiers.find(tier => tier.id === context.tier)!;
+  const enough = context.answerRefs.size >= agePolicy.min_signal_answers;
+  return [
+    "ОБЯЗАТЕЛЬНЫЙ КОНТРАКТ СЕРВЕРА. Сигнал уже посчитан сервером, не пересчитывай его.",
+    enough ? "Значимых ответов достаточно. status low_signal запрещён." : "Значимых ответов недостаточно; не придумывай рекомендации.",
+    "Если возвращаешь хотя бы одну обоснованную рекомендацию, status должен быть ok. При no_match и low_signal списки рекомендаций пусты.",
+    "Каждый profession_id или industry_id в списке рекомендаций должен быть уникальным. Пересчитай уникальные идентификаторы до ответа. Не повторяй одну профессию как альтернативную. Не выдумывай недостающие варианты.",
+    context.tier === "1-4" ? "Пустой candidates для младших — норма, не причина no_match: выбирай подтверждённые industries. Используй только evidence_refs конкретного направления." : "Используй только кандидатов и их подтверждающие evidence_refs.",
+    `Пиши короткими отдельными предложениями: целевой предел ${Math.max(4,policy.max_sentence_words-2)} слов, абсолютный предел ${policy.max_sentence_words}. Не используй цифры в тексте.`,
+  ].join("\n");
+}
+
+// Correct only contradictory status metadata, never fabricate hypotheses or
+// evidence. This is eligible only after the existing model correction attempt,
+// and must still pass every original validation rule before acceptance.
+function reconcileReturnedStatus(raw: string, context: ValidationContext): string {
+  if (context.answerRefs.size < agePolicy.min_signal_answers) return raw;
+  try {
+    const data = JSON.parse(extractJson(raw));
+    const items = context.tier === "1-4" ? data?.interest_tags : data?.hypotheses;
+    if (data?.status !== "low_signal" || !Array.isArray(items) || items.length === 0) return raw;
+    // Do not contradict the model's actual prose when it asserts insufficient answers.
+    if ([data.summary,data.next_step].some(v=>typeof v==="string" && /(?:недостаточно|мало|не хватает|слишком мало).{0,35}(?:ответ|данн|сведен|информац)|(?:ответ|данн|сведен|информац).{0,35}(?:недостаточ|не хватает|слишком мало)/iu.test(v))) return raw;
+    return JSON.stringify({...data,status:"ok"});
+  } catch { return raw; }
+}
+
+// A duplicate identifier is a structural defect, not permission to discard
+// unrelated invalid material. First verify that every original item passed
+// the existing validator apart from duplicate identifiers. Only then keep
+// the first occurrence; revalidate the entire normalized response.
+function deduplicateValidatedItems(raw: string, context: ValidationContext): string {
+  const checked = validateResponse(raw, context);
+  if (checked.success || !checked.errors.length ||
+      !checked.errors.every(error => /^(?:hypotheses|interest_tags)\[\d+\]: повторяющийся (?:profession_id|industry_id)$/.test(error))) return raw;
+  const data = JSON.parse(extractJson(raw));
+  const field = context.tier === "1-4" ? "interest_tags" : "hypotheses";
+  const key = context.tier === "1-4" ? "industry_id" : "profession_id";
+  const seen = new Set<string>();
+  data[field] = data[field].filter((item: Record<string,string>) => {
+    if (seen.has(item[key])) return false;
+    seen.add(item[key]);
+    return true;
+  });
+  return JSON.stringify(data);
+}
+
 function elementaryCorrectionContract(context: ValidationContext) {
   const policy = agePolicy.tiers.find(tier => tier.id === "1-4")!;
   return {
@@ -86,7 +135,9 @@ export async function generateValidatedResponse(
   calls: GenerationCall[];
   sanitized: boolean;
 }> {
-  let correctionMessages = messages;
+  const statusContract = runtimeStatusContract(context);
+  const baseMessages: ChatMessage[] = [{role:"system",content:statusContract}, ...messages];
+  let correctionMessages = baseMessages;
   let lastErrors: string[] = [];
   const calls: GenerationCall[] = [];
   const responseFormat = getRecommendationResponseFormat(context.tier);
@@ -102,8 +153,13 @@ export async function generateValidatedResponse(
   ).length;
   function accept(value: Valid, wasSanitized: boolean, attempt: number) {
     if (!best || count(value) > count(best.validation)) best = { validation: value, sanitized: wasSanitized };
-    const short = context.tier !== "1-4" && value.data.status === "ok" &&
-      count(value) < Math.min(5, supported);
+    // A supported dossier can still genuinely have no suitable match. Give
+    // the existing correction attempt a chance to reconsider; never invent IDs
+    // or discard a valid honest no_match just to obtain five items.
+    const short = context.tier !== "1-4" && (
+      (value.data.status === "ok" && count(value) < Math.min(5, supported)) ||
+      (value.data.status === "no_match" && supported >= 5 && context.answerRefs.size >= agePolicy.min_signal_answers)
+    );
     return !short || attempt === 2 || deadlineAt - Date.now() < 4000;
   }
   function finish(attempt: number) {
@@ -156,7 +212,19 @@ export async function generateValidatedResponse(
       finishReason: response.finishReason, errors: validation.success ? [] : validation.errors });
 
     let responseTextForCorrection = cleaned;
-    const shortMessage = "Дополните ответ уникальными обоснованными профессиями из кандидатов с evidence_refs до пяти, если связь подтверждается. Не выдумывайте недостающие варианты.";
+    if (!validation.success && attempt === 2) {
+      let reconciled = reconcileReturnedStatus(cleaned, context);
+      const preliminary = validateResponse(reconciled, context);
+      if (!preliminary.success && preliminary.errors.some(error=>error.includes("содержит цифры"))) {
+        try { reconciled = softSanitizeResponse(reconciled, context); } catch { /* full validation still required */ }
+      }
+      reconciled = deduplicateValidatedItems(reconciled, context);
+      if (reconciled !== cleaned) {
+        const checked = validateResponse(reconciled, context);
+        if (checked.success) { accept(checked,true,attempt); return finish(attempt); }
+      }
+    }
+    const shortMessage = "Повторно проверь переданные ответы и evidence_refs каждой профессии. Если связь подтверждается, дополни ответ уникальными обоснованными профессиями из кандидатов до пяти и status ok. Если подходящих профессий действительно нет, сохрани no_match. Не выдумывай недостающие варианты.";
     let errorsForCorrection: string[];
     if (validation.success) {
       if (accept(validation, sanitized, attempt)) return finish(attempt);
@@ -212,11 +280,11 @@ export async function generateValidatedResponse(
           ". Удали цифры и любые числовые значения из всех текстовых полей, сократи каждое предложение до возрастного лимита, добавь warning related_trial_warning при смежном пути. Используй только allowed_ids; industry_id должен соответствовать профессии. Сохрани обязательные поля.",
       };
       correctionMessages = [
-        ...messages,
+        ...baseMessages,
         { role: "assistant", content: responseTextForCorrection },
         {
           role: "user",
-          content: JSON.stringify({ validation_errors: lastErrors, ...contract }),
+          content: JSON.stringify({ validation_errors: lastErrors, ...contract, server_status_contract:statusContract }),
         },
       ];
     }

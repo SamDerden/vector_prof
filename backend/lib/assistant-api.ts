@@ -9,7 +9,7 @@ import { logEvent, countMetric, observeDuration, collectAssistantMetrics, record
 import { persistAssistantMetrics } from "./assistant-monitor";
 import { recoverExpiredAssistantLeases } from "./assistant-lease-recovery";
 import { readAssistantRetentionDays } from "./assistant-retention";
-import { assistantAccessAllowed } from "./assistant-access";
+import { assistantAccessAllowed, assistantAccessBlock } from "./assistant-access";
 import { safetyConcern, SAFETY_SUPPORT } from "./assistant-safety";
 import { verifyAssistantAnswer } from "./assistant-answer-guard";
 import { loadRuntimeCatalog } from "./runtime-catalog";
@@ -53,9 +53,10 @@ async function assistantPostCore(request:NextRequest) {
   if (auth && "error" in auth) return auth.error;
   const accountId=auth?.accountId ?? null;
   if (!accountId && !request.headers.get('x-session-id')) return jsonError("not_authenticated",401);
-  if (process.env.ASSISTANT_ENABLED !== "true" || !assistantAccessAllowed(accountId)) return jsonError("assistant_not_enabled",503);
+  const accessBlock = process.env.ASSISTANT_ENABLED !== "true" ? "feature_disabled" : assistantAccessBlock(accountId);
+  if (accessBlock) { logEvent("assistant_access_blocked", {reason:accessBlock,operation:"message"}); return jsonError("assistant_not_enabled",503); }
   const retention = readAssistantRetentionDays(process.env.ASSISTANT_RETENTION_DAYS);
-  if (retention === null) return jsonError("assistant_policy_not_configured",503);
+  if (retention === null) { logEvent("assistant_access_blocked",{reason:"retention_not_configured",operation:"message"}); return jsonError("assistant_policy_not_configured",503); }
   if (!accountId && !ownsAnonymousSession(body.session_id,request.cookies.get(sessionProofCookieName(body.session_id))?.value)) return jsonError("not_authenticated",401);
   if (!accountId && request.headers.get('x-session-id')!==body.session_id) return jsonError("session_mismatch",403);
   const proofOwned=ownsAnonymousSession(body.session_id,request.cookies.get(sessionProofCookieName(body.session_id))?.value);
@@ -221,7 +222,8 @@ async function assistantPostCore(request:NextRequest) {
 
 async function assistantQuota(request:NextRequest,accountId:string|null,sessionId:string|null,requested:string) {
  if(!sessionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId))return jsonError("session_not_found",404);
- if(process.env.ASSISTANT_ENABLED!=="true" || !assistantAccessAllowed(accountId) || readAssistantRetentionDays(process.env.ASSISTANT_RETENTION_DAYS)===null)return jsonError("assistant_policy_not_configured",503);
+ const accessBlock=process.env.ASSISTANT_ENABLED!=="true"?"feature_disabled":assistantAccessBlock(accountId)??(readAssistantRetentionDays(process.env.ASSISTANT_RETENTION_DAYS)===null?"retention_not_configured":null);
+ if(accessBlock){logEvent("assistant_access_blocked",{reason:accessBlock,operation:"quota"});return jsonError("assistant_policy_not_configured",503);}
  const proof=ownsAnonymousSession(sessionId,request.cookies.get(sessionProofCookieName(sessionId))?.value);
  const owned=await query(`SELECT p.school_grade FROM sessions s JOIN profiles p ON p.session_id=s.id
    WHERE s.id=$1 AND (s.account_id=$2::uuid OR (s.account_id IS NULL AND $3)) AND (s.account_id IS NOT NULL OR s.expires_at IS NULL OR s.expires_at>now())`,[sessionId,accountId,proof]);

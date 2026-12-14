@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 
 // Public read-only baseline; no diagnostic submission, accounts, secrets or AI.
-const origin = "https://vectorprof-production.up.railway.app";
+const origin = "https://vector-app.up.railway.app";
 const dir = "test-results/public-design";
 await mkdir(dir,{recursive:true});
 const browser = await chromium.launch({
