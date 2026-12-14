@@ -29,7 +29,7 @@ jobs:
           console.log(JSON.stringify({step:'track',http:t.status,error:t.json?.error??null}));
           if(t.status!==200)throw Error('track failed');
           let q;
-          for(let i=0;i<18;i++){
+          for(let i=0;i<1;i++){
             q=await request('GET','/api/profession-assistant/conversations?profession_id=prof_001',id);
             console.log(JSON.stringify({step:'workshop_gate',http:q.status,error:q.json?.error??null,quota:q.json?.quota??null}));
             if(q.status===200)break;
