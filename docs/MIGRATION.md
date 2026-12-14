@@ -2,6 +2,12 @@
 
 [Развёртывание](../backend/docs/DEPLOY.md) · [Резервирование](DISASTER_RECOVERY.md) · [Переменные](deployment-variables.md) · [Расходы](COST_OPTIMIZATION.md)
 
+## AI Gateway при переносе
+
+Для корпоративного LiteLLM базовый URL — `https://litellmru.ds-hub-cf.ru` **без `/v1`** и без суффикса endpoint. Backend и Worker используют этот же адрес. Клиент `gatewayEndpoint` добавляет `/chat/completions` для GigaChat-3-Lightning или `/embeddings` для EmbeddingsGigaR; итоговые URL не содержат `/v1`. `LLM_BASE_URL`, если задан, имеет приоритет над `AI_API_BASE_URL`: не оставляйте там старый адрес. Ключ передаётся только через серверный секрет.
+
+Переносите ключ только через разрешённое хранилище. Проверяйте chat и embeddings из целевой сети перед переключением трафика.
+
 ## Выбор способа
 
 | Вариант | Предпосылки | Данные, простой и расходы |

@@ -50,9 +50,20 @@ Origin, cookie и CSRF используют штатные правила Backen
 
 ## Шлюз и поиск
 
+Для корпоративного LiteLLM базовый URL — `https://litellmru.ds-hub-cf.ru` **без `/v1`** и без суффикса endpoint. Backend и Worker используют этот же адрес. Клиент `gatewayEndpoint` добавляет `/chat/completions` для GigaChat-3-Lightning или `/embeddings` для EmbeddingsGigaR; итоговые URL не содержат `/v1`. `LLM_BASE_URL`, если задан, имеет приоритет над `AI_API_BASE_URL`: не оставляйте там старый адрес. Ключ передаётся только через серверный секрет.
+
+```dotenv
+AI_API_BASE_URL=https://litellmru.ds-hub-cf.ru
+AI_MODEL=GigaChat-3-Lightning
+LLM_EMBEDDINGS_MODEL=EmbeddingsGigaR
+# AI_API_KEY задаётся отдельно из защищённого хранилища.
+```
+
+Фактические запросы: `POST https://litellmru.ds-hub-cf.ru/chat/completions` и `POST https://litellmru.ds-hub-cf.ru/embeddings`. Проверять оба маршрута авторизованным синтетическим запросом из целевой сети; наличие переменных или HTTP 200 без валидного результата не является приёмкой.
+
 | Name | Service | Required | Secret | Назначение | Default / validation | Source | Environment / migration |
 |---|---|---|---|---|---|---|---|
-| `AI_API_BASE_URL`, `LLM_BASE_URL` | BE, W | Один URL | Нет | OpenAI-совместимый шлюз | HTTPS, LLM-имя имеет приоритет | Корпоративный шлюз | Проверить TLS, сетевой маршрут и доступ |
+| `AI_API_BASE_URL`, `LLM_BASE_URL` | BE, W | Один URL | Нет | OpenAI-совместимый шлюз | `https://litellmru.ds-hub-cf.ru` (без `/v1`), LLM-имя имеет приоритет | Корпоративный шлюз | Проверить TLS, сетевой маршрут и доступ |
 | `AI_API_KEY`, `LLM_API_KEY` | BE, W | Один ключ | Да | Авторизация шлюза | LLM-имя имеет приоритет | Хранилище | Требуется разрешение выдавшего ключа |
 | `AI_MODEL`, `LLM_MODEL` | BE, W | Для живого AI | Нет | Chat model | GigaChat-3-Lightning в текущем контракте, LLM-имя имеет приоритет | Gateway | Перенести точное имя |
 | `LLM_EMBEDDINGS_MODEL` | BE, W | Для semantic | Нет | Модель эмбеддингов | EmbeddingsGigaR, размерность 2560 | Gateway и индекс | Перенести имя и проверенный индекс |

@@ -12,7 +12,7 @@
 
 ## Независимый Docker
 
-Требуется Docker Engine с Compose ≥ 2.24, достаточно диска для сборок и закрытый доступ к хосту. Поместите разрешённые переменные в защищённый env-файл. `POSTGRES_PASSWORD` для Compose задаётся в URI-безопасном формате, например 64 hex. `SESSION_PROOF_SECRET` от 32 байт и `ASSISTANT_OOD_TOKEN` от 24 байт. Укажите доступ к AI Gateway. Почта и разрешённые флаги Backend могут быть в отдельном защищённом `VECTOR_BACKEND_ENV_FILE`.
+Требуется Docker Engine с Compose ≥ 2.24, достаточно диска для сборок и закрытый доступ к хосту. Поместите разрешённые переменные в защищённый env-файл. `POSTGRES_PASSWORD` для Compose задаётся в URI-безопасном формате, например 64 hex. `SESSION_PROOF_SECRET` от 32 байт и `ASSISTANT_OOD_TOKEN` от 24 байт. Укажите доступ к AI Gateway. Для корпоративного LiteLLM базовый URL — `https://litellmru.ds-hub-cf.ru` **без `/v1`** и без суффикса endpoint. Backend и Worker используют этот же адрес. Клиент `gatewayEndpoint` добавляет `/chat/completions` для GigaChat-3-Lightning или `/embeddings` для EmbeddingsGigaR; итоговые URL не содержат `/v1`. `LLM_BASE_URL`, если задан, имеет приоритет над `AI_API_BASE_URL`: не оставляйте там старый адрес. Ключ передаётся только через серверный секрет. Почта и разрешённые флаги Backend могут быть в отдельном защищённом `VECTOR_BACKEND_ENV_FILE`.
 
 ```bash
 docker compose --env-file "$VECTOR_ENV_FILE" up -d --build
