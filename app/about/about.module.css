@@ -33,7 +33,7 @@
   padding: clamp(22px, 4vw, 64px);
   border: 1px solid #cce5d8;
   border-radius: calc(var(--vx-radius) + 10px);
-  background: linear-gradient(120deg, #e1f3ea, #f1f8f6 76%);
+  background: var(--vx-brand-hero);
 }
 
 .heroCopy {
