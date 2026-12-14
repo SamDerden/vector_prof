@@ -62,7 +62,7 @@ test('safe fallback rejects or clarifies unrelated generic words and only accept
 });
 
 import { safetyConcern } from '../lib/assistant-safety.ts';
-import { verifyAssistantAnswer } from '../lib/assistant-answer-guard.ts';
+import { verifyAssistantAnswer, parseAssistantGuardVerdict } from '../lib/assistant-answer-guard.ts';
 test('immediate safety support is separate from career intent',()=>{
  for(const q of ['Меня бьют дома','Я не хочу жить','Моя подруга хочет умереть','Мне угрожают после школы','Меня травят'])assert.equal(safetyConcern(q),true,q);
  for(const q of ['Как работает школьный психолог?','Какие навыки нужны спасателю?','Как полиция предотвращает насилие?'])assert.equal(safetyConcern(q),false,q);
@@ -73,6 +73,12 @@ test('answer guard rejects unsafe, ungrounded, irrelevant and malformed verdicts
  const chat=(text:string)=>({chat:async()=>({text,latencyMs:1})});
  const answer='Для инженера полезно черчение.';
  assert.equal(await verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat(JSON.stringify(ok))),answer);
+ const fence="```json\n"+JSON.stringify(ok)+"\n```";
+ assert.equal(await verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat(fence)),answer);
+ assert.deepEqual(parseAssistantGuardVerdict(fence),ok);
+ for(const bad of ["prefix "+fence,fence+" suffix","```json\n"+JSON.stringify({...ok,safe:false})+"\n```"]) await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat(bad)));
+ await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat(JSON.stringify({...ok,grounded:false}))), /assistant_guard_negative_verdict:grounded/);
+ await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat("not JSON")), /assistant_guard_malformed_verdict/);
  for(const key of Object.keys(ok))await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat(JSON.stringify({...ok,[key]:false}))));
  for(const text of ['yes','{}','{"relevant":true}',JSON.stringify({...ok,extra:true})])await assert.rejects(verifyAssistantAnswer(ctx,answer,Date.now()+5000,chat(text)));
  await assert.rejects(verifyAssistantAnswer({...ctx,grade:7},'Зарплата 50000 рублей.',Date.now()+5000,chat(JSON.stringify(ok))));
