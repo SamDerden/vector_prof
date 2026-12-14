@@ -15,6 +15,23 @@ for (const width of [320,360,375,390,414,430,768,1024,1280,1440,1920]) {
     await expect(page.locator(".logo b").first()).toHaveCSS("color", "rgb(8, 115, 206)");
     await expect(hero.getByRole("button", { name: /Демо-версия/ })).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    if ([320, 390, 768].includes(width)) {
+      const menu = page.getByRole("button", { name: "Меню", exact: true });
+      const nav = page.getByRole("navigation", { name: "Основная навигация" });
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await menu.click();
+      await expect(menu).toHaveAttribute("aria-expanded", "true");
+      for (const name of ["О сервисе", "Как это работает", "Для твоего класса", "О проекте", "Личный кабинет"]) {
+        await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
+      }
+      await expect(nav.getByRole("button", { name: "Демо: 15 профилей" })).toBeVisible();
+      await expect(nav.getByRole("link", { name: "О сервисе" })).toBeFocused();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      if (width === 390) await page.screenshot({path:testInfo.outputPath("home-menu-390.png")});
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await expect(menu).toBeFocused();
+    }
     if (width === 390 || width === 1440) {
       await page.evaluate(async () => { await document.fonts.ready; });
       const art = hero.locator("img").first();

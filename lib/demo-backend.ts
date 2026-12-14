@@ -44,6 +44,7 @@ function reportQueueProgress(body: Record<string, unknown>, callback?: (progress
 export type GeneratedRecommendation = {
   result: Record<string, unknown>;
   notice: string | null;
+  schoolGrade?: number;
 };
 
 export function generationScreenFromResume(
@@ -212,11 +213,18 @@ export async function resumeStoredGeneration(
     return { ok: false, message: "Срок действия сессии истёк. Начни анализ заново — ответы можно выбрать повторно." };
   }
   if (!response.ok || !parsedJson || !payload || typeof payload !== "object") return null;
-  const body = payload as { activeJob?: { requestId?: string; jobStatus?: string }; recommendation?: Record<string, unknown> | null };
+  const body = payload as {
+    activeJob?: { requestId?: string; jobStatus?: string };
+    profile?: { schoolGrade?: number } | null;
+    recommendation?: Record<string, unknown> | null;
+  };
+  const grade = body.profile?.schoolGrade;
+  const profile = typeof grade === "number" && Number.isInteger(grade) && grade >= 1 && grade <= 11 ? { schoolGrade: grade } : {};
   const active = body.activeJob;
   if (active && (active.jobStatus === "pending" || active.jobStatus === "running") && typeof active.requestId === "string") {
     try {
-      return await pollGenerationJob(headers["X-Session-ID"], active.requestId, options.signal, fetchImpl, options.onProgress);
+      const completed = await pollGenerationJob(headers["X-Session-ID"], active.requestId, options.signal, fetchImpl, options.onProgress);
+      return { ...completed, ...profile };
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return null;
       if (error instanceof Error && (error as Error & { status?: number }).status === 410 && !options.signal?.aborted) {
@@ -252,12 +260,12 @@ export async function resumeStoredGeneration(
       (job.payload as { status?: unknown }).status === "generated"
     ) {
       const presented = presentGeneration(201, job.payload, true);
-      if (presented.ok && !presented.pending) return { result: presented.body, notice: presented.notice };
+      if (presented.ok && !presented.pending) return { result: presented.body, notice: presented.notice, ...profile };
     }
   }
   if (body.recommendation && typeof body.recommendation === "object") {
     const saved = presentGeneration(201, body.recommendation, true);
-    if (saved.ok && !saved.pending) return { result: saved.body, notice: saved.notice };
+    if (saved.ok && !saved.pending) return { result: saved.body, notice: saved.notice, ...profile };
   }
   return null;
 }

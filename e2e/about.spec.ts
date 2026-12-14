@@ -4,6 +4,7 @@ test("the project page is linked on mobile and supports direct anchors and keybo
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
 
+  await page.getByRole("button", { name: "Меню", exact: true }).click();
   const primary = page.getByRole("navigation", { name: "Основная навигация" });
   await expect(primary.getByRole("link", { name: "О проекте" })).toBeVisible();
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "О проекте" })).toHaveAttribute("href", "/about");

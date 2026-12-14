@@ -44,6 +44,7 @@
 }
 .nav-inner a:hover, .demo-pill:hover { color: var(--vx-accent); text-decoration: underline; }
 .account-entry, .nav-about { white-space: nowrap; }
+.home-nav-inner .mobile-nav-link, .home-nav-inner .mobile-nav-toggle { display: none; }
 
 .project-demo-return {
   display: flex;
@@ -135,12 +136,24 @@ main > :is(.hero, .how, .ages) {
 @media (max-width: 1050px) {
   .brand small, .demo-pill { display: none; }
   .nav-inner { gap: 10px; }
+  .home-nav-inner { flex-wrap: wrap; row-gap: 0; }
+  .home-nav-inner nav { display: none; }
+  .home-nav-inner nav.nav-open {
+    display: flex;
+    flex-basis: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    order: 2;
+    margin-top: 6px;
+    border-top: 1px solid var(--vx-line);
+  }
+  .home-nav-inner nav .mobile-nav-link, .home-nav-inner .mobile-nav-toggle { display: inline-flex; }
+  .home-nav-inner nav a, .home-nav-inner nav button { padding-inline: 8px; }
+  .home-nav-inner .nav-actions .account-entry { display: none; }
+  #about, #ages { scroll-margin-top: 72px; }
 }
 @media (max-width: 760px) {
-  .nav-inner nav { display: none; }
-  .home-nav-inner { flex-wrap: wrap; row-gap: 0; }
-  .home-nav-inner nav { display: flex; order: 2; margin-inline-start: auto; }
-  .home-nav-inner nav a:not(.nav-about) { display: none; }
   .nav-actions { gap: 10px; }
   .hero { grid-template-columns: 1fr; }
   .hero h1 { font-size: clamp(2.25rem, 8.5vw, 4.25rem); }

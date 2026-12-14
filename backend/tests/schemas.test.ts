@@ -51,6 +51,17 @@ test("bilet questionnaires cover grades 1-11", () => {
   assert.ok(questionnaireForGrade(11)?.questionnaire_name.includes("11"));
 });
 
+test("an approved questionnaire can replace the provisional one for grade 5 alone", () => {
+  const temporary = questionnaireForGrade(5);
+  assert.ok(temporary?.provisional);
+  const approved = { ...temporary, school_grades: [5], provisional: false };
+  const questionnaires = [...getBiletQuestionnaires(), approved];
+  assert.equal(questionnaireForGrade(4, questionnaires), temporary);
+  assert.equal(questionnaireForGrade(5, questionnaires), approved);
+  assert.equal(questionnaireForGrade(6, questionnaires), questionnaireForGrade(6));
+  assert.throws(() => questionnaireForGrade(5, [...questionnaires, approved]), /Multiple approved questionnaires/);
+});
+
 test("mock students file has 15 records with answers", () => {
   const students = getMockStudents();
   assert.equal(students.length, 15);

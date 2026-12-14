@@ -25,6 +25,8 @@ export type BiletQuestion = {
 };
 
 export type BiletQuestionnaire = {
+  school_grades?: number[];
+  provisional?: boolean;
   questionnaire_name: string;
   note?: string;
   blocks: Array<{
@@ -180,8 +182,13 @@ export function lookupQuestionText(questionId: string): string | null {
   return questionTextCache.get(questionId) ?? null;
 }
 
-export function questionnaireForGrade(grade: number): BiletQuestionnaire | null {
-  const questionnaires = getBiletQuestionnaires();
+export function questionnaireForGrade(grade: number, questionnaires = getBiletQuestionnaires()): BiletQuestionnaire | null {
+  const tagged = questionnaires.filter(item => item.school_grades?.includes(grade));
+  const approved = tagged.filter(item => item.provisional === false);
+  if (approved.length > 1) throw new Error(`Multiple approved questionnaires for grade ${grade}`);
+  if (approved[0]) return approved[0];
+  const provisional = tagged.find(item => item.provisional === true);
+  if (provisional) return provisional;
   if (grade >= 1 && grade <= 5) {
     return (
       questionnaires.find((item) => /1-5 класс/.test(item.questionnaire_name)) ??

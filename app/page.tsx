@@ -30,7 +30,7 @@ import GenerationStatus from "./GenerationStatus";
 import {importPath, parseImportBody} from "@/lib/diagnostics-import";
 
 
-import {generateDemoWithBackend,fetchDemoStudents,fetchClarificationQuestions,backendGet,generationErrorMessage,generationScreenFromResume,resumeStoredGeneration,type StudentDossier,type ClarificationQuestion} from "@/lib/demo-backend";
+import {generateDemoWithBackend,fetchDemoStudents,fetchClarificationQuestions,backendGet,generationErrorMessage,generationScreenFromResume,resumeStoredGeneration,type StudentDossier,type ClarificationQuestion,type GenerationQueueUpdate} from "@/lib/demo-backend";
 import {professionKeyFor,adoptStoredServerRoute,persistEducationRoute,readLocalRoute,restoreEducationRoute,routeStorageKey,saveLocalRouteAfterConflict,writeLocalRoute,ROUTE_UNSYNCED_NOTICE,type RouteSyncResult} from "@/lib/education-route";
 import {activityTitles,bandExplanation,gradeBand,GRADE_BANDS,hasActionableRoute,interestLabels,showsEducationPrograms,showsProfessions} from "@/lib/age-view";
 
@@ -65,6 +65,7 @@ export default function Home(){
  const [routeOverviewRevision,setRouteOverviewRevision]=useState(0);
  const [routeReloadRevision,setRouteReloadRevision]=useState(0);
  const [generationError,setGenerationError]=useState<string|null>(null);
+ const [generationProgress,setGenerationProgress]=useState<GenerationQueueUpdate|null>(null);
  const [opportunityFilters,setOpportunityFilters]=useState<Record<string,OpportunityFilters>>({});
  const [trialQuestion,setTrialQuestion]=useState<string|null>(null);
  const [trialBack,setTrialBack]=useState<"nextSteps"|"opportunities"|"route">("opportunities");
@@ -78,12 +79,17 @@ export default function Home(){
  const [resumeRequested,setResumeRequested]=useState(false);
  const [showProjectReturn,setShowProjectReturn]=useState(false);
  const [canResume,setCanResume]=useState(false);
+ const [mobileNavOpen,setMobileNavOpen]=useState(false);
+ const mobileNavButton=useRef<HTMLButtonElement>(null);
+ const mainNav=useRef<HTMLElement>(null);
+ const [provisionalQuestionnaire,setProvisionalQuestionnaire]=useState(false);
  const [diagnosticDraft,setDiagnosticDraft]=useState<DiagnosticDraft|null>(null);
  const restoredClarifications=useRef<DiagnosticDraft["clarification"]>(undefined);
  const previousView=useRef<View>("home");
  const generationPoll=useRef<AbortController|null>(null);
  const importRestore=useRef<AbortController|null>(null);
  function setView(next:View){
+   setMobileNavOpen(false);
    setResumeRequested(false);
    importRestore.current?.abort();
    if(next!=="analysis")generationPoll.current?.abort();
@@ -113,6 +119,8 @@ export default function Home(){
      if(c&&(c.mode==="own"||c.mode==="demo")&&Number.isInteger(c.grade)&&c.grade>=1&&c.grade<=11){
        setMode(c.mode);setGrade(c.grade);
        if(Number.isInteger(c.studentId)&&c.studentId>=1&&c.studentId<=15)setDemoSelected(c.studentId);
+     }else if(readSessionId({mode:"own"},browserStorage({mode:"own"}))){
+       setMode("own");
      }
    setResumeRequested(params.get("resume")==="1");
    if (params.get("demo") === "1" && params.get("resume") !== "1" && params.get("import") !== "1") {
@@ -151,13 +159,20 @@ export default function Home(){
  },[contextReady,mode,grade,demoSelected,view]);
  useEffect(()=>()=>{generationPoll.current?.abort();importRestore.current?.abort()},[]);
  useEffect(()=>{
+   if(mobileNavOpen)mainNav.current?.querySelector("a")?.focus();
+ },[mobileNavOpen]);
+ useEffect(()=>{
    if(!contextReady||!resumeRequested)return;
    const scope=mode==="demo"?{mode:"demo" as const,studentId:demoSelected}:{mode:"own" as const};
    const controller=new AbortController();generationPoll.current=controller;
-   setViewState("analysis");setDemoAiBusy(true);
-   void resumeStoredGeneration(scope,{signal:controller.signal}).then(restored=>{
+   setViewState("analysis");setDemoAiBusy(true);setGenerationProgress(null);
+   void resumeStoredGeneration(scope,{signal:controller.signal,onProgress:progress=>{
+     if(!controller.signal.aborted)setGenerationProgress(progress);
+   }}).then(restored=>{
      if(controller.signal.aborted)return;
-     const screen=generationScreenFromResume(restored,showsProfessions(grade));
+     const restoredGrade=restored&&"result" in restored?restored.schoolGrade:undefined;
+     if(restoredGrade!==undefined)setGrade(restoredGrade);
+     const screen=generationScreenFromResume(restored,showsProfessions(restoredGrade??grade));
      setDemoAiBusy(false);setDemoAiNotice(screen.notice);
      setResult(screen.result);
      if(screen.view){setSelectedProfessionId(null);setView(screen.view)}
@@ -169,7 +184,10 @@ export default function Home(){
    return()=>controller.abort();
  },[contextReady,resumeRequested,mode,demoSelected,grade]);
  useEffect(()=>{
-   if(view==="home"&&window.location.hash)return;
+   if(view==="home"&&window.location.hash){
+     document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+     return;
+   }
    window.scrollTo({top:0,behavior:"instant"});
  },[view,demoQuestion,di,selectedTrialId]);
  useEffect(()=>{
@@ -235,7 +253,7 @@ export default function Home(){
    setBusy(true);
    setError("");
    try {
-     const response=await backendGet<{questionnaire:{blocks:Array<{questions:Array<{id:string;text:string;options?:string[]}>}>}}>("/api/diagnostic/questions?grade="+targetGrade);
+     const response=await backendGet<{questionnaire:{provisional?:boolean;blocks:Array<{questions:Array<{id:string;text:string;options?:string[]}>}>}}>("/api/diagnostic/questions?grade="+targetGrade);
      const items=response.questionnaire.blocks.flatMap(block=>block.questions).map(q=>({id:q.id,text:q.text,options:(q.options||[]).map(value=>({value,label:value})),maxSelections:diagnosticSelectionLimit(q.text)}));
      if(!items.length)throw new Error("Анкета для класса не найдена");
      setImportId(null);
@@ -243,6 +261,7 @@ export default function Home(){
      setGrade(targetGrade);
      setTrack(selectedTrack);
      setDiagnostic(items);
+     setProvisionalQuestionnaire(response.questionnaire.provisional??(targetGrade<=5));
      setDi(draft?Math.max(0,items.findIndex(question=>question.id===draft.questionId)):0);
      setDAnswers(draft?Object.fromEntries(items.map(question=>[question.id,(draft.answers[question.id]||[]).filter(answer=>!question.options.length||question.options.some(option=>option.value===answer))])):{});
      setOwnStage("diagnostic");
@@ -276,7 +295,7 @@ export default function Home(){
  async function requestDemoAi(){
    generationPoll.current?.abort();
    const controller=new AbortController();generationPoll.current=controller;
-   setDemoAiBusy(true);setDemoAiNotice("");setGenerationError(null);
+   setDemoAiBusy(true);setDemoAiNotice("");setGenerationError(null);setGenerationProgress(null);
    try{
      const dossier=mode==="demo"?dossiers.find(student=>student.studentId===demoSelected):undefined;
      const clarificationAnswers=clarifications.map((question,index)=>({
@@ -286,7 +305,9 @@ export default function Home(){
      const diagnosticAnswers=diagnostic.map(question=>({
        questionId:question.id,answer:dAnswers[question.id]?.length===1?dAnswers[question.id][0]:dAnswers[question.id]||[],
      }));
-     const generated=await generateDemoWithBackend({dossier,grade,track,diagnosticAnswers,clarificationAnswers,importId:mode==="own"?importId??undefined:undefined,signal:controller.signal});
+     const generated=await generateDemoWithBackend({dossier,grade,track,diagnosticAnswers,clarificationAnswers,importId:mode==="own"?importId??undefined:undefined,signal:controller.signal,onProgress:progress=>{
+       if(!controller.signal.aborted)setGenerationProgress(progress);
+     }});
      if(controller.signal.aborted)return;
      if(mode==="own"){
        if(importId)writeImportDraft(sessionStorage,null);
@@ -428,22 +449,46 @@ export default function Home(){
  const profileThemes:string[]=[...new Set<string>((result?.hypotheses||[]).map((h:any)=>String(h.industryName||"").trim()).filter(Boolean))].slice(0,5);
  const profileCards=[{icon:"🌿",title:"Твои интересы",lead:"Судя по твоим ответам, тебя привлекают:",items:profileInterests},{icon:"✨",title:"Как тебе комфортнее действовать",lead:"Ты отметил, что тебе близко:",items:profileWays},{icon:"🧭",title:"Что ты уже исследовал",lead:"У тебя уже был такой опыт:",items:profileExperience},{icon:"📚",title:"Твой учебный контекст",lead:"Из твоей анкеты мы знаем:",items:profileStudy}].filter(card=>card.items.length>0);
  const demoProfile=demoProfiles.find(p=>p.id===demoSelected)||demoProfiles[0];
+ const currentCrumb=view==="track"&&ownStage==="diagnostic"?"Диагностика":view==="nextSteps"&&selectedTrialId?"Профпроба":VIEW_CRUMBS[view];
 
- return <><a className="skip-to-main" href="#main-content">К основному содержанию</a><header className="topbar"><div className="nav-inner home-nav-inner"><button className="brand" onClick={()=>setView("home")}><VectorLogo/><small>Региональный навигатор<br/>образовательных и профессиональных возможностей</small></button><nav aria-label="Основная навигация"><a href="#about" onClick={()=>setView("home")}>О сервисе</a><a href="/how-it-works">Как это работает</a><a href="#ages" onClick={()=>setView("home")}>Для твоего класса</a><Link className="nav-about" href="/about">О проекте</Link></nav><div className="nav-actions"><button className="demo-pill" disabled={!contextReady} onClick={()=>setView("demo")}>Демо: 15 профилей</button><a className="account-entry" href="/account">Личный кабинет</a><button className="pill primary small" disabled={!contextReady} onClick={()=>{setOwnStage("select");setView("start")}}>Начать</button></div></div></header>
+ return <><a className="skip-to-main" href="#main-content">К основному содержанию</a>
+ <header className="topbar" onKeyDown={event=>{
+   if(event.key!=="Escape"||!mobileNavOpen)return;
+   setMobileNavOpen(false);
+   mobileNavButton.current?.focus();
+ }}>
+   <div className="nav-inner home-nav-inner">
+     <button className="brand" onClick={()=>setView("home")}><VectorLogo/><small>Региональный навигатор<br/>образовательных и профессиональных возможностей</small></button>
+     <nav ref={mainNav} id="vector-main-navigation" className={mobileNavOpen?"nav-open":undefined} aria-label="Основная навигация">
+       <a href="#about" onClick={()=>setView("home")}>О сервисе</a>
+       <a href="/how-it-works">Как это работает</a>
+       <a href="#ages" onClick={()=>setView("home")}>Для твоего класса</a>
+       <Link className="nav-about" href="/about">О проекте</Link>
+       <button className="demo-pill mobile-nav-link" disabled={!contextReady} onClick={()=>setView("demo")}>Демо: 15 профилей</button>
+       <Link className="mobile-nav-link" href="/account">Личный кабинет</Link>
+     </nav>
+     <div className="nav-actions">
+       <button className="demo-pill" disabled={!contextReady} onClick={()=>setView("demo")}>Демо: 15 профилей</button>
+       <a className="account-entry" href="/account">Личный кабинет</a>
+       <button type="button" className="pill outline small mobile-nav-toggle" ref={mobileNavButton} aria-controls="vector-main-navigation" aria-expanded={mobileNavOpen} onClick={()=>setMobileNavOpen(open=>!open)}>Меню</button>
+       <button className="pill primary small" disabled={!contextReady} onClick={()=>{setOwnStage("select");setView("start")}}>Начать</button>
+     </div>
+   </div>
+ </header>
  {showProjectReturn&&view!=="home"&&<nav className="project-demo-return" aria-label="Демопоказ"><Link href={demoReturnHref}>← Вернуться к рассказу о проекте</Link></nav>}
  {view==="home"&&<main id="main-content" tabIndex={-1}><section className="hero" id="about"><div className="hero-copy"><span className="region">Для школьников Свердловской области</span><h1>Один сервис —<br/><em>несколько путей</em><br/>к твоему будущему</h1><p>Вектор помогает понять свои интересы, проверить профессиональные гипотезы на практике и построить реальный маршрут к профессии в регионе.</p><div className="hero-actions"><button className="pill primary" disabled={!contextReady} onClick={()=>{setOwnStage("select");setView("start")}}>Начать маршрут →</button><button className="pill outline" disabled={!contextReady} onClick={()=>{setError("");setView("demo")}}>Демо-версия →</button>{diagnosticDraft&&<button type="button" className="pill outline" disabled={busy} onClick={()=>void start(diagnosticDraft)}>Продолжить анкету →</button>}{canResume&&<button type="button" className="pill outline" onClick={continueJourney}>Продолжить диагностику →</button>}<a href="/how-it-works" className="play"><span className="play-icon" aria-hidden="true">▶</span><span>Как работает Вектор<small>1 минута</small></span></a></div><ul className="feature-row" aria-label="Возможности Вектора"><li><span aria-hidden="true">ϟ</span>ИИ-навигация</li><li><span aria-hidden="true">♧</span>Возможности региона</li><li><span aria-hidden="true">▱</span>Профпробы и практики</li><li><span aria-hidden="true">◇</span>Образовательные маршруты</li></ul>{error&&<p role="status" className="muted">{error}</p>}</div><div className="hero-image"><Image src="/assets/hero-clean.png" alt="Школьники, Снегурочка и Леший на фоне города" width={1344} height={876} priority sizes="(max-width: 700px) 94vw, (max-width: 1440px) 52vw, 750px" /></div></section>
  <section className="how" id="how" aria-labelledby="home-how-title"><div className="section-title"><h2 id="home-how-title">Как работает <em>Вектор</em></h2><a className="home-how-link" href="/how-it-works">Подробнее →</a></div><ol className="home-journey">{[{title:"Узнай себя",text:"Ответь на вопросы о своих интересах.",art:"/assets/mascots/snegurochka/snegurochka_thinking.png"},{title:"Найди направления",text:"ИИ предложит подходящие возможности.",art:"/assets/mascots/leshii/leshii_telescope.webp"},{title:"Попробуй на практике",text:"Исследуй профессии, кружки и профессиональные пробы.",art:"/assets/mascots/snegurochka/snegurochka_idea_left.png"},{title:"Построй маршрут",text:"Выбери следующие шаги к своему будущему.",art:"/assets/mascots/leshii/leshii_map.png"}].map(step=><li key={step.title}><Image src={step.art} alt="" {...imageSize(step.art)} sizes="(max-width: 700px) 40vw, 180px"/><h3>{step.title}</h3><p>{step.text}</p></li>)}</ol></section>
  <section className="ages" id="ages"><h2>Выбери свой маршрут</h2><p className="muted">Интерфейс и рекомендации учитывают возраст школьника</p><div className="age-grid">{[{label:"1–5 классы",title:"Пробую и открываю",desc:"Исследую интересы и знакомлюсь с занятиями",grade:1},{label:"6–8 классы",title:"Исследую и выбираю",desc:"Узнаю о направлениях и пробую разные занятия",grade:7},{label:"9–11 классы",title:"Строю конкретный маршрут",desc:"Изучаю обучение, практики и дальнейшие шаги",grade:10}].map((a,i)=><button className="age-card" key={a.label} disabled={!contextReady}  onClick={()=>{setGrade(a.grade);setOwnStage("select");setView("track")}}><Image className="age-character" src={`/assets/age-clean-${i+1}.png`} alt="" width={[531,558,591][i]} height={690} sizes="(max-width: 700px) 57vw, (max-width: 1100px) 22vw, 300px" /><span className="age-badge">{a.label}</span><strong>{a.title}</strong><span className="age-desc">{a.desc}</span><span className="age-arrow">→</span></button>)}</div></section>
  </main>}
- {view!=="home"&&<main id="main-content" tabIndex={-1} className={view==="demo"?"demo-workspace":"workspace"}><div className="workspace-head"><button className="back" onClick={()=>setView("home")}>← На главную</button></div><FlowCrumbs items={[{label:"Главная",onClick:()=>setView("home")},...((view==="nextSteps"||view==="opportunities"||view==="route")&&showsProfessions(grade)?[{label:"Гипотезы",onClick:()=>{setSelectedTrialId(null);setView("results")}}]:[]),...((view==="opportunities"||view==="route"||(view==="nextSteps"&&selectedTrialId))&&activeHypothesis?[{label:"Исследование профессии",onClick:()=>openProfession()}]:[]),{label:view==="nextSteps"&&selectedTrialId?"Профпроба":VIEW_CRUMBS[view]}]} />
+ {view!=="home"&&<main id="main-content" tabIndex={-1} className={view==="demo"?"demo-workspace":"workspace"}><div className="workspace-head"><button className="back" onClick={()=>setView("home")}>← На главную</button></div><FlowCrumbs items={[{label:"Главная",onClick:()=>setView("home")},...((view==="nextSteps"||view==="opportunities"||view==="route")&&showsProfessions(grade)?[{label:"Гипотезы",onClick:()=>{setSelectedTrialId(null);setView("results")}}]:[]),...((view==="opportunities"||view==="route"||(view==="nextSteps"&&selectedTrialId))&&activeHypothesis?[{label:"Исследование профессии",onClick:()=>openProfession()}]:[]),{label:currentCrumb}]} />
  {view==="start"&&<StartChoices grade={grade} onGradeChange={setGrade} onStart={()=>{setMode("own");setOwnStage("select");setView("track")}} onDemo={()=>{setError("");setView("demo")}} onImport={startImport}/>}
  {view==="import"&&<DiagnosticsImport key={importSessionId} sessionId={importSessionId} initialImportId={importId} onImportChange={rememberImport} onContinueImport={continueImport} onStartQuestionnaire={()=>{setImportId(null);setMode("own");setOwnStage("select");setView("track")}} onNewSession={startImport}/>}
  {view==="demo"&&<section className="demo-screen"><div className="demo-banner demo-banner-with-text"><Image className="demo-mascot demo-mascot-snegurochka" src="/assets/mascots/snegurochka/snegurochka_tablet.png" alt="Снегурочка с планшетом" width={1254} height={1254} sizes="180px" /><div className="demo-banner-copy"><h1>Демо: <em>выбери профиль ученика</em></h1><p>Попробуй пройти весь путь в Векторе на одном из 15 тестовых профилей.</p></div><div className="demo-guide"><Image className="demo-mascot demo-mascot-leshii" src="/assets/mascots/leshii/leshii_wink_left.png" alt="Леший подмигивает" width={1312} height={1199} sizes="180px" /></div></div>{dossiers.length!==demoProfiles.length&&(demoLoadError?<p className="error" role="alert">{demoLoadError} <button type="button" className="pill outline" onClick={()=>setDemoAttempt(value=>value+1)}>Повторить загрузку</button></p>:<p role="status">Загружаем демопрофили…</p>)}<div className="demo-filters">{[{id:"all",label:`Все ${demoProfiles.length}`}, ...GRADE_BANDS.map(({band,label})=>({id:band,label:`${label} (${demoProfiles.filter(p=>gradeBand(dossiers.find(s=>s.studentId===p.id)?.grade??p.grade)===band).length})`}))].map(f=><button key={f.id} aria-pressed={demoFilter===f.id} className={`pill ${demoFilter===f.id?"primary":"outline"}`} onClick={()=>setDemoFilter(f.id)}>{f.label}</button>)}</div><div className="demo-grid">{demoProfiles.filter(p=>{const g=dossiers.find(s=>s.studentId===p.id)?.grade??p.grade;return demoFilter==="all"||gradeBand(g)===demoFilter}).map(p=><button key={p.id} aria-pressed={demoSelected===p.id} className={`demo-card ${demoSelected===p.id?"active":""}`} onClick={()=>setDemoSelected(p.id)}><Image src={p.avatar} alt={`Портрет: ${p.name}`} width={320} height={420} sizes="(max-width: 640px) 42vw, (max-width: 1100px) 22vw, 160px" /><div><strong>{p.name}</strong><span className="grade-chip">{dossiers.find(s=>s.studentId===p.id)?.grade??p.grade} класс</span>{dossiers.find(s=>s.studentId===p.id)?.city&&<span className="demo-card-city">📍 {dossiers.find(s=>s.studentId===p.id)?.city}</span>}<small>{p.interests.map(x=><span key={x}>{x}</span>)}</small></div>{demoSelected===p.id&&<span className="check-mark">✓</span>}</button>)}</div><div className="demo-next"><span aria-live="polite">Профиль: {demoProfile.name}</span><button className="pill primary" disabled={dossiers.length!==demoProfiles.length} onClick={startDemoQuiz}>Пройти 6 вопросов →</button></div></section>}
  {view==="demoQuiz"&&<ClarificationStep questions={clarifications} index={demoQuestion} selected={demoAnswers[demoQuestion]||[]} grade={grade} loadError={clarificationError} backLabel={mode==="demo"?"К демопрофилям":importId?"К импортированному PDF":"К анкете"} onChoose={chooseDemoAnswer} onNext={nextDemoQuestion} onRetry={()=>setClarificationAttempt(n=>n+1)} onBack={()=>{if(demoQuestion>0){setDemoQuestion(n=>n-1);return}setOwnStage("diagnostic");setView(mode==="demo"?"demo":importId?"import":"track")}}/>}
- {view==="analysis"&&<GenerationStatus busy={demoAiBusy} error={generationError} onRetry={requestDemoAi}/>}
- {view==="track"&&ownStage==="select"&&<section className={`work-card ${!showsProfessions(grade)?"primary-adventure":""}`}><span className="eyebrow">{!showsProfessions(grade)?"ПРИКЛЮЧЕНИЕ СО СНЕГУРОЧКОЙ И ЛЕШИМ":"НАЧАЛО ИССЛЕДОВАНИЯ"}</span><h1>{!showsProfessions(grade)?"Моё путешествие открытий":"Выбери способ тестирования"}</h1>{!showsProfessions(grade)&&<div className="primary-guides"><Image src="/assets/mascots/snegurochka/snegurochka_greet_left.png" alt="Снегурочка" width={1312} height={1199} sizes="(max-width: 700px) 45vw, 300px" /><div className="primary-guide-bubble" role="note">Привет! Вместе мы узнаем, что тебе нравится. Отвечай так, как думаешь!</div><Image src="/assets/mascots/leshii/leshii_wave_left.png" alt="Леший" width={1312} height={1199} sizes="(max-width: 700px) 45vw, 300px" /></div>}{<p className="muted">{!showsProfessions(grade)?"Исследуй свои интересы: вопросы анкеты «Билет в будущее» и 6 вопросов Снегурочки и Лешего. В конце тебя ждут идеи занятий и карта открытий.":"Можно пройти полную диагностику самостоятельно или выбрать готовую анкету одного из 15 демо-учеников."}</p>}{<div className="demo-quiz-actions"><button className="pill primary" onClick={()=>{setError("");setView("demo")}}>Демо: 15 готовых профилей →</button><span className="muted">В демо исходная анкета уже заполнена — останется 6 уточняющих вопросов.</span></div>}{<h3>Или пройди полную диагностику</h3>}<><label className="field-label" htmlFor="grade">В каком ты классе?</label><select id="grade" value={grade} onChange={e=>setGrade(+e.target.value)}>{Array.from({length:11},(_,i)=><option key={i} value={i+1}>{i+1} класс</option>)}</select><p className="muted">{bandExplanation(grade)}{grade===5?" Для пятого класса используется упрощённая анкета.":""}</p>{showsProfessions(grade)&&<><h3>Как хочешь начать?</h3><div className="option-list">{tracks.map(t=><button key={t.id} aria-pressed={track===t.id} className={`option ${track===t.id?"selected":""}`} onClick={()=>setTrack(t.id)}><strong>{t.title}</strong><small>{t.sub}</small></button>)}</div></>}<button className="pill primary" disabled={busy} onClick={()=>void start()}>{busy?"Загружаем…":"Продолжить →"}</button></></section>}
+ {view==="analysis"&&<GenerationStatus busy={demoAiBusy} error={generationError} onRetry={requestDemoAi} progress={generationProgress}/>}
+ {view==="track"&&ownStage==="select"&&<section className={`work-card ${!showsProfessions(grade)?"primary-adventure":""}`}><span className="eyebrow">{!showsProfessions(grade)?"ПРИКЛЮЧЕНИЕ СО СНЕГУРОЧКОЙ И ЛЕШИМ":"НАЧАЛО ИССЛЕДОВАНИЯ"}</span><h1>{!showsProfessions(grade)?"Моё путешествие открытий":"Выбери способ тестирования"}</h1>{!showsProfessions(grade)&&<div className="primary-guides"><Image src="/assets/mascots/snegurochka/snegurochka_greet_left.png" alt="Снегурочка" width={1312} height={1199} sizes="(max-width: 700px) 45vw, 300px" /><div className="primary-guide-bubble" role="note">Привет! Вместе мы узнаем, что тебе нравится. Отвечай так, как думаешь!</div><Image src="/assets/mascots/leshii/leshii_wave_left.png" alt="Леший" width={1312} height={1199} sizes="(max-width: 700px) 45vw, 300px" /></div>}{<p className="muted">{!showsProfessions(grade)?"Ответь на вопросы об интересах и на шесть уточнений от Снегурочки и Лешего. В конце тебя ждут идеи занятий и карта открытий.":"Можно пройти полную диагностику самостоятельно или выбрать готовую анкету одного из 15 демо-учеников."}</p>}{<div className="demo-quiz-actions"><button className="pill primary" onClick={()=>{setError("");setView("demo")}}>Демо: 15 готовых профилей →</button><span className="muted">В демо исходная анкета уже заполнена — останется 6 уточняющих вопросов.</span></div>}{<h3>Или пройди полную диагностику</h3>}<><label className="field-label" htmlFor="grade">В каком ты классе?</label><select id="grade" value={grade} onChange={e=>setGrade(+e.target.value)}>{Array.from({length:11},(_,i)=><option key={i} value={i+1}>{i+1} класс</option>)}</select><p className="muted">{bandExplanation(grade)}{grade===5?" Для пятого класса используется упрощённая анкета.":""}</p>{showsProfessions(grade)&&<><h3>Как хочешь начать?</h3><div className="option-list">{tracks.map(t=><button key={t.id} aria-pressed={track===t.id} className={`option ${track===t.id?"selected":""}`} onClick={()=>setTrack(t.id)}><strong>{t.title}</strong><small>{t.sub}</small></button>)}</div></>}<button className="pill primary" disabled={busy} onClick={()=>void start()}>{busy?"Загружаем…":"Продолжить →"}</button></></section>}
  {view==="track"&&ownStage==="diagnostic"&&diagnostic[di]&&<DiagnosticQuestion
-   question={diagnostic[di]} index={di} count={diagnostic.length} grade={grade}
+   question={diagnostic[di]} index={di} count={diagnostic.length} grade={grade} provisional={provisionalQuestionnaire}
    selected={dAnswers[diagnostic[di].id]||[]}
    onChoose={value=>choose(diagnostic[di].id,value,diagnostic[di].maxSelections>1,diagnostic[di].maxSelections)}
    onText={value=>setDAnswers(answers=>({...answers,[diagnostic[di].id]:[value]}))}
