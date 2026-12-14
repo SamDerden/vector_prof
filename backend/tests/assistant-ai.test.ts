@@ -185,3 +185,17 @@ test('unaccepted or mismatched canary always preserves rules; control group is s
  assert.equal(await classifyAssistant({...context,ownerKey:chosen},base,response()),'out_of_domain');
  assert.equal(await classifyAssistant({...context,ownerKey:chosen},{...base,ASSISTANT_OOD_MODE:'shadow'},response()),'relevant');
 });
+
+import { readAssistantRetentionDays, purgeExpiredAssistantMessages } from '../lib/assistant-retention.ts';
+test('assistant retention accepts only explicit valid days and scopes cleanup to expired messages', async()=>{
+ assert.equal(readAssistantRetentionDays('30'),30);
+ for(const raw of [undefined,'','0','366','30.5','-1','abc'])assert.equal(readAssistantRetentionDays(raw),null);
+ let calls=0;
+ const q=async(sql:string,args:unknown[])=>{
+  calls++;assert.match(sql,/DELETE FROM assistant_messages/);assert.match(sql,/pg_try_advisory_xact_lock/);
+  assert.match(sql,/created_at <= now\(\)/);assert.deepEqual(args,[30]);return {rowCount:2};
+ };
+ assert.equal(await purgeExpiredAssistantMessages(q,30),2);
+ await assert.rejects(()=>purgeExpiredAssistantMessages(q,0));
+ assert.equal(calls,1);
+});
