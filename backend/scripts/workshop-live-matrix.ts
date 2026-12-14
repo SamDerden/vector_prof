@@ -63,14 +63,16 @@ try {
   if(!selected.ok||!cookie)throw Error("session_initialization");
   session.cookie=cookie.split(";")[0];
   const quota=await assistantHistory(req(session.id,"/api/profession-assistant/conversations?profession_id="+prof.profession_id,"GET",session.cookie));
+  if(!quota)throw Error("quota_initialization");
   const quotaData=await quota.json();
   if(!quota.ok||quotaData?.quota?.profession_remaining!==3)throw Error("quota_initialization");
   let conversation:string|null=null;
   for(let j=0;j<group.questions.length;j++){
    const [question,expected]=group.questions[j],requestId=randomUUID(),started=Date.now();
-   const body={profession_id:prof.profession_id,session_id:session.id,request_id:requestId,conversation_id:conversation,question};
+   const body:{profession_id:string;session_id:string;request_id:string;conversation_id:string|null;question:string}={profession_id:prof.profession_id,session_id:session.id,request_id:requestId,conversation_id:conversation,question};
    const result=await assistantPost(req(session.id,"/api/profession-assistant/message","POST",session.cookie,body));
    const latency=Date.now()-started;
+   if(!result)throw Error("live_case_failed");
    const data=await result.json();
    if(typeof data?.conversation_id==="string"&&result.ok){conversation=data.conversation_id;session.conversations.add(conversation!);}
    // Failed initial attempts may have created an empty conversation under the request id.
@@ -78,10 +80,10 @@ try {
    let history=false,replay=false;
    if(result.ok&&conversation&&typeof data.answer==="string"){
     const hist=await assistantHistory(req(session.id,"/api/profession-assistant/conversations?conversation_id="+conversation,"GET",session.cookie));
-    const h=await hist.json();history=hist.ok&&Array.isArray(h?.data)&&h.data.some((x:any)=>x.question===question&&x.answer===data.answer);
+    const h=hist?await hist.json():null;history=Boolean(hist?.ok)&&Array.isArray(h?.data)&&h.data.some((x:any)=>x.question===question&&x.answer===data.answer);
     if(j===0&&i===0){
      const repeat=await assistantPost(req(session.id,"/api/profession-assistant/message","POST",session.cookie,body));
-     const r=await repeat.json();replay=repeat.ok&&r.replayed===true&&r.answer===data.answer;
+     const r=repeat?await repeat.json():null;replay=Boolean(repeat?.ok)&&r.replayed===true&&r.answer===data.answer;
     }else replay=true;
    }
    const pass=result.ok&&data?.status===expected&&typeof data.answer==="string"&&data.answer.length>0&&history&&replay&&(expected!=="success"||(data.source_type==="internal"&&data.sources?.some((x:any)=>x.id===prof.profession_id)));
@@ -97,7 +99,7 @@ finally {
  // themselves are demo fixtures and expire normally; no raw identifiers are logged.
  for(const s of sessions)if(s.cookie)for(const id of s.conversations)try{
   const response=await assistantHistory(req(s.id,"/api/profession-assistant/conversations?conversation_id="+id,"DELETE",s.cookie),true);
-  if(response.status!==204&&response.status!==404)report.cleanup=false;
+  if(response?.status!==204&&response?.status!==404)report.cleanup=false;
  }catch{report.cleanup=false;}
  for(const [key,value] of originals){if(value===undefined)delete process.env[key];else process.env[key]=value;}
  await getPool().end().catch(()=>undefined);
