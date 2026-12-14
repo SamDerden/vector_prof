@@ -102,8 +102,13 @@ export async function generateValidatedResponse(
   ).length;
   function accept(value: Valid, wasSanitized: boolean, attempt: number) {
     if (!best || count(value) > count(best.validation)) best = { validation: value, sanitized: wasSanitized };
-    const short = context.tier !== "1-4" && value.data.status === "ok" &&
-      count(value) < Math.min(5, supported);
+    // A supported dossier can still genuinely have no suitable match. Give
+    // the existing correction attempt a chance to reconsider; never invent IDs
+    // or discard a valid honest no_match just to obtain five items.
+    const short = context.tier !== "1-4" && (
+      (value.data.status === "ok" && count(value) < Math.min(5, supported)) ||
+      (value.data.status === "no_match" && supported >= 5 && context.answerRefs.size >= agePolicy.min_signal_answers)
+    );
     return !short || attempt === 2 || deadlineAt - Date.now() < 4000;
   }
   function finish(attempt: number) {
@@ -156,7 +161,7 @@ export async function generateValidatedResponse(
       finishReason: response.finishReason, errors: validation.success ? [] : validation.errors });
 
     let responseTextForCorrection = cleaned;
-    const shortMessage = "Дополните ответ уникальными обоснованными профессиями из кандидатов с evidence_refs до пяти, если связь подтверждается. Не выдумывайте недостающие варианты.";
+    const shortMessage = "Повторно проверь переданные ответы и evidence_refs каждой профессии. Если связь подтверждается, дополни ответ уникальными обоснованными профессиями из кандидатов до пяти и status ok. Если подходящих профессий действительно нет, сохрани no_match. Не выдумывай недостающие варианты.";
     let errorsForCorrection: string[];
     if (validation.success) {
       if (accept(validation, sanitized, attempt)) return finish(attempt);

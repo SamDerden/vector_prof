@@ -100,6 +100,7 @@ export function safeValidationReasons(errors: unknown): string[] {
     [/^schema_version:/,"schema_version"],
     [/^status: ok требует минимум/,"too_few_hypotheses"],
     [/^status: превышен возрастной лимит/,"too_many_hypotheses"],
+    [/^status: low_signal противоречит/,"false_low_signal"],
     [/^(?:low_signal|no_match): списки рекомендаций/,"status_inconsistent"],
   ];
   for (const error of errors) {

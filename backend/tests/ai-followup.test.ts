@@ -146,3 +146,23 @@ test("a short valid response gets one correction without losing the best valid a
     assert.equal(generated.validation.data.hypotheses.length, failCorrection ? 2 : 5);
   }
 });
+
+test("supported full dossier retries honest no_match and corrects inconsistent low_signal without fabricating evidence",async()=>{
+ const ids=["prof_001","prof_002","prof_003","prof_004","prof_005"];
+ const ctx:ValidationContext={...context,answerRefs:new Set(["A1","A2"]),catalogProfessionIds:new Set(ids),candidateProfessionIds:new Set(ids),candidateEvidenceRefs:Object.fromEntries(ids.map(id=>[id,new Set(["A1"])])),professionIndustryById:Object.fromEntries(ids.map(id=>[id,"ind_001"]))};
+ const full={...payload,path_note:"",industries:[],hypotheses:ids.map(profession_id=>({...payload.hypotheses[0],profession_id,activity_links:[],trial_ids:[],program_ids:[]}))};
+ for(const status of ["no_match","low_signal"]){
+  const empty={...full,status,hypotheses:[]};
+  let calls=0;
+  const result=await generateValidatedResponse({async chat(){calls++;return {text:JSON.stringify(calls===1?empty:full),latencyMs:1};}},[],ctx,Date.now()+10000);
+  assert.equal(calls,2);assert.equal(result.validation.data.status,"ok");
+  assert.ok("hypotheses" in result.validation.data);assert.equal(result.validation.data.hypotheses.length,5);
+ }
+ const noMatch={...full,status:"no_match",hypotheses:[]};
+ let calls=0;
+ const none=await generateValidatedResponse({async chat(){calls++;return {text:JSON.stringify(noMatch),latencyMs:1};}},[],{...ctx,candidateEvidenceRefs:{}},Date.now()+10000);
+ assert.equal(calls,1);assert.equal(none.validation.data.status,"no_match");
+ calls=0;
+ const confirmed=await generateValidatedResponse({async chat(){calls++;return {text:JSON.stringify(noMatch),latencyMs:1};}},[],ctx,Date.now()+10000);
+ assert.equal(calls,2);assert.equal(confirmed.validation.data.status,"no_match");
+});
