@@ -161,6 +161,16 @@ test("one auth code is claimed once on isolated PostgreSQL", { skip: listening ?
     assert.ok(applied.includes("014_login_codes.sql"));
     assert.ok(applied.includes("015_assistant_ownership_usage.sql"));
 
+    // Real PostgreSQL cleanup proof, only in the temporary migration database.
+    const { purgeExpiredAssistantMessages } = await import("../lib/assistant-retention.ts");
+    const conversation = (await tempPool.query("INSERT INTO assistant_conversations(profession_id) VALUES('prof_001') RETURNING id")).rows[0].id;
+    await tempPool.query(`INSERT INTO assistant_messages(conversation_id,request_id,question,answer,status,created_at)
+      VALUES($1,gen_random_uuid(),'expired test','synthetic','success',now()-interval '31 days'),
+            ($1,gen_random_uuid(),'retained test','synthetic','success',now()-interval '29 days')`,[conversation]);
+    assert.equal(await purgeExpiredAssistantMessages((sql,args)=>tempPool!.query(sql,args),30),1);
+    assert.deepEqual((await tempPool.query("SELECT question FROM assistant_messages WHERE conversation_id=$1",[conversation])).rows.map((r:{question:string})=>r.question),["retained test"]);
+    assert.equal(await purgeExpiredAssistantMessages((sql,args)=>tempPool!.query(sql,args),30),0);
+
     process.env.DATABASE_URL = `postgresql://${STAND_USER}:${STAND_PASSWORD}@${STAND_HOST}:${STAND_PORT}/${dbName}`;
     process.env.NODE_ENV = "test";
     process.env.AUTH_REGISTRATION_ENABLED = "true";
