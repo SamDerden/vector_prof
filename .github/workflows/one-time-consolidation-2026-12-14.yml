@@ -1,0 +1,93 @@
+name: One-time audited branch archive and cleanup
+on:
+  push:
+    branches: [qa/railway-auth-live-2026-12-14]
+    paths: [.github/workflows/one-time-consolidation-2026-12-14.yml]
+permissions:
+  contents: write
+  pull-requests: read
+  actions: read
+concurrency:
+  group: vector-one-time-consolidation-2026-12-14
+  cancel-in-progress: false
+jobs:
+  archive-and-clean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Validate release, archive every expected ref, then delete with exact leases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=SamDerden/vector_prof
+          main=b06bba4210340ca01d0c02077b90094a9f9155b7
+          oldmain=41b46305e3338c2d9ad9ad98395a18f4fc6f2674
+          qa=qa/railway-auth-live-2026-12-14
+          oldqa=eb9eb3a0273d4b10f128a3cb73e45b7eefbdcfcd
+          prefix=archive/consolidation-2026-12-14
+          [[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REF" == "refs/heads/$qa" ]]
+          [[ "$(git rev-parse HEAD^)" == "$oldqa" ]]
+          [[ "$(git diff-tree --no-commit-id --name-only -r HEAD)" == '.github/workflows/one-time-consolidation-2026-12-14.yml' ]]
+          remote_sha() { git ls-remote --heads origin "refs/heads/$1" | awk '{print $1}'; }
+          [[ "$(remote_sha main)" == "$main" ]]
+          [[ "$(gh api "repos/$repo/git/ref/tags/$prefix/main-before" --jq '.object.sha')" == "$oldmain" ]]
+          [[ "$(gh api "repos/$repo/pulls?state=open&per_page=1" --jq 'length')" == 0 ]]
+          gh api "repos/$repo/actions/runs?head_sha=$main&event=push&per_page=100" > /tmp/ci.json
+          jq -e '(.total_count >= 10) and (all(.workflow_runs[]; .status == "completed" and .conclusion == "success"))' /tmp/ci.json >/dev/null
+          cat > /tmp/expected-branches.tsv <<EOF
+          docs/current-railway-domain-2026-12-14 2074dd2578fa92240719c896005b77bf5283fe12
+          docs/litellm-root-url-2026-12-14 9e9fc4471be599fd71e896d1ba2dc383ce53aa87
+          docs/railway-2026-12-14 0f88843d3913959ce6406e20bd8a273c05db4905
+          feature/project-about-2026-12-13 2036caf2ffba959d51a4e18f25d8ec7b94301d61
+          fix/ai-validation-diagnostics-2026-12-14 8c346e56d75a37fe9fa4fc945d2ab60b306438e4
+          fix/unified-route-pdf-2026-12-08 f9c36c254bb24ad3403a0e879c21c67a75235c8b
+          fix/vector-completion-2026-12-12 b06bba4210340ca01d0c02077b90094a9f9155b7
+          fix/vector-original-brand-2026-12-14 934e4dbd4fe0bd19b2ddef4631614b23b0d3d07b
+          fix/vector-p0-ai-recovery-2026-12-14 ffafbb992112bc319bb1197a36d7f623c8044d6b
+          fix/workshop-retention-2026-12-14 a9911f6419535b435a449c86336481a3cbb7e73e
+          $qa $GITHUB_SHA
+          EOF
+          [[ "$(git ls-remote --heads origin | wc -l)" == 12 ]]
+          while read -r name sha; do
+            [[ "$name" != main && "$(remote_sha "$name")" == "$sha" ]]
+          done < /tmp/expected-branches.tsv
+          archive() {
+            local tag="$1" sha="$2" actual
+            if ! actual=$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null); then
+              gh api -X POST "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$sha" >/dev/null
+              actual=$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')
+            fi
+            [[ "$actual" == "$sha" ]]
+            echo "VERIFIED ARCHIVE $tag $sha"
+          }
+          archive "$prefix/$qa" "$oldqa"
+          while read -r name sha; do
+            if [[ "$name" == "$qa" ]]; then archive "$prefix/cleanup-execution" "$sha";
+            else archive "$prefix/$name" "$sha"; fi
+          done < /tmp/expected-branches.tsv
+          # Read-only production health: do not remove the previous release branch before the new backend is live.
+          ok=false
+          for i in $(seq 1 24); do
+            if curl -fsS --max-time 10 https://vector-app.up.railway.app/api/health -o /tmp/vector-health.json &&
+               jq -e --arg sha "$main" '.revision == $sha and .database == "connected"' /tmp/vector-health.json >/dev/null; then ok=true; break; fi
+            sleep 7
+          done
+          [[ "$ok" == true ]]
+          [[ "$(remote_sha main)" == "$main" ]]
+          [[ "$(gh api "repos/$repo/pulls?state=open&per_page=1" --jq 'length')" == 0 ]]
+          # Delete only the eleven audited refs, atomically, each guarded by its exact expected SHA.
+          leases=(); deletions=()
+          while read -r name sha; do
+            [[ "$name" != main && "$(remote_sha "$name")" == "$sha" ]]
+            leases+=("--force-with-lease=refs/heads/$name:$sha")
+            deletions+=(":refs/heads/$name")
+          done < /tmp/expected-branches.tsv
+          git push --atomic "${leases[@]}" origin "${deletions[@]}"
+          [[ "$(remote_sha main)" == "$main" ]]
+          [[ "$(git ls-remote --heads origin | wc -l)" == 1 ]]
+          echo 'VERIFIED: main is the sole remaining branch; all original refs archived.'
