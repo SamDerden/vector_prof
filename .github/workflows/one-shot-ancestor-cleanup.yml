@@ -1,0 +1,84 @@
+name: One-shot verified ancestor branch cleanup
+on:
+  push:
+    branches: ['maintenance/verified-ancestor-cleanup-2026-12-14']
+    paths: ['.github/workflows/one-shot-ancestor-cleanup.yml']
+permissions:
+  contents: write
+  pull-requests: read
+  actions: read
+jobs:
+  archive-and-delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Archive and remove only verified main ancestors
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "SamDerden/vector_prof"
+          test "$GITHUB_REF" = "refs/heads/maintenance/verified-ancestor-cleanup-2026-12-14"
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          initial="41b46305e3338c2d9ad9ad98395a18f4fc6f2674"
+          git merge-base --is-ancestor "$initial" origin/main
+          archive_tag() {
+            local sha="$1" tag="$2" ref="refs/tags/$2" found
+            found="$(git ls-remote --refs origin "$ref" | cut -f1)"
+            if [ -z "$found" ]; then git push origin "$sha:$ref"; fi
+            test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$sha"
+          }
+          archive_tag "$initial" "archive/consolidation-2026-12-14/main-before"
+          skipped=0
+          deleted=0
+          while read -r sha name; do
+            [ -n "$name" ] || continue
+            current="$(git ls-remote --refs origin "refs/heads/$name" | cut -f1)"
+            if [ "$current" != "$sha" ]; then echo "SKIP moved/missing: $name"; skipped=$((skipped+1)); continue; fi
+            git fetch --no-tags origin "refs/heads/$name"
+            if ! git merge-base --is-ancestor "$sha" origin/main; then echo "SKIP not merged: $name"; skipped=$((skipped+1)); continue; fi
+            refs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[] | .head.ref, .base.ref')"
+            if grep -Fxq "$name" <<< "$refs"; then echo "SKIP open PR: $name"; skipped=$((skipped+1)); continue; fi
+            encoded="$(jq -rn --arg b "$name" '$b|@uri')"
+            running="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=$encoded&per_page=100" --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
+            if [ "$running" != 0 ]; then echo "SKIP active CI: $name"; skipped=$((skipped+1)); continue; fi
+            archive_tag "$sha" "archive/consolidation-2026-12-14/$name"
+            git push --force-with-lease="refs/heads/$name:$sha" origin ":refs/heads/$name"
+            test -z "$(git ls-remote --refs origin "refs/heads/$name")"
+            echo "DELETED $name $sha"
+            deleted=$((deleted+1))
+          done <<'BRANCHES'
+          fe58ca6e1d887dfbce26248256bf12b0f9658399 audit/queue-eta-2026-12-04
+          b8d6f5f8275fbb1eb5570e8a5751ebc9d39fbf68 audit/responsive-smoke-2026-12-04
+          d416c7a7bba4024a45ee3a96d3b65a91573fbdea audit/worker-idle-probe-2026-12-04
+          df382ca3d23c90fbff6708e89e30780c7a4f073c data/an05-iteration-5-1-2026-12-04
+          84c191e6a16201ead870497bcb4f0c2154fb69aa design/ux-refinement-2026-12-06
+          d60db4240f5fc80bd6a88d5a9775b00db71b1ecb fix/ai-safe-diagnostics-2026-12-04
+          f18ac0db34c8839430aa9a0792e3d6982c094470 fix/an05-publication-boundary-2026-12-04
+          f9bae40419945b4dfd2602fe6b00b00a7e9d1dba fix/bvb-roundtrip-2026-12-04
+          b3e90148fe8446c6e2afa33001a0b4f3bfecdc95 fix/cross-browser-accessibility-ci-2026-12-04
+          718b0ba0901f78f8f6cd1b8775a38c242d651b4e fix/functional-completion-2026-12-08
+          1b75ee334d1ad661ea5fda2e55af36b97edd0943 fix/isolated-pg-acceptance-2026-12-04
+          41dfd8d1e74d7c1caf969b4d4127bb20bcc63bda fix/portable-bvb-dr-acceptance-2026-12-04
+          c64d33b6cf3da72d0ee786b5c70b4d6262e06fbb fix/route-catalog-validation-2026-12-08
+          156325d3c318a20f1f5697d84c3852270c5b52c5 fix/runtime-accessibility-2026-12-04
+          b336a8a8df58f47f03300617749efe182f6999bb fix/self-guided-catalog-multiple-2026-12-08
+          b2a82400297fd3960af53c7e6bb0a769e87d3512 fix/self-guided-route-uuid-2026-12-04
+          50495227fe34114fa3d4787d470c57097ea6a5ce fix/smtp-secure-probe-2026-12-04
+          619b0dfb8e7af0ba0d05ad0fb2c3b1ef20f6ac7b fix/trial-route-experience-2026-12-04
+          97fde18e93f659b6f2355de648e1f92947b4537a fix/unified-route-management-2026-12-08
+          688eaddfc7de91dc61fd790b96b3ea92213b6492 fix/unified-route-progress-2026-12-08
+          a4003b5bda5b3282c6a8dbabc8eb4f31e335e94d fix/unified-route-projection-2026-12-08
+          634172fe2065f165f9d28d382ce8d1986783576a fix/worker-topology-2026-12-04
+          f454630b9a48a8aa5926ef6d7afc25616c99a915 infra/portability-2026-12-11
+          b4df5fdcbf5cf7a810be58cc33ea1a949a93894c ux/targeted-2026-12-11
+          BRANCHES
+          echo "SUMMARY deleted=$deleted skipped=$skipped"
+          test "$skipped" = 0
+          # Archive the one-shot maintenance commit, then remove its temporary branch.
+          archive_tag "$GITHUB_SHA" "archive/consolidation-2026-12-14/maintenance-verified-ancestors"
+          git push --force-with-lease="refs/heads/maintenance/verified-ancestor-cleanup-2026-12-14:$GITHUB_SHA" origin ":refs/heads/maintenance/verified-ancestor-cleanup-2026-12-14"
