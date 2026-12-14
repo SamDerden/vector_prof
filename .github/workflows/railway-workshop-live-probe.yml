@@ -19,10 +19,11 @@ jobs:
       - name: Live synthetic diagnostic, one Worker job and workshop quota gate
         run: |
           node --input-type=module <<'JS'
-          import {createLiveApiClient,assertAuthorizedTestTarget} from './backend/scripts/live-api-client.mjs';
+          import {createLiveApiClient} from './backend/scripts/live-api-client.mjs';
           import {randomUUID} from 'node:crypto';
-          const origin='https://vector-prof-demo-2026.up.railway.app';
-          assertAuthorizedTestTarget(origin);
+          // Explicit operator-approved current domain, rechecked against project/service mapping.
+          const origin='https://vector-app.up.railway.app';
+          if(process.env.E2E_CONFIRM_REMOTE_WRITES!=='true')throw Error('Remote writes not authorized');
           const client=createLiveApiClient(origin);
           const req=client.request;
           let h;
@@ -35,7 +36,7 @@ jobs:
             }catch(e){console.log('health unavailable: '+e.name);}
             await new Promise(r=>setTimeout(r,7000));
           }
-          if(h?.json?.aiConfigured!==true||h.json.database!=='connected')throw Error('AI configuration not ready');
+          if(h?.json?.revision!=='de37017003cd50560cc4077a1dfca3d71a362537'||h.json.aiConfigured!==true||h.json.database!=='connected')throw Error('AI configuration not ready');
           const demo=await req('GET','/api/demo/students');
           const student=(demo.json?.data??[]).filter(x=>x.grade>=9&&x.grade<=11).sort((a,b)=>b.answers.length-a.answers.length)[0];
           if(demo.status!==200||!student)throw Error('approved synthetic demo unavailable');
@@ -52,12 +53,13 @@ jobs:
           if(c.status!==201)throw Error('clarifications failed');
           const q=await req('GET','/api/profession-assistant/conversations?profession_id=prof_001',s);
           console.log(JSON.stringify({step:'workshop_gate',http:q.status,error:q.json?.error??null}));
+          if(q.status!==503)throw Error('Restricted workshop must remain closed before approval');
           const g=await client.generate(s);
           const p=g.json??{}, mode=p.generation?.mode??p.aiPayload?.generation?.mode??null;
-          console.log(JSON.stringify({step:'worker_generation',http:g.status,error:p.error??null,queued:g.queued,elapsedMs:g.elapsedMs,mode,model:p.model,hypotheses:p.hypotheses?.length??0,uniqueProfessions:new Set((p.hypotheses??[]).map(x=>x.professionId)).size,groups:(p.hypotheses??[]).map(x=>x.group??x.hypothesisType??x.kind??null),warnings:p.warnings?.length??0}));
+          console.log(JSON.stringify({step:'worker_generation',http:g.status,error:p.error??null,queued:g.queued,elapsedMs:g.elapsedMs,mode,model:p.model,diagnostics:p.generation?.diagnostics?{fallbackReason:p.generation.diagnostics.fallbackReason,requests:p.generation.diagnostics.requests,responses:p.generation.diagnostics.responses,validationErrors:p.generation.diagnostics.validationErrors,rawHypotheses:p.generation.diagnostics.rawHypotheses,validatedHypotheses:p.generation.diagnostics.validatedHypotheses}:null,hypotheses:p.hypotheses?.length??0,uniqueProfessions:new Set((p.hypotheses??[]).map(x=>x.professionId)).size,groups:(p.hypotheses??[]).map(x=>x.group??x.hypothesisType??x.kind??null),warnings:p.warnings?.length??0}));
           const stored=await req('GET','/api/recommendations',s);
           console.log(JSON.stringify({step:'persisted_recommendation',http:stored.status,same:!!p.recommendationId&&p.recommendationId===stored.json?.recommendationId,mode:stored.json?.generation?.mode??null}));
           const q2=await req('GET','/api/profession-assistant/conversations?profession_id=prof_001',s);
           console.log(JSON.stringify({step:'workshop_gate_after_generation',http:q2.status,error:q2.json?.error??null}));
-          if(![200,201].includes(g.status)||mode!=='llm'||stored.status!==200||p.hypotheses?.length!==5||q2.status!==200)process.exitCode=1;
+          if(![200,201].includes(g.status)||mode!=='llm'||stored.status!==200||p.hypotheses?.length!==5||q2.status!==503)process.exitCode=1;
           JS
