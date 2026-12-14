@@ -27,6 +27,8 @@ test("own route retains grade-specific baseline diagnosis",()=>{
 test("same-origin API proxy remains configured",()=>{
  assert.match(config,/source: "\/api\/:path\*"/);
 });
-test("main route uses the shared freeze profession key parser",()=>{
- assert.match(page,/const routeProfession=professionKeyFor\(selectedProfessionId\)/);
+test("the shared route uses the freeze profession key parser and opens with no profession in grades 1–5",()=>{
+ assert.match(page,/const routeDirection=showsProfessions\(grade\)\?selectedProfessionId:null/);
+ assert.match(page,/const routeProfession=professionKeyFor\(routeDirection\)/);
+ assert.match(page,/routeStorageKey\(routeScope, routeDirection, routeSessionId\)/);
 });
