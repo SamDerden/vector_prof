@@ -36,11 +36,15 @@ jobs:
             await new Promise(r=>setTimeout(r,7000));
           }
           if(h?.json?.aiConfigured!==true||h.json.database!=='connected')throw Error('AI configuration not ready');
+          const demo=await req('GET','/api/demo/students');
+          const student=(demo.json?.data??[]).filter(x=>x.grade>=9&&x.grade<=11).sort((a,b)=>b.answers.length-a.answers.length)[0];
+          if(demo.status!==200||!student)throw Error('approved synthetic demo unavailable');
+          console.log(JSON.stringify({step:'demo_fixture',grade:student.grade,answers:student.answers.length}));
           const s=randomUUID();
-          const t=await req('POST','/api/track/select',s,{trackType:'interests',schoolGrade:9});
+          const t=await req('POST','/api/track/select',s,{trackType:'explore',schoolGrade:student.grade,demoStudentId:student.studentId});
           console.log(JSON.stringify({step:'track',http:t.status,error:t.json?.error??null}));
           if(t.status!==200)throw Error('synthetic track failed');
-          const d=await req('POST','/api/diagnostic/submit',s,{answers:[{questionId:'bilet_q1_subjects',answer:['Математика','Информатика']},{questionId:'bilet_q4_decision',answer:['Я еще ни с чем не определился(-лась)']}]});
+          const d=await req('POST','/api/diagnostic/submit',s,{answers:student.answers.map(({questionId,answer})=>({questionId,answer}))});
           console.log(JSON.stringify({step:'diagnostic',http:d.status,error:d.json?.error??null}));
           if(d.status!==201)throw Error('synthetic diagnostic failed');
           const c=await req('POST','/api/clarification/submit',s,{answers:[{questionId:'agent_q1_likes',answer:['data']},{questionId:'agent_q2_work_style',answer:'team'},{questionId:'agent_q3_tasks',answer:'analytical'},{questionId:'agent_q4_experience',answer:['prog']},{questionId:'agent_q5_format',answer:'online'},{questionId:'agent_q6_constraints',answer:['free_only']}]});
@@ -50,10 +54,10 @@ jobs:
           console.log(JSON.stringify({step:'workshop_gate',http:q.status,error:q.json?.error??null}));
           const g=await client.generate(s);
           const p=g.json??{}, mode=p.generation?.mode??p.aiPayload?.generation?.mode??null;
-          console.log(JSON.stringify({step:'worker_generation',http:g.status,error:p.error??null,queued:g.queued,elapsedMs:g.elapsedMs,mode,hypotheses:p.hypotheses?.length??0}));
+          console.log(JSON.stringify({step:'worker_generation',http:g.status,error:p.error??null,queued:g.queued,elapsedMs:g.elapsedMs,mode,model:p.model,hypotheses:p.hypotheses?.length??0,uniqueProfessions:new Set((p.hypotheses??[]).map(x=>x.professionId)).size,groups:(p.hypotheses??[]).map(x=>x.group??x.hypothesisType??x.kind??null),warnings:p.warnings?.length??0}));
           const stored=await req('GET','/api/recommendations',s);
           console.log(JSON.stringify({step:'persisted_recommendation',http:stored.status,same:!!p.recommendationId&&p.recommendationId===stored.json?.recommendationId,mode:stored.json?.generation?.mode??null}));
           const q2=await req('GET','/api/profession-assistant/conversations?profession_id=prof_001',s);
           console.log(JSON.stringify({step:'workshop_gate_after_generation',http:q2.status,error:q2.json?.error??null}));
-          if(![200,201].includes(g.status)||mode!=='llm'||stored.status!==200||q2.status!==200)process.exitCode=1;
+          if(![200,201].includes(g.status)||mode!=='llm'||stored.status!==200||p.hypotheses?.length!==5||q2.status!==200)process.exitCode=1;
           JS
