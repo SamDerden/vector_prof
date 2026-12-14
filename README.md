@@ -250,6 +250,8 @@ Frontend и Backend — отдельные приложения Next.js 15 / Rea
 
 ## 10. Развёртывание и перенос
 
+[Состояние нового стенда Railway](docs/VECTOR-RAILWAY-2026-12-14.md)
+
 [Docker Compose и проверки](backend/docs/DEPLOY.md) · [Перенос Railway и rollback](docs/MIGRATION.md) · [Резервирование и восстановление](docs/DISASTER_RECOVERY.md) · [Реестр переменных](docs/deployment-variables.md) · [Расходы](docs/COST_OPTIMIZATION.md)
 
 Для нового Railway используется граф [Railway IaC](.railway/railway.ts). Для целевого сервера вне Railway используется [Docker Compose](compose.yml) из проверенного коммита `main`.
