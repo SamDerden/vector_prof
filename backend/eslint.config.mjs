@@ -9,7 +9,7 @@ const eslintConfig = [
     extends: ["next/core-web-vitals", "next/typescript"],
   }),
   {
-    ignores: [".next/**", "node_modules/**", "out/**", "build/**", "next-env.d.ts"],
+    ignores: [".next/**", ".next-e2e/**", "node_modules/**", "out/**", "build/**", "next-env.d.ts"],
   },
   // Temporary, narrowly scoped compatibility for the legacy backend demo UI.
   // Keep all other Next.js and TypeScript lint checks enabled.
