@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyFallback, createGenerationCounters, safeRetrievalCodes } from "../lib/ai/generation-diagnostics.ts";
+import { classifyFallback, createGenerationCounters, safeRetrievalCodes, safeValidationReasons } from "../lib/ai/generation-diagnostics.ts";
 test("fallback classification never returns raw text or secrets",()=>{
   assert.equal(classifyFallback(new Error("LLM_VALIDATION_FAILED: generated sensitive text")),"validation");
   assert.equal(classifyFallback(new Error("LLM_CORRECTION_FAILED: private response")),"correction_failed");
@@ -26,4 +26,11 @@ test("unknown provider token and cost values are never represented as zero",()=>
   const c=createGenerationCounters();c.observe({status:"response",usage:{prompt_tokens:"10"},providerCostUsd:undefined});
   assert.equal(c.summary().reportedTokens,null);assert.equal(c.summary().reportedCostUsd,null);
   assert.equal(c.summary().usageComplete,false);assert.equal(c.summary().costComplete,false);
+});
+
+test("validation diagnostics expose only fixed categories and field paths",()=>{
+ const errors=["invalid_json: private student answer", "hypotheses[2].why: предложение превышает 12 слов","hypotheses.1.profession_id: Invalid input: expected string, received undefined","hypotheses[2]: профессии SECRET нет среди кандидатов","hypotheses[1].evidence_refs: выдуманный ref SECRET","hypotheses[1]: укажи хотя бы одну ссылку из evidence_refs этой профессии","hypotheses.1.SECRET: personal information","schema_version: ожидалась 1, получена SECRET"];
+ assert.deepEqual(safeValidationReasons(errors),["hypotheses.evidence_refs:unknown_evidence","hypotheses.profession_id:schema_field","hypotheses.why:sentence_length","hypotheses:not_candidate","hypotheses:profession_evidence","invalid_json","schema_other","schema_version"]);
+ assert.equal(JSON.stringify(safeValidationReasons(errors)).includes("SECRET"),false);
+ assert.deepEqual(safeValidationReasons(null),[]);
 });
