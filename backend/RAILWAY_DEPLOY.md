@@ -1,5 +1,7 @@
 # Развёртывание в Railway
 
+**Актуальный публичный адрес Railway (с 14.12.2026):** https://vector-app.up.railway.app/ Публичный домен Frontend, порт 3001, окружение `vector-production / production`.
+
 [Существующий процесс переноса и возврата](../docs/MIGRATION.md) · [Переменные](../docs/deployment-variables.md) · [Резервирование и сверка](../docs/DISASTER_RECOVERY.md)
 
 ## Существующий и новый контуры

@@ -1,5 +1,7 @@
 # Развёртывание «Вектора»
 
+**Актуальный публичный адрес Railway (с 14.12.2026):** https://vector-app.up.railway.app/ Проверки текущего Railway: `/` и `/api/health` через этот HTTPS-origin.
+
 [Переменные](../../docs/deployment-variables.md) · [Перенос и возврат](../../docs/MIGRATION.md) · [Backup и восстановление](../../docs/DISASTER_RECOVERY.md) · [Расходы](../../docs/COST_OPTIMIZATION.md)
 
 | Компонент | Сборка и запуск | Проверка |

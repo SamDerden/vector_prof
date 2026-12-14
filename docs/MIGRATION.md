@@ -1,5 +1,7 @@
 # Перенос «Вектора»
 
+**Актуальный публичный адрес Railway (с 14.12.2026):** https://vector-app.up.railway.app/ Это текущий публичный адрес Railway, а не указание менять DNS отдельного целевого сервера.
+
 [Развёртывание](../backend/docs/DEPLOY.md) · [Резервирование](DISASTER_RECOVERY.md) · [Переменные](deployment-variables.md) · [Расходы](COST_OPTIMIZATION.md)
 
 ## Выбор способа
