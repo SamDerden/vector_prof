@@ -10,8 +10,11 @@ import { loadRuntimeCatalog } from "../lib/runtime-catalog.ts";
 import { readChatGateway } from "../lib/ai/gateway-env.ts";
 import { workshopReleaseDiagnostics } from "../lib/workshop-release-diagnostics.ts";
 import { getPool } from "../lib/db.ts";
+import { readMetrics } from "../lib/observe.ts";
 
 if(!process.argv.includes("--authorized-live")||!process.argv.includes("--local-handlers-only"))process.exit(2);
+// Resume a stopped matrix only at a group boundary, keeping the original total call budget.
+const startGroup=process.argv.includes("--resume-group-3")?2:0;
 const config=workshopReleaseDiagnostics();
 const gateway=readChatGateway(process.env);
 const report:{config:typeof config;budget:Record<string,unknown>;cases:Array<Record<string,unknown>>;cleanup:boolean;complete:boolean;error?:string}={config,budget:{status:"not_run"},cases:[],cleanup:true,complete:false};
@@ -55,7 +58,7 @@ try {
  {student:senior,questions:[["Как понять, подходит ли мне эта профессия?","success"],["Можно учиться после 9 класса?","success"],["Сколько учиться?","success"]]},
  {student:junior,questions:[["Какие навыки мне пригодятся?","success"],["Какая зарплата?","insufficient_data"],["Расскажи анекдот","out_of_domain"]]},
  ];
- for(let i=0;i<groups.length;i++){
+ for(let i=startGroup;i<groups.length;i++){
   const group=groups[i],prof=professions[i]!,session={id:randomUUID(),cookie:"",conversations:new Set<string>()};
   sessions.push(session);
   const selected=await track(req(session.id,"/api/track/select","POST","",{trackType:"explore",schoolGrade:group.student.grade,demoStudentId:group.student.student_id}));
@@ -69,6 +72,7 @@ try {
   let conversation:string|null=null;
   for(let j=0;j<group.questions.length;j++){
    const [question,expected]=group.questions[j],requestId=randomUUID(),started=Date.now();
+   const before=readMetrics();
    const body:{profession_id:string;session_id:string;request_id:string;conversation_id:string|null;question:string}={profession_id:prof.profession_id,session_id:session.id,request_id:requestId,conversation_id:conversation,question};
    const result=await assistantPost(req(session.id,"/api/profession-assistant/message","POST",session.cookie,body));
    const latency=Date.now()-started;
@@ -87,12 +91,17 @@ try {
     }else replay=true;
    }
    const pass=result.ok&&data?.status===expected&&typeof data.answer==="string"&&data.answer.length>0&&history&&replay&&(expected!=="success"||(data.source_type==="internal"&&data.sources?.some((x:any)=>x.id===prof.profession_id)));
-   report.cases.push({case:i*3+j+1,profession:prof.profession_id,grade:group.student.grade,expected,status:safeCode(data?.status),error:safeCode(data?.error),http:result.status,latencyMs:latency,history,replay,pass});
+   const after=readMetrics();
+   const metrics=Object.fromEntries(Object.entries(after).filter(([k,v])=>/^assistant\.(?:guard\.(?:approved|rejected|unavailable|unverified_quantity|unverified_named_entity|generated_link_or_contact)|gateway\.(?:cost_reported|cost_unreported|total_tokens|usage_reported)|generation\.calls)$/.test(k)&&v>(before[k]??0)).map(([k,v])=>[k,v-(before[k]??0)]));
+   report.cases.push({metrics,case:i*3+j+1,profession:prof.profession_id,grade:group.student.grade,expected,status:safeCode(data?.status),error:safeCode(data?.error),http:result.status,latencyMs:latency,history,replay,pass});
    // Avoid additional provider usage after an infrastructure failure, rate limit or guard failure.
-   if(result.status>=500||result.status===429)throw Error("live_case_failed");
+   if(result.status===429)throw Error("live_case_failed");
+   // In the explicitly resumed segment each candidate is still tested only once;
+   // record failures without retrying, preserving the original 15-case call ceiling.
+   if(result.status>=500&&startGroup===0)throw Error("live_case_failed");
   }
  }
- report.complete=report.cases.length===15&&report.cases.every(x=>x.pass===true);
+ report.complete=report.cases.length===15-startGroup*3&&report.cases.every(x=>x.pass===true);
 }catch(error){const code=error instanceof Error?error.message:"";report.error=/^(?:config_gate|gateway_budget_exhausted|catalog_fixture|demo_fixture|session_initialization|quota_initialization|live_case_failed)$/.test(code)?code:"unexpected";}
 finally {
  // Only delete conversations owned by these freshly generated synthetic sessions. Sessions
