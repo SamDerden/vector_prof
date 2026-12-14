@@ -35,13 +35,13 @@ try{
  assert.ok(chosen.every(Boolean)&&new Set(chosen.map(x=>x.profession_id)).size===5,"Five distinct actual professions required");
  const students=JSON.parse(await readFile(new URL("../backend/data/mock_students_data.json",import.meta.url),"utf8"));
  const senior=students.find(x=>x.grade===9), junior=students.find(x=>x.grade>=6&&x.grade<=8);
- assert.ok(senior&&junior);
+ assert.ok(senior&&junior&&Number.isInteger(senior.student_id)&&Number.isInteger(junior.student_id));
  const cases=[
-  {grade:senior.grade,id:senior.studentId,questions:[["Чем занимается специалист?","success"],["Какие навыки нужны?","success"],["А где этому учат?","success"]]},
-  {grade:senior.grade,id:senior.studentId,questions:[["Какие школьные предметы нужны?","success"],["Как попробовать эту профессию?","success"],["Где учиться?","success"]]},
-  {grade:senior.grade,id:senior.studentId,questions:[["Чем занимается эта профессия?","success"],["Что делает специалист?","success"],["Какие есть пробы?","success"]]},
-  {grade:senior.grade,id:senior.studentId,questions:[["Как понять, подходит ли мне эта профессия?","success"],["Можно учиться после 9 класса?","success"],["Сколько учиться?","success"]]},
-  {grade:junior.grade,id:junior.studentId,questions:[["Какие навыки мне пригодятся?","success"],["Какая зарплата?","insufficient_data"],["Расскажи анекдот","out_of_domain"]]},
+  {grade:senior.grade,id:senior.student_id,questions:[["Чем занимается специалист?","success"],["Какие навыки нужны?","success"],["А где этому учат?","success"]]},
+  {grade:senior.grade,id:senior.student_id,questions:[["Какие школьные предметы нужны?","success"],["Как попробовать эту профессию?","success"],["Где учиться?","success"]]},
+  {grade:senior.grade,id:senior.student_id,questions:[["Чем занимается эта профессия?","success"],["Что делает специалист?","success"],["Какие есть пробы?","success"]]},
+  {grade:senior.grade,id:senior.student_id,questions:[["Как понять, подходит ли мне эта профессия?","success"],["Можно учиться после 9 класса?","success"],["Сколько учиться?","success"]]},
+  {grade:junior.grade,id:junior.student_id,questions:[["Какие навыки мне пригодятся?","success"],["Какая зарплата?","insufficient_data"],["Расскажи анекдот","out_of_domain"]]},
  ];
  let fatal=false;
  for(let i=0;i<cases.length&&!fatal;i++){
@@ -49,7 +49,7 @@ try{
   try{
    const quota=await ctx.get("/api/profession-assistant/conversations?profession_id="+encodeURIComponent(prof.profession_id));
    const q=await decode(quota);
-   if(!quota.ok()||q?.quota?.profession_remaining<3){report.api.push({case:"release_gate",http:quota.status(),error:safeCode(q?.error)});await save();throw Error("Workshop public access gate failed")}
+   if(!quota.ok()||!Number.isInteger(q?.quota?.profession_remaining)||q.quota.profession_remaining<3){report.api.push({case:"release_gate",http:quota.status(),error:safeCode(q?.error)});await save();throw Error("Workshop public access gate failed")}
    let conversation=null;
    for(const [question,expected] of group.questions){
     const reqId=randomUUID(), started=Date.now();
@@ -95,6 +95,7 @@ try{
   const response=await generated;
   assert.ok(response.ok(),"Diagnostic completion");
   const session=response.request().headers()["x-session-id"];
+  assert.ok(session,"Browser session required");
   await page.getByRole("heading",{name:"Мой профиль интересов"}).waitFor({timeout:15000});
   await page.getByRole("button",{name:/Посмотреть .*гипотезы/}).first().click();
   await page.getByRole("button",{name:/Изучить профессию/}).first().click({timeout:15000});
@@ -111,7 +112,7 @@ try{
    assert.ok(reply.ok()&&j?.status==="success"&&j?.source_type==="internal"&&j.sources?.length>0&&typeof j.answer==="string"&&j.answer.trim().length>0,"Live browser response");
    const displayed=workshop.locator(".workshop-message-assistant").last();
    await displayed.waitFor({timeout:15000});
-   assert.ok((await displayed.innerText()).includes(j.answer),"Actual response rendered");
+   assert.ok((await displayed.innerText()).replace(/\s+/g," ").includes(j.answer.replace(/\s+/g," ")),"Actual response rendered");
    const hist=await ctx.request.get(origin+"/api/profession-assistant/conversations?conversation_id="+encodeURIComponent(j.conversation_id),{headers:headers(session),timeout:15000});
    const data=await decode(hist);
    report.browser.history=hist.ok()&&Array.isArray(data?.data)&&data.data.length>=i+1;
@@ -124,6 +125,5 @@ try{
   report.browser.verified=report.browser.desktop&&report.browser.mobile&&report.browser.history&&report.browser.turns.length===2;
  }finally{await ctx.close()}
  report.complete=report.api.every(x=>x.pass)&&report.browser.verified;
-}finally{await global.dispose();if(browser)await browser.close();await save()}
-console.log(JSON.stringify(report));
+}finally{await global.dispose();if(browser)await browser.close();await save();console.log(JSON.stringify(report))}
 assert.ok(report.complete,"Workshop acceptance incomplete");
