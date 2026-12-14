@@ -1,0 +1,37 @@
+name: Workshop live acceptance (owner-authorized synthetic)
+on:
+  pull_request:
+    types: [opened, synchronize]
+  workflow_dispatch:
+    inputs:
+      confirm_live:
+        description: 'Authorize bounded synthetic production workshop tests'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: vector-production-workshop-live
+  cancel-in-progress: false
+jobs:
+  workshop:
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/workshop-live-acceptance-2026-12-15') || (github.event_name == 'workflow_dispatch' && inputs.confirm_live == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/workshop-live-release.mjs
+        env:
+          VECTOR_CONFIRM_WORKSHOP_LIVE: 'true'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: workshop-live-release
+          path: test-results/workshop-live
+          if-no-files-found: warn
