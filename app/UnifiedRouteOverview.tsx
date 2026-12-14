@@ -8,7 +8,7 @@ type Hypothesis = {professionId?:string;catalogProfessionId?:string;title?:strin
 type Progress = {status:"planned"|"in_progress"|"done"|"skipped";reflection:"useful"|"unsure"|"not_useful"|null;completedAt:string|null;updatedAt:string|null};
 const initialProgress:Progress={status:"planned",reflection:null,completedAt:null,updatedAt:null};
 export const statusLabels={planned:"Запланировано",in_progress:"В процессе",done:"Выполнено",skipped:"Пропущено"};
-type Item = {key:string;kind:"program"|"trial"|"step"|"unknown";id:string;title?:string|null;progress?:Progress;sources:{routeId?:string;professionKey:string;savedId:string;version:number}[]};
+type Item = {key:string;kind:"program"|"trial"|"step"|"unknown";id:string;title?:string|null;sourceUrl?:string|null;progress?:Progress;sources:{routeId?:string;professionKey:string;savedId:string;version:number}[]};
 export function routeItemAnchor(key:string) { return `route-item-${key}`; }
 type State = {sessionId:string;kind:"error"} | {sessionId:string;kind:"ready";items:Item[]};
 

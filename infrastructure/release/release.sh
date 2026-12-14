@@ -17,7 +17,7 @@ while IFS=$'\t' read -r role ref id digest archive bytes; do
 done <<< "${meta#*$'\n'}"
 roles=(postgres backend ood frontend)
 
-verify_files() { python3 scripts/manifest.py verify "$bundle" "$sha"; }
+verify_files() { python3 scripts/manifest.py verify "$bundle" "$sha" runtime; }
 if [[ $action == verify ]]; then verify_files; exit; fi
 
 export VECTOR_BUILD_REVISION="$sha"
@@ -47,7 +47,7 @@ check_image() {
 check_images() { local role; for role in "${roles[@]}"; do check_image "$role" "${image[$role]}"; done; }
 case "$action" in
   import)
-    verify_files
+    python3 scripts/manifest.py verify "$bundle" "$sha"
     for role in "${roles[@]}"; do
       gzip -dc "${archives[$role]}" | docker image load
       check_image "$role" "${image[$role]}"

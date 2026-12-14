@@ -16,7 +16,7 @@ shift 2
 run="${GITHUB_RUN_ID:-local}.${GITHUB_RUN_ATTEMPT:-1}"
 [[ $run =~ ^(local|[0-9]+)\.[0-9]+$ ]]
 tag="$sha-$run"
-mkdir -p "$out"/{images,evidence,config,scripts,docs,infrastructure/postgres,backend/lib,backend/data/export,backend/migrations}
+mkdir -p "$out"/{images,evidence,config,scripts,docs,infrastructure/postgres,backend/lib,backend/scripts,backend/data/export,backend/migrations}
 registry=
 inventory=$(mktemp)
 cleanup() {
@@ -70,6 +70,12 @@ install -m 644 docs/MIGRATION.md docs/DISASTER_RECOVERY.md docs/deployment-varia
 install -m 644 backend/docs/API.md "$out/docs/API.md"
 install -m 644 backend/migrations/*.sql "$out/backend/migrations/"
 install -m 644 backend/lib/session-proof.ts "$out/backend/lib/"
+install -m 644 backend/scripts/check-semantic-server-e2e.mjs backend/scripts/live-api-client.mjs "$out/backend/scripts/"
+node --input-type=module -e '
+  import {readFileSync} from "node:fs";
+  const profiles=JSON.parse(readFileSync("backend/data/mock_students_data.json"));
+  process.stdout.write(JSON.stringify(profiles.map(({student_id,grade,answers})=>({student_id,grade,answers})))+"\n");
+' > "$out/backend/data/mock_students_data.json"
 install -m 644 backend/data/export/navigator.json "$out/backend/data/export/"
 install -m 755 infrastructure/test-compose.sh "$out/infrastructure/"
 install -m 644 infrastructure/{pilot-admission-stand,performance-mixed-stand}.mjs "$out/infrastructure/"

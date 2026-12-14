@@ -61,7 +61,30 @@ test("grades 1–4 save a catalog result, reflection and cookie without a second
   await expect(page.getByRole("heading", { name: "Мои профессиональные гипотезы" })).toHaveCount(0);
   const steps = page.locator(".primary-world-steps");
   await steps.getByRole("button", { name: "Что попробовать" }).click();
+  const activity = page.locator(".primary-activity-card").filter({has:page.getByRole("link",{name:/Условия у организатора/})}).first();
+  const activityTitle = await activity.getByRole("heading").innerText();
+  await activity.getByRole("button",{name:/Добавить в маршрут/}).click();
   await steps.getByRole("button", { name: "Мой маршрут" }).click();
+  const saved = page.locator(".primary-route-item").filter({hasText:activityTitle});
+  await saved.getByRole("checkbox",{name:"Выполнено"}).click();
+  await expect(saved.getByRole("checkbox",{name:"Выполнено"})).toBeChecked();
+  const fromServer = async () => {
+    const id = await page.evaluate(()=>localStorage.getItem("X-Session-ID"));
+    const response = await page.request.get("/api/education-route/unified",{headers:{"X-Session-ID":id??""}});
+    if (!response.ok()) return [];
+    return (await response.json()).items.filter((item:{title:string;progress:{status:string}})=>item.title===activityTitle)
+      .map((item:{progress:{status:string}})=>item.progress.status);
+  };
+  await expect.poll(fromServer).toEqual(["done"]);
+  await page.evaluate(()=>{
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("vector:primary:journey:") || key.startsWith("vector-route-v3-")) localStorage.removeItem(key);
+    }
+  });
+  await page.reload();
+  await expectResult(page,2);
+  await steps.getByRole("button",{name:"Мой маршрут"}).click();
+  await expect(saved.getByRole("checkbox",{name:"Выполнено"})).toBeChecked();
   await steps.getByRole("button", { name: "Дневник открытий" }).click();
   await page.getByRole("button", { name: "Завершить путешествие" }).click();
   await expect(page.getByText("Рефлексия сохранена на сервере.")).toBeVisible();

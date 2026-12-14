@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { once } from "node:events";
+import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { createAccountApi, createMemoryAccountStore } from "../lib/auth/account-api.ts";
 import { spawnSync } from "node:child_process";
 
-import { createEmailDelivery, DeliveryError, emailTransportPlan, productionDeliveryReady, smtpExchange, smtpReplyComplete, type EmailMessage } from "../lib/auth/email-delivery.ts";
+import { createEmailDelivery, deliverReportEmail, DeliveryError, emailTransportPlan, productionDeliveryReady, smtpExchange, smtpReplyComplete, type EmailMessage } from "../lib/auth/email-delivery.ts";
 import { NextRequest } from "next/server";
 
 const message: EmailMessage = { to: "student@example.test", purpose: "verify", code: "123456" };
@@ -118,6 +120,69 @@ test("smtp dialogue sends the code without logging credentials", async () => {
   assert.equal(transcript.includes("local-only-secret"), false);
 });
 
+test("the isolated SMTP receiver gets a confirmation code, reset code and PDF over TCP", {timeout: 10000}, async () => {
+  const inbox: string[] = [];
+  const server = createServer(socket => {
+    let buffer = "";
+    let body: string[] | null = null;
+    socket.setEncoding("utf8");
+    socket.on("error", () => {});
+    socket.write("220 vector.test\r\n");
+    socket.on("data", chunk => {
+      buffer += chunk;
+      const lines = buffer.split("\r\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (body && line === ".") {
+          inbox.push(body.join("\r\n"));
+          body = null;
+          socket.write("250 message received\r\n");
+        } else if (body) {
+          body.push(line);
+        } else if (line.startsWith("EHLO ")) {
+          socket.write("250-vector.test\r\n250 AUTH PLAIN\r\n");
+        } else if (line.startsWith("AUTH PLAIN ")) {
+          socket.write("235 authenticated\r\n");
+        } else if (line.startsWith("MAIL FROM:") || line.startsWith("RCPT TO:")) {
+          socket.write("250 accepted\r\n");
+        } else if (line === "DATA") {
+          body = [];
+          socket.write("354 send message\r\n");
+        } else if (line === "QUIT") {
+          socket.end("221 done\r\n");
+        } else {
+          socket.write("500 unknown command\r\n");
+        }
+      }
+    });
+  });
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const env = {
+      NODE_ENV: "test", AUTH_EMAIL_TRANSPORT: "smtp", SMTP_HOST: "127.0.0.1",
+      SMTP_PORT: String(address.port), SMTP_FROM: "vector@example.test",
+      SMTP_USER: "local-test", SMTP_PASSWORD: "synthetic-password",
+    };
+    const delivery = createEmailDelivery(env);
+    await delivery.send(message);
+    await delivery.send({...message,purpose:"reset",code:"683291"});
+    const pdf = Buffer.from("%PDF-1.4 synthetic test attachment");
+    await deliverReportEmail(env,{...message,purpose:"report",code:"",attachment:{
+      filename:"vector-route.pdf",contentType:"application/pdf",bytes:pdf,
+    }});
+    assert.equal(inbox.length,3);
+    assert.match(inbox[0],/123456/);
+    assert.match(inbox[1],/683291/);
+    assert.ok(inbox[2].includes(pdf.toString("base64")));
+  } finally {
+    server.close();
+    await once(server,"close");
+  }
+});
+
 test("smtp reply is complete only on the final line", () => {
   assert.equal(smtpReplyComplete("250-smtp.mail.ru\r\n"), false);
   assert.equal(smtpReplyComplete("250-smtp.mail.ru\r\n250 AUTH PLAIN\r\n"), true);
@@ -183,7 +248,6 @@ test("smtp report attachment keeps the pdf and does not print the password", asy
 test("file transport stores a report pdf without sending smtp", async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "vector-report-"));
   const pdf = Buffer.from("%PDF-1.4 local-report");
-  const { deliverReportEmail } = await import("../lib/auth/email-delivery.ts");
   await deliverReportEmail({
     NODE_ENV: "test",
     AUTH_EMAIL_TRANSPORT: "file",

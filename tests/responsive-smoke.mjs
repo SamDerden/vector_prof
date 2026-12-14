@@ -142,6 +142,13 @@ for (const viewport of viewports) {
     const forms = await page.locator('.account-shell input:visible').count();
     if (forms === 0) failures.push(`${width}: в кабинете нет видимых полей формы`);
 
+    for (const [path, title] of [['/how-it-works','как это работает'], ['/about','о проекте']]) {
+      const response = await page.goto(base + path, { waitUntil: 'networkidle', timeout: 30000 });
+      if (!response?.ok()) failures.push(`${width}: ${title} HTTP ${response?.status()}`);
+      await page.screenshot({ path: `test-results/responsive/${path.slice(1)}-${width}.png`, fullPage: true });
+      await check(page, width, title);
+    }
+
     if (errors.length) failures.push(`${width}: JS-ошибки ${errors.join(' | ')}`);
   } catch (error) {
     failures.push(`${width}: ${error.message}`);

@@ -12,6 +12,7 @@ command -v age >/dev/null
 tmp=$(mktemp -d)
 project=vector-dr-${tmp##*.}
 project=${project,,}
+demo_project=
 export VECTOR_BACKEND_ENV_FILE="$tmp/backend.env" VECTOR_POSTGRES_DB=vector_dr_source
 export VECTOR_FRONTEND_PORT=0 VECTOR_BUILD_REVISION
 export VECTOR_DR_BUNDLE_MODE=false
@@ -49,6 +50,7 @@ cleanup() {
     compose ps -a >&2 || true
     compose logs --tail 35 >&2 || true
   fi
+  if [[ -n $demo_project ]]; then compose --project-name "$demo_project" down --volumes --remove-orphans >&2 || true; fi
   compose down --volumes --remove-orphans >&2 || true
   rm -rf -- "$tmp"
 }
@@ -56,6 +58,15 @@ trap cleanup EXIT
 
 if [[ $VECTOR_DR_BUNDLE_MODE == true ]]; then
   scripts/release.sh preflight "$VECTOR_BUILD_REVISION" "$tmp/compose.env" "$project"
+  demo_project="vector-demo-$project"
+  scripts/release.sh demo "$VECTOR_BUILD_REVISION" "$tmp/compose.env" "$demo_project"
+  demo_address=$(compose --project-name "$demo_project" port frontend 3001)
+  probe_log="$tmp/diagnostics.jsonl"
+  for grade in 2 5 7 11; do
+    node backend/scripts/check-semantic-server-e2e.mjs \
+      --base="http://$demo_address" --expect-sha="$VECTOR_BUILD_REVISION" --synthetic --grade="$grade" \
+      --expect-generation=retrieval_only --expect-retrieval=any --out="$probe_log"
+  done
 fi
 
 if [[ $VECTOR_DR_BUNDLE_MODE == false ]]; then compose build migrate ood frontend; fi
@@ -158,7 +169,8 @@ if [[ $VECTOR_DR_BUNDLE_MODE == true ]]; then
   compose up -d --no-build --pull never --wait --wait-timeout 240
   scripts/release.sh smoke "$VECTOR_BUILD_REVISION" "$tmp/compose.env" "$project"
   mkdir -p test-results/bundle-rehearsal
-  printf '{"sha":"%s","archives":"verified_and_imported","restore":"verified","migrations":"verified","readiness":"verified","preCutoverRollback":"verified","databaseVolume":"retained"}\n' \
+  install -m 644 "$probe_log" test-results/bundle-rehearsal/diagnostics.jsonl
+  printf '{"sha":"%s","archives":"verified_and_imported","restore":"verified","migrations":"verified","readiness":"verified","preCutoverRollback":"verified","databaseVolume":"retained","freshDemo":"verified","diagnostics":[2,5,7,11]}\n' \
     "$VECTOR_BUILD_REVISION" > test-results/bundle-rehearsal/result.json
 fi
 

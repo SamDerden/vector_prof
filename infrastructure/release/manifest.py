@@ -112,7 +112,9 @@ def read_manifest(root, expected):
     return manifest
 
 
-def verify(root, expected):
+def verify(root, expected, scope="all"):
+    require(scope in ("all", "runtime"), "Unknown verification scope.")
+    manifest = read_manifest(root, expected)
     entries = {}
     for line in (root / "SHA256SUMS").read_text().splitlines():
         match = re.fullmatch(r"([a-f0-9]{64})  \./(.+)", line)
@@ -125,13 +127,14 @@ def verify(root, expected):
     content = list(root.rglob("*"))
     require(not any(p.is_symlink() for p in content), "Bundle symlinks are forbidden.")
     actual = {p.relative_to(root).as_posix() for p in content if p.is_file()} - {"SHA256SUMS"}
-    require("manifest.json" in entries and set(entries) == actual, "Unlisted or missing bundle files.")
-    for name, sha in entries.items():
-        require(digest(root / name) == sha, f"Checksum mismatch: {name}")
-    manifest = read_manifest(root, expected)
-    for image in manifest["images"].values():
-        require(entries[image["archive"]] == image["sha256"], "Image archive checksum mismatch.")
-    print(f"Verified bundle files and image archives for {expected}.")
+    archives = {image["archive"]: image["sha256"] for image in manifest["images"].values()}
+    require(all(entries.get(name) == sha for name, sha in archives.items()), "Image archive checksum mismatch.")
+    config_only = scope == "runtime" and not archives.keys() & actual
+    expected_files = entries.keys() - archives.keys() if config_only else entries.keys()
+    require("manifest.json" in entries and expected_files == actual, "Unlisted or missing bundle files.")
+    for name in sorted(expected_files):
+        require(digest(root / name) == entries[name], f"Checksum mismatch: {name}")
+    print(f"Verified {'registry deployment configuration' if config_only else 'bundle files and image archives'} for {expected}.")
 
 
 def metadata(root, expected):

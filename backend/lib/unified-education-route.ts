@@ -74,6 +74,15 @@ export async function readUnifiedRoute(query: RouteQuery, sessionId: string, acc
 export function decorateUnifiedRoute(items: UnifiedRouteItem[], grade: number | null, catalog = loadRuntimeCatalog().catalog) {
   return items.map(item => {
     let title: string | null = null;
+    if (grade !== null && Number.isInteger(grade) && grade >= 1 && grade <= 5 && item.kind === "trial" &&
+        item.sources.some(source => source.professionKey === "none")) {
+      const trial = catalog.trials.find(record => record.trial_id === item.id);
+      const age = grade + 6;
+      if (trial && trial.availability_status !== "прошло" &&
+          (trial.age_min == null || age >= trial.age_min) && (trial.age_max == null || age <= trial.age_max)) {
+        return {...item, title: trial.title, sourceUrl: trial.source_url};
+      }
+    }
     if (grade !== null && Number.isInteger(grade) && grade >= 6 && grade <= 11) {
       if (item.kind === "program") {
         const program = catalog.education_programs.find(p => p.program_id === item.id);

@@ -62,9 +62,15 @@ jobs:
           name: isolated-mixed-load
           path: test-results/mixed-load
           if-no-files-found: warn
-      - name: Preserve permissions and image archives for offline transfer
+      - name: Package the offline images and the registry configuration
         if: github.event.pull_request.number == 64 || github.event_name == 'workflow_dispatch'
-        run: tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/vector-release.tar" vector-release
+        run: |
+          tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/vector-release.tar" vector-release
+          tar --exclude=vector-release/images -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/vector-registry-config.tar.gz" vector-release
+          verification=$(mktemp -d)
+          tar -xzf "$RUNNER_TEMP/vector-registry-config.tar.gz" -C "$verification"
+          python3 "$verification/vector-release/scripts/manifest.py" verify "$verification/vector-release" "$(git rev-parse HEAD)" runtime
+          test ! -d "$verification/vector-release/images"
       - name: Upload the deployment package
         id: bundle
         if: github.event.pull_request.number == 64 || github.event_name == 'workflow_dispatch'
@@ -75,6 +81,13 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@v6
+        if: github.event.pull_request.number == 64 || github.event_name == 'workflow_dispatch'
+        with:
+          name: vector-registry-config-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vector-registry-config.tar.gz
+          compression-level: 0
+          if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: github.event.pull_request.number == 64 || github.event_name == 'workflow_dispatch'
         with:

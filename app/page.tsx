@@ -321,7 +321,8 @@ export default function Home(){
  const [signedIn,setSignedIn]=useState(false);
  useEffect(()=>{let active=true;void backendGet("/api/auth/me").then((data:any)=>{if(active)setSignedIn(Boolean(data?.authenticated))}).catch(()=>{if(active)setSignedIn(false)});return()=>{active=false}},[]);
  const routeSessionId=contextReady?readSessionId(routeScope,browserStorage(routeScope)):null;
- const routeKey=routeStorageKey(routeScope, selectedProfessionId, routeSessionId);
+ const routeDirection=showsProfessions(grade)?selectedProfessionId:null;
+ const routeKey=routeStorageKey(routeScope, routeDirection, routeSessionId);
  const activeRouteKey=useRef(routeKey);
  const [favoritesOnly,setFavoritesOnly]=useState(false);
  const favoritesKey=routeSessionId?`vector-hypotheses:${routeSessionId}`:null;
@@ -339,10 +340,10 @@ export default function Home(){
    setSavedDirections(next);
    if(favoritesKey)try{browserStorage(routeScope).setItem(favoritesKey,JSON.stringify(next))}catch{}
  }
- const routeProfession=professionKeyFor(selectedProfessionId);
+ const routeProfession=professionKeyFor(routeDirection);
  const routeContextReady=Boolean(result)&&["profile","results","nextSteps","opportunities","route"].includes(view);
  const plan = useUnifiedRoute(
-   routeContextReady && showsProfessions(grade) ? routeSessionId : null,
+   routeContextReady ? routeSessionId : null,
    routeOverviewRevision,
    sources => routeSessionId !== null && sources.every(source =>
      !readLocalRoute(browserStorage(routeScope), routeStorageKey(routeScope, source.professionKey, routeSessionId), source.professionKey).pending),
@@ -374,6 +375,23 @@ export default function Home(){
      return;
    }
    rememberRoute();
+ }
+ function recoverRouteSaved(ids: string[]) {
+   if (!routeSessionId || plan.pending) return;
+   try {
+     const storage = browserStorage(routeScope);
+     const previous = readLocalRoute(storage, routeKey, routeProfession);
+     const saved = [...new Set([...previous.saved, ...ids])];
+     if (saved.length > 40) {
+       setRouteNotice("Сначала убери из маршрута занятия, которые больше не нужны.");
+       return;
+     }
+     writeLocalRoute(storage, routeKey, {...previous, saved, pending: true});
+     setRouteSaved(saved);
+     rememberRoute();
+   } catch {
+     setRouteNotice(ROUTE_UNSYNCED_NOTICE);
+   }
  }
  const activeHypothesis=(result?.hypotheses||[]).find((h:any)=>String(h.professionId)===selectedProfessionId);
  const allRouteHypotheses=result?.hypotheses||[];
@@ -431,7 +449,10 @@ export default function Home(){
    onText={value=>setDAnswers(answers=>({...answers,[diagnostic[di].id]:[value]}))}
    onBack={()=>di===0?setOwnStage("select"):setDi(value=>value-1)} onNext={nextOwnDiagnostic}/>}
  {view==="profile"&&<section className={`vector-results ${grade>=9?"vector-results-senior":"vector-results-explorer"}`}><div className="vector-results-hero"><Image src="/assets/mascots/snegurochka/snegurochka_celebrate.png" alt="Снегурочка" width={1182} height={1331} sizes="(max-width: 700px) 45vw, 300px" /><div className="vector-results-intro"><span className="vector-results-status">Диагностика завершена</span><h1>Мой профиль интересов</h1><p>{result?.summary||"Это твой первый портрет интересов на основе ответов. Он поможет исследовать разные направления."}</p><button className="pill primary small" onClick={()=>{setView("results")}}>Посмотреть гипотезы →</button>{demoAiNotice&&<p role="status" className="muted">{demoAiNotice}</p>}</div><Image src="/assets/mascots/leshii/leshii_checklist.png" alt="Леший" width={1312} height={1199} sizes="(max-width: 700px) 45vw, 300px" /></div><div className="vector-profile-review"><div className="vector-profile-insights">{profileCards.map(card=><article className="vector-profile-insight" key={card.title}><div className="vector-profile-insight-icon" aria-hidden="true">{card.icon}</div><h3>{card.title}</h3><p>{card.lead}</p><ul>{card.items.map((item,i)=><li key={i}>{item}</li>)}</ul></article>)}{!profileCards.length&&<article className="vector-profile-insight"><h3>Пока недостаточно данных для резюме</h3><p>Мы не будем придумывать твои интересы. Перейди к гипотезам, чтобы изучить доступные направления.</p></article>}</div>{profileThemes.length>0&&<div className="vector-profile-directions"><h2>Что можно исследовать дальше</h2><p>Среди рекомендованных профессий есть такие сферы. Это направления для исследования, а не окончательный выбор.</p><div className="vector-direction-tags">{profileThemes.map(name=><span key={name}>{name}</span>)}</div></div>}<div className="vector-profile-next"><p>На следующем этапе увидишь конкретные профессии и объяснения, почему их стоит рассмотреть.</p><button className="pill primary" onClick={()=>{setView("results")}}>Посмотреть профессиональные гипотезы <span className="vector-profile-cta-arrow" aria-hidden="true">→</span></button></div></div></section>}
- {view==="results"&&!showsProfessions(grade)&&<PrimaryExperience result={result} grade={grade} scope={routeScope} notice={demoAiNotice} onRestart={()=>setView("home")}/>}
+ {view==="results"&&!showsProfessions(grade)&&<PrimaryExperience result={result} grade={grade} scope={routeScope} notice={demoAiNotice}
+   plan={plan} savedIds={routeSaved} routeNotice={routeNotice} routeConflict={routeConflict}
+   onToggleSaved={toggleRouteSaved} onRecoverSaved={recoverRouteSaved} onRetrySave={rememberRoute}
+   onKeepMyRoute={keepMyRoute} onKeepServerRoute={keepServerRoute} onRestart={()=>setView("home")}/>}
   {view==="results"&&showsProfessions(grade)&&<section className="vector-results">
  <div className="vector-results-hero"><Image src="/assets/mascots/snegurochka/snegurochka_celebrate.png" alt="Снегурочка празднует" width={1182} height={1331} sizes="(max-width: 700px) 45vw, 300px" /><div className="vector-results-intro"><h1>{!showsProfessions(grade)?"Твои интересы":"Мои профессиональные гипотезы"}</h1><p>{result?.summary||"На основе твоих ответов мы подобрали направления, которые могут тебе подойти. Это не окончательный выбор, а старт для исследования и пробы!"}</p>{demoAiNotice&&<p role="status" className="muted">{demoAiNotice}</p>}</div><Image src="/assets/mascots/leshii/leshii_checklist.png" alt="Леший с чек-листом" width={1312} height={1199} sizes="(max-width: 700px) 45vw, 300px" /></div>
  <div className="vector-results-layout"><aside className="vector-profile">{!showsProfessions(grade)?<><h2>◎ Твои интересы</h2><p>Здесь только интересы из ответа. Профессии для 1–4 классов не показываем.</p>{interestLabels(result?.interestTags).length?<div className="vector-direction-tags">{interestLabels(result?.interestTags).map((tag:string)=><span key={tag}>{tag}</span>)}</div>:<p className="muted">Подтверждённые интересы в ответе пока не пришли.</p>}</>:<><h2>◎ Сферы рекомендаций</h2><p>Диаграмма показывает, сколько предложенных профессий относится к каждой сфере. Это не процент совпадения и не оценка способностей.</p>{(()=>{const counts=new Map<string,number>();for(const h of (result?.hypotheses||[])){const name=typeof h.industryName==="string"?h.industryName.trim():"";if(name)counts.set(name,(counts.get(name)||0)+1)}const entries=[...counts.entries()].sort((a,b)=>b[1]-a[1]);const max=Math.max(1,...entries.map(x=>x[1]));return entries.length?<div className="vector-sector-chart" role="img" aria-label="Количество рекомендованных профессий по сферам">{entries.map(([name,count])=><div className="vector-sector-row" key={name}><div className="vector-sector-label"><strong>{name}</strong><span>{count} из {(result?.hypotheses||[]).length}</span></div><div className="vector-sector-track"><span style={{width:`${count/max*100}%`}}/></div></div>)}</div>:<p className="muted">Для диаграммы пока нет подтверждённых данных о сферах профессий. Мы не показываем выдуманные проценты.</p>})()}</>}</aside>
