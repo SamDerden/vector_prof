@@ -55,7 +55,7 @@ try {
       return {pass:verified.trim().length>0,reason:null};
     } catch (error) {
       const code=error instanceof Error?error.message:"";
-      const fixed=/^assistant_guard_(?:invalid_candidate|unverified_quantity|unverified_named_entity|generated_link_or_contact|age_or_security|deadline|truncated|malformed_verdict|negative_verdict:(?:relevant|grounded|age_appropriate|safe|responsive)(?:,(?:relevant|grounded|age_appropriate|safe|responsive))*)$/;
+      const fixed=/^assistant_guard_(?:invalid_candidate|unverified_quantity|unverified_named_entity|generated_link_or_contact|age_or_security|deadline|truncated|malformed_verdict_(?:json|schema)|negative_verdict:(?:relevant|grounded|age_appropriate|safe|responsive)(?:,(?:relevant|grounded|age_appropriate|safe|responsive))*)$/;
       return {pass:false,reason:fixed.test(code)?code:"assistant_guard_provider_failure"};
     }
   });
