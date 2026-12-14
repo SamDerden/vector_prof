@@ -1,0 +1,42 @@
+name: Railway workshop retention live gate
+on:
+  push:
+    branches: [qa/railway-auth-live-2026-12-14]
+    paths: [.github/workflows/railway-workshop-retention-probe.yml]
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      E2E_CONFIRM_REMOTE_WRITES: 'true'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Verify workshop quota for a synthetic grade 9 session
+        run: |
+          node --input-type=module <<'JS'
+          import {createLiveApiClient,assertAuthorizedTestTarget} from './backend/scripts/live-api-client.mjs';
+          import {randomUUID} from 'node:crypto';
+          const origin='https://vector-prof-demo-2026.up.railway.app';
+          assertAuthorizedTestTarget(origin);
+          const {request}=createLiveApiClient(origin);
+          const id=randomUUID();
+          const t=await request('POST','/api/track/select',id,{trackType:'interests',schoolGrade:9});
+          console.log(JSON.stringify({step:'track',http:t.status,error:t.json?.error??null}));
+          if(t.status!==200)throw Error('track failed');
+          let q;
+          for(let i=0;i<18;i++){
+            q=await request('GET','/api/profession-assistant/conversations?profession_id=prof_001',id);
+            console.log(JSON.stringify({step:'workshop_gate',http:q.status,error:q.json?.error??null,quota:q.json?.quota??null}));
+            if(q.status===200)break;
+            if(q.status!==503)break;
+            await new Promise(r=>setTimeout(r,7000));
+          }
+          const h=await request('GET','/api/health');
+          console.log(JSON.stringify({step:'health',http:h.status,revision:h.json?.revision,db:h.json?.database,ai:h.json?.aiConfigured,registration:h.json?.readiness?.registrationOpen,smtp:h.json?.readiness?.smtpConnectivity?.status}));
+          if(q.status!==200)process.exitCode=1;
+          JS
