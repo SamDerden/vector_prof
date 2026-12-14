@@ -88,3 +88,27 @@ test("final reflection for grades 1-4 does not require a recommendation", () => 
   assert.equal(conflict.ok, false);
   if (!conflict.ok) assert.equal(conflict.status, 422);
 });
+
+import { workshopReleaseDiagnostics } from "../lib/workshop-release-diagnostics.ts";
+
+test("workshop release diagnostics expose fixed facts without secrets or untrusted values", () => {
+  const env = {
+    ASSISTANT_ENABLED: "true", ASSISTANT_ACCESS_SCOPE: "public", ASSISTANT_GUARD_APPROVED: "false",
+    ASSISTANT_RETENTION_DAYS: "30", ASSISTANT_OOD_MODE: "rules", ASSISTANT_EXTERNAL_SEARCH: "false",
+    AI_API_BASE_URL: "https://litellmru.ds-hub-cf.ru", AI_API_KEY: "test-secret", AI_MODEL: "GigaChat-3-Lightning",
+    ASSISTANT_DEMO_ACCOUNT_IDS: "do-not-log-id",
+  };
+  const report = workshopReleaseDiagnostics(env);
+  assert.equal(report.featureEnabled, true);
+  assert.equal(report.publicAccessBlock, "guard_not_approved");
+  assert.equal(report.expectedModel, true);
+  assert.equal(report.retentionValid, true);
+  assert.equal(report.rulesMode, true);
+  assert.equal(workshopReleaseDiagnostics({...env, ASSISTANT_GUARD_APPROVED:"true"}).publicAccessBlock, null);
+  const invalid = workshopReleaseDiagnostics({...env, ASSISTANT_ACCESS_SCOPE:"private-secret", ASSISTANT_RETENTION_DAYS:"-1"});
+  assert.equal(invalid.scopeStatus, "not_configured");
+  assert.equal(invalid.retentionValid, false);
+  assert.ok(!JSON.stringify([report,invalid]).includes("test-secret"));
+  assert.ok(!JSON.stringify([report,invalid]).includes("do-not-log-id"));
+  assert.ok(!JSON.stringify([report,invalid]).includes("private-secret"));
+});
