@@ -1,0 +1,64 @@
+name: One-shot superseded revision archive and cleanup
+on:
+  push:
+    branches: ['maintenance/archive-superseded-revisions-2026-12-14']
+    paths: ['.github/workflows/one-shot-superseded-cleanup.yml']
+permissions:
+  contents: write
+  pull-requests: read
+  actions: read
+jobs:
+  archive-and-delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Archive superseded age, UX and documentation revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "SamDerden/vector_prof"
+          test "$GITHUB_REF" = "refs/heads/maintenance/archive-superseded-revisions-2026-12-14"
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          initial="41b46305e3338c2d9ad9ad98395a18f4fc6f2674"
+          git merge-base --is-ancestor "$initial" origin/main
+          archive_tag() {
+            local sha="$1" tag="$2" ref="refs/tags/$2" found
+            found="$(git ls-remote --refs origin "$ref" | cut -f1)"
+            if [ -z "$found" ]; then git push origin "$sha:$ref"; fi
+            test "$(git ls-remote --refs origin "$ref" | cut -f1)" = "$sha"
+          }
+          # The reviewed refs contain superseded revisions; current main retains age contracts, design and release documentation.
+          # Preserve their complete commit trees in archive tags before deleting branches.
+          test "$(git ls-remote --refs origin refs/tags/archive/consolidation-2026-12-14/main-before | cut -f1)" = "$initial"
+          skipped=0
+          deleted=0
+          while read -r sha name; do
+            [ -n "$name" ] || continue
+            current="$(git ls-remote --refs origin "refs/heads/$name" | cut -f1)"
+            if [ "$current" != "$sha" ]; then echo "SKIP moved/missing: $name"; skipped=$((skipped+1)); continue; fi
+            git fetch --no-tags origin "refs/heads/$name"
+            refs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[] | .head.ref, .base.ref')"
+            if grep -Fxq "$name" <<< "$refs"; then echo "SKIP open PR: $name"; skipped=$((skipped+1)); continue; fi
+            encoded="$(jq -rn --arg b "$name" '$b|@uri')"
+            running="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=$encoded&per_page=100" --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
+            if [ "$running" != 0 ]; then echo "SKIP active CI: $name"; skipped=$((skipped+1)); continue; fi
+            archive_tag "$sha" "archive/consolidation-2026-12-14/$name"
+            git push --force-with-lease="refs/heads/$name:$sha" origin ":refs/heads/$name"
+            test -z "$(git ls-remote --refs origin "refs/heads/$name")"
+            echo "DELETED $name $sha"
+            deleted=$((deleted+1))
+          done <<'BRANCHES'
+          08bda791cd40f1e31a5cd5ee7f27c3a6c3fe67c3 docs/current-release-contract-2026-12-04
+          5b9cbdb8d9e094ee1c837558e184274b45941aa5 fix/elementary-generation-contract-2026-12-04
+          3bc1d780a3540fdb20b88242aa2b724d73cbd7f2 fix/junior-age-contract-2026-12-04
+          78921c1efc478d0e464be4f22006c85042334a01 ux/user-first-2026-12-06
+          BRANCHES
+          echo "SUMMARY deleted=$deleted skipped=$skipped"
+          test "$skipped" = 0
+          archive_tag "$GITHUB_SHA" "archive/consolidation-2026-12-14/maintenance-superseded-revisions"
+          git push --force-with-lease="refs/heads/maintenance/archive-superseded-revisions-2026-12-14:$GITHUB_SHA" origin ":refs/heads/maintenance/archive-superseded-revisions-2026-12-14"
