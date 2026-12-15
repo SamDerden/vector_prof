@@ -6,6 +6,7 @@ import { NextRequest } from "next/server";
 
 import { createAccountApi } from "../lib/auth/account-api.ts";
 import { getPool } from "../lib/db.ts";
+import { purgeExpiredAssistantMessages, purgeExpiredAssistantMetrics } from "../lib/assistant-retention.ts";
 import { pgAccountStore } from "../lib/auth/account-store-pg.ts";
 import { CLEAN_DATABASE, STAND_DATABASE, STAND_HOST, STAND_PASSWORD, STAND_PORT, STAND_USER } from "../scripts/generation-stand-lib.mjs";
 
@@ -216,6 +217,36 @@ test("profession API returns the freeze catalog while PostgreSQL is connected", 
     .filter((id: string) => !publicIds.has(id))
     .sort();
   assert.deepEqual(outsideFreeze, ["prof_016", "prof_028", "prof_029"]);
+});
+
+test("workshop retention preserves 29-day data and expires 30- and 31-day data", async () => {
+  await assertClean();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    // Run production SQL against transaction-local synthetic tables only.
+    // No application schema is on this connection's search path.
+    await client.query("SET LOCAL search_path TO pg_temp, pg_catalog");
+    await client.query("CREATE TEMP TABLE assistant_messages (age int PRIMARY KEY, created_at timestamptz NOT NULL) ON COMMIT DROP");
+    await client.query("CREATE TEMP TABLE assistant_metric_buckets (age int PRIMARY KEY, bucket timestamptz NOT NULL) ON COMMIT DROP");
+    assert.equal((await client.query("SELECT to_regclass('assistant_messages') = to_regclass('pg_temp.assistant_messages') AS isolated")).rows[0].isolated, true);
+    assert.equal((await client.query("SELECT to_regclass('assistant_metric_buckets') = to_regclass('pg_temp.assistant_metric_buckets') AS isolated")).rows[0].isolated, true);
+    await client.query("INSERT INTO assistant_messages SELECT age, now() - age * interval '1 day' FROM unnest(ARRAY[29, 30, 31]) AS seeded(age)");
+    await client.query("INSERT INTO assistant_metric_buckets SELECT age, now() - age * interval '1 day' FROM unnest(ARRAY[29, 30, 31]) AS seeded(age)");
+    const query = (sql: string, values: unknown[]) => client.query(sql, values);
+    assert.equal(await purgeExpiredAssistantMessages(query, 30), 2);
+    assert.equal(await purgeExpiredAssistantMetrics(query), 2);
+    assert.deepEqual((await client.query("SELECT age FROM assistant_messages ORDER BY age")).rows, [{ age: 29 }]);
+    assert.deepEqual((await client.query("SELECT age FROM assistant_metric_buckets ORDER BY age")).rows, [{ age: 29 }]);
+    assert.equal(await purgeExpiredAssistantMessages(query, 30), 0);
+    assert.equal(await purgeExpiredAssistantMetrics(query), 0);
+  } finally {
+    try {
+      await client.query("ROLLBACK");
+    } finally {
+      client.release();
+    }
+  }
 });
 
 test.after(async () => {
