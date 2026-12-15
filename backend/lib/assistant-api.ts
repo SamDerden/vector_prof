@@ -15,7 +15,7 @@ import { verifyAssistantAnswer } from "./assistant-answer-guard";
 import { loadRuntimeCatalog } from "./runtime-catalog";
 import { OpenAICompatibleClient } from "./ai/llm/openaiCompatible";
 import { classifyAssistant, externalSearchTopic, externalSources, type ExternalSource } from "./assistant-ai";
-import { assistantInput, professionContext, positiveSetting, restrictJuniorAnswer, workshopGenerationPrompt } from "./assistant-policy";
+import { allowedCatalogHint, assistantInput, classifyWorkshopFailure, professionContext, positiveSetting, restrictJuniorAnswer, workshopGenerationPrompt, workshopRepairPrompt } from "./assistant-policy";
 
 type AssistantSource = {id:string;title:string} | ExternalSource;
 
@@ -156,24 +156,53 @@ async function assistantPostCore(request:NextRequest) {
     status='insufficient_data'; answer='В моей базе нет подтверждённых актуальных данных для этого вопроса. Проверь информацию на официальном сайте организации.';
     if(sources.length) answer='В проверенном каталоге пока нет данных по этому вопросу. Ниже — внешние источники, не проверено. Уточни сведения у организации; ссылки не подтверждают точность информации.';
    } else {
+    const provider=new OpenAICompatibleClient();
+    const facts=professionContext(profession,grade,catalog.skills);
+    const deadlineAt=Math.min(started+52000,Date.now()+47000);
+    const catalogSource={id:profession.profession_id,title:`Каталог Вектора: ${profession.name} (${catalog.version})`};
+    const hint=allowedCatalogHint(body.question,facts,grade);
+    const baseMessages=[
+     {role:'system' as const,content:workshopGenerationPrompt(facts,grade,hint)},
+     ...pastTurns.flatMap(h=>[{role:'user' as const,content:h.question.slice(0,2000)},{role:'assistant' as const,content:h.answer.slice(0,3000)}]),
+     {role:'user' as const,content:body.question},
+    ];
+    const verify=(text:string)=>verifyAssistantAnswer({question:body.question,grade,facts,history:pastTurns},text,deadlineAt,provider);
+    const rejectAnswer=(reason:string)=>jsonError("assistant_answer_rejected",422,{reason});
+    const upstreamError=(failure:{kind:string;reason:string})=>jsonError(failure.kind==="auth"?"assistant_provider_auth_failed":failure.kind==="network"?"assistant_provider_network":failure.kind==="format"?"assistant_provider_malformed":"assistant_provider_unavailable",502,{reason:failure.reason});
     try {
-     const provider=new OpenAICompatibleClient();
-     const facts=professionContext(profession,grade,catalog.skills);
-     const deadlineAt=Math.min(started+52000,Date.now()+47000);
      const generationStarted=Date.now();
      countMetric("assistant.generation.calls");
-     const result=await provider.chat([
-      {role:'system',content:workshopGenerationPrompt(facts,grade)},
-      ...pastTurns.flatMap(h=>[{role:'user' as const,content:h.question.slice(0,2000)},{role:'assistant' as const,content:h.answer.slice(0,3000)}]),
-      {role:'user',content:body.question}
-     ],{timeoutMs:30000,deadlineAt:Math.min(deadlineAt-12000,Date.now()+30000),maxAttempts:1,maxTokens:900,temperature:0.2});
+     const result=await provider.chat(baseMessages,{timeoutMs:30000,deadlineAt:Math.min(deadlineAt-12000,Date.now()+30000),maxAttempts:1,maxTokens:900,temperature:0.2});
      observeDuration("assistant.generation",Date.now()-generationStarted);
      recordAssistantCost(result.providerCostUsd);
      recordAssistantUsage(result.usage);
      if(result.finishReason && result.finishReason!=="stop")throw new Error("assistant_generation_truncated");
-     answer=await verifyAssistantAnswer({question:body.question,grade,facts,history:pastTurns},result.text,deadlineAt,provider);
-     sources=[{id:profession.profession_id,title:`Каталог Вектора: ${profession.name} (${catalog.version})`}];
-    } catch {countMetric("assistant.generation_or_guard_error");return jsonError("assistant_provider_unavailable",502);}
+     answer=await verify(result.text);
+     sources=[catalogSource];
+    } catch(error) {
+     const failure=classifyWorkshopFailure(error);
+     const retryable=failure.kind==="rejected"||failure.kind==="format";
+     if(!retryable){countMetric("assistant.generation_or_guard_error");return upstreamError(failure);}
+     const remaining=deadlineAt-Date.now();
+     if(remaining<8000){
+      countMetric(failure.kind==="rejected"?"assistant.answer_rejected":"assistant.generation_or_guard_error");
+      return failure.kind==="rejected"?rejectAnswer(failure.reason):upstreamError(failure);
+     }
+     try {
+      countMetric("assistant.generation.calls");
+      const repaired=await provider.chat([...baseMessages,{role:'user',content:workshopRepairPrompt(failure.reason,hint)}],{timeoutMs:Math.min(20000,remaining-4000),deadlineAt:deadlineAt-4000,maxAttempts:1,maxTokens:700,temperature:0});
+      recordAssistantCost(repaired.providerCostUsd);
+      recordAssistantUsage(repaired.usage);
+      if(repaired.finishReason && repaired.finishReason!=="stop")throw new Error("assistant_generation_truncated");
+      answer=await verify(repaired.text);
+      sources=[catalogSource];
+     } catch(repairError) {
+      const again=classifyWorkshopFailure(repairError);
+      countMetric(again.kind==="rejected"?"assistant.answer_rejected":"assistant.generation_or_guard_error");
+      if(again.kind!=="rejected")return upstreamError(again);
+      return rejectAnswer(again.reason);
+     }
+    }
    }
   }
   const finalClient=await pool.connect();
