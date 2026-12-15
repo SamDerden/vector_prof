@@ -1,0 +1,67 @@
+name: Workshop live acceptance (owner-authorized synthetic)
+on:
+  pull_request:
+    paths:
+      - 'tests/workshop-live-*.mjs'
+      - '.github/workflows/workshop-live-release.yml'
+  workflow_dispatch:
+    inputs:
+      confirm_live:
+        description: 'Product-owner approval for bounded synthetic public production QA'
+        type: boolean
+        default: false
+      confirm_gateway_budget:
+        description: 'Gateway owner approved this run including verifier calls and the diagnostic browser path'
+        type: boolean
+        default: false
+      gateway_approval_ref:
+        description: 'Reference to actual approved Gateway quota/budget evidence (no secrets)'
+        required: true
+        type: string
+      expected_revision:
+        description: 'Exact 40-character deployed main SHA'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: vector-production-workshop-live
+  cancel-in-progress: false
+jobs:
+  contract:
+    name: Workshop acceptance harness (offline contract)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: node --check tests/workshop-live-release.mjs
+      - run: node --test tests/workshop-live-approval.test.mjs
+  workshop:
+    name: Workshop public live acceptance (separate release gate)
+    needs: contract
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_live == true && inputs.confirm_gateway_budget == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/workshop-live-release.mjs
+        env:
+          VECTOR_CONFIRM_WORKSHOP_LIVE: 'true'
+          VECTOR_CONFIRM_WORKSHOP_GATEWAY_BUDGET: 'true'
+          VECTOR_WORKSHOP_GATEWAY_APPROVAL_REF: ${{ inputs.gateway_approval_ref }}
+          VECTOR_WORKSHOP_EXPECTED_REVISION: ${{ inputs.expected_revision }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: workshop-live-release
+          path: test-results/workshop-live
+          if-no-files-found: warn
