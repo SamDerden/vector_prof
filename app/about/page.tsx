@@ -7,6 +7,7 @@ import { demoHref, evidence, questions, sections } from "./content";
 import styles from "./about.module.css";
 import { ArchitectureMap, AiMap, DevelopmentTimeline, Stories } from "./visuals";
 import History, { NextStage } from "./history";
+import StageInfographic from "./stage-infographic";
 
 const routeArt = "/assets/vector-stories/build-your-route.webp";
 
@@ -254,6 +255,7 @@ export default function AboutPage() {
 
             <Section id="safety" lead="Мастерская помогает уточнить детали о профессии. Возраст, тема вопроса и факты проверяются на разных этапах.">
               <Stories items={[["workshop-conversation","Мастерская · 6–11 классы","Вопрос о выбранной профессии","Контекст, допустимость темы и проверка фактов. Живой публичный запуск проходит отдельную приёмку."],["investigate-a-profession","Исследование","Карточка профессии","Знакомство с обязанностями, навыками и связанными возможностями без обязательного диалога с ИИ."]]} />
+              <StageInfographic stage="workshop" />
               <Flow caption="Как мастерская обрабатывает вопрос" steps={[
                 ["Вопрос", "Школьник спрашивает о выбранной профессии"],
                 ["Тема и возраст", "Система применяет правила и доступный режим OOD"],
