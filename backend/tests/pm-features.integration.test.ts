@@ -228,7 +228,35 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   await q("UPDATE profiles SET school_grade=10 WHERE session_id=$1",[session]);
   const storedSource=await q("SELECT questionnaire FROM diagnostic_answers WHERE diagnostic_id=$1",[savedId]);
   assert.deepEqual(storedSource.rows,[{questionnaire:form.questionnaire_name}]);
-  await q('DELETE FROM accounts WHERE id=$1',[account]);assert.equal((await q('SELECT * FROM assistant_conversations')).rowCount,0);assert.equal((await q('SELECT * FROM assistant_messages')).rowCount,0);
+  const settings=["ASSISTANT_ACCESS_SCOPE","ASSISTANT_GUARD_APPROVED","ASSISTANT_OOD_MODE","ASSISTANT_EXTERNAL_SEARCH"].map(k=>[k,process.env[k]] as const);
+  Object.assign(process.env,{ASSISTANT_ACCESS_SCOPE:"showcase",ASSISTANT_GUARD_APPROVED:"true",ASSISTANT_OOD_MODE:"rules",ASSISTANT_EXTERNAL_SEARCH:"false"});
+  try {
+   const demo=randomUUID();
+   const demoCookie=sessionProofCookieName(demo)+"="+issueSessionProof(demo);
+   const request=(id:string,question="Какие навыки нужны?")=>new NextRequest('http://localhost/api/profession-assistant/message',{method:'POST',headers:{cookie:demoCookie,'x-session-id':demo,'content-type':'application/json'},body:JSON.stringify({...body,session_id:demo,request_id:id,question})});
+   await q("INSERT INTO sessions(id,track_type,session_mode) VALUES($1,'explore','own')",[demo]);
+   await q("INSERT INTO profiles(session_id,school_grade) VALUES($1,9)",[demo]);
+   assert.equal((await assistantPost(request(randomUUID()))).status,503);
+   await q("UPDATE sessions SET session_mode='demo' WHERE id=$1",[demo]);
+   let attempts=0;
+   OpenAICompatibleClient.prototype.chat=async()=>{attempts++;return {text:"https://example.invalid/rejected",latencyMs:1};};
+   const first=randomUUID();
+   const reply=await (await assistantPost(request(first))).json();
+   assert.equal(attempts,2);
+   assert.equal(reply.sources[0].origin,"catalog");
+   assert.doesNotMatch(reply.answer,/rejected/);
+   assert.equal((await (await assistantPost(request(first))).json()).replayed,true);
+   assert.equal(attempts,2);
+   for(let i=1;i<5;i++)assert.equal((await assistantPost(request(randomUUID(),"Расскажи анекдот"))).status,200);
+   assert.equal((await (await assistantPost(request(randomUUID()))).json()).error,"assistant_profession_limit");
+   assert.equal(attempts,2);
+   const balance=await assistantHistory(new NextRequest('http://localhost/api/profession-assistant/conversations?profession_id='+profession,{headers:{cookie:demoCookie,'x-session-id':demo}}));
+   const snapshot=await balance.json();
+   assert.equal(snapshot.quota.profession_remaining,0);
+   assert.equal(snapshot.quota.profession_limit,5);
+   await q("DELETE FROM assistant_conversations WHERE session_id=$1",[demo]);
+  } finally {for(const [k,v] of settings){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+  await q('DELETE FROM accounts WHERE id=$1' ,[account]);assert.equal((await q('SELECT * FROM assistant_conversations')).rowCount,0);assert.equal((await q('SELECT * FROM assistant_messages')).rowCount,0);
  }finally{OpenAICompatibleClient.prototype.chat=original;delete globals.pgPool;await db.close();}
 });
 
