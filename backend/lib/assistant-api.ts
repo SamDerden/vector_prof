@@ -17,7 +17,7 @@ import { OpenAICompatibleClient } from "./ai/llm/openaiCompatible";
 import { classifyAssistant, externalSearchTopic, externalSources, type ExternalSource } from "./assistant-ai";
 import { allowedCatalogHint, assistantInput, classifyWorkshopFailure, professionContext, positiveSetting, restrictJuniorAnswer, workshopGenerationPrompt, workshopRepairPrompt } from "./assistant-policy";
 
-type AssistantSource = {id:string;title:string} | ExternalSource;
+type AssistantSource = {id:string;title:string;origin?:"catalog"|"gigachat"} | ExternalSource;
 
 function assistantSourceType(sources: AssistantSource[]) {
  return sources.some(source => 'url' in source) ? "external" : "internal";
@@ -61,8 +61,10 @@ async function assistantPostCore(request:NextRequest) {
   if (!accountId && request.headers.get('x-session-id')!==body.session_id) return jsonError("session_mismatch",403);
   const proofOwned=ownsAnonymousSession(body.session_id,request.cookies.get(sessionProofCookieName(body.session_id))?.value);
   const ownerKey=accountId ? `account:${accountId}` : `session:${body.session_id}`;
-  const owned = await query(`SELECT p.school_grade FROM sessions s JOIN profiles p ON p.session_id=s.id
+  const owned = await query(`SELECT p.school_grade,s.session_mode FROM sessions s JOIN profiles p ON p.session_id=s.id
     WHERE s.id=$1 AND (s.account_id=$2::uuid OR (s.account_id IS NULL AND $3)) AND (s.account_id IS NOT NULL OR s.expires_at IS NULL OR s.expires_at>now())`,[body.session_id,accountId,proofOwned]);
+  const showcase=process.env.ASSISTANT_ACCESS_SCOPE==="showcase";
+  if(showcase && owned.rows[0]?.session_mode!=="demo")return jsonError("assistant_not_enabled",503);
   const grade = owned.rows[0]?.school_grade;
   if (!Number.isInteger(grade) || grade<1 || grade>11) return jsonError("profile_not_found",404);
   if (grade < 6) return jsonError("assistant_age_restricted", 403);
@@ -117,13 +119,18 @@ async function assistantPostCore(request:NextRequest) {
    const active=await client.query("SELECT count(*)::int AS count, bool_or(owner_key=$1) AS owned FROM assistant_request_leases",[ownerKey]);
    if(active.rows[0].count>=concurrent || active.rows[0].owned) throw new CapacityError(10);
    const q = (sql:string,args?:unknown[])=>client.query(sql,args);
+   if(showcase) {
+    // Inside the lease advisory lock. New dialogs cannot create a sixth slot.
+    const slots=await q("SELECT count(*)::int AS n FROM assistant_profession_usage WHERE session_id=$1 AND used>0 AND profession_id<>$2",[body.session_id,body.profession_id]);
+    if(slots.rows[0].n>=5){await client.query("ROLLBACK");return jsonError("assistant_scenario_limit",429);}
+   }
    const usage=await q(`INSERT INTO assistant_profession_usage(session_id,profession_id,used) VALUES($1,$2,1)
-    ON CONFLICT(session_id,profession_id) DO UPDATE SET used=assistant_profession_usage.used+1 WHERE assistant_profession_usage.used<$3 RETURNING used`,[body.session_id,body.profession_id,accountId?15:3]);
+    ON CONFLICT(session_id,profession_id) DO UPDATE SET used=assistant_profession_usage.used+1 WHERE assistant_profession_usage.used<$3 RETURNING used`,[body.session_id,body.profession_id,showcase?5:accountId?15:3]);
    if(!usage.rowCount) { countMetric("assistant.quota.profession");await client.query("ROLLBACK"); return jsonError("assistant_profession_limit",429); }
    const day=String((await q("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day);
    if(accountId) {
     const accountUsage=await q(`INSERT INTO assistant_account_profession_usage(account_id,profession_id,used) VALUES($1,$2,1)
-     ON CONFLICT(account_id,profession_id) DO UPDATE SET used=assistant_account_profession_usage.used+1 WHERE assistant_account_profession_usage.used<15 RETURNING used`,[accountId,body.profession_id]);
+     ON CONFLICT(account_id,profession_id) DO UPDATE SET used=assistant_account_profession_usage.used+1 WHERE assistant_account_profession_usage.used<$3 RETURNING used`,[accountId,body.profession_id,showcase?5:15]);
     if(!accountUsage.rowCount) { countMetric("assistant.quota.profession");await client.query("ROLLBACK"); return jsonError("assistant_profession_limit",429); }
     const dailyUsage=await q(`INSERT INTO assistant_daily_usage(account_id,day,used) VALUES($1,$2,1)
      ON CONFLICT(account_id,day) DO UPDATE SET used=assistant_daily_usage.used+1 WHERE assistant_daily_usage.used<$3 RETURNING used`,[accountId,day,daily]);
@@ -178,29 +185,36 @@ async function assistantPostCore(request:NextRequest) {
      recordAssistantUsage(result.usage);
      if(result.finishReason && result.finishReason!=="stop")throw new Error("assistant_generation_truncated");
      answer=await verify(result.text);
-     sources=[catalogSource];
+     sources=[{...catalogSource,origin:"gigachat"}];
     } catch(error) {
-     const failure=classifyWorkshopFailure(error);
-     const retryable=failure.kind==="rejected"||failure.kind==="format";
-     if(!retryable){countMetric("assistant.generation_or_guard_error");return upstreamError(failure);}
+     let failure=classifyWorkshopFailure(error);
+     // Guard verdicts apply to generated text. Dangerous requests never reach this branch.
+     const unsafe=()=>/age_or_security|negative_verdict:.*safe/.test(failure.reason);
      const remaining=deadlineAt-Date.now();
-     if(remaining<8000){
-      countMetric(failure.kind==="rejected"?"assistant.answer_rejected":"assistant.generation_or_guard_error");
-      return failure.kind==="rejected"?rejectAnswer(failure.reason):upstreamError(failure);
+     let repairedOk=false;
+     if(!unsafe() && (failure.kind==="rejected"||failure.kind==="format") && remaining>=8000){
+      try {
+       countMetric("assistant.generation.calls");
+       const repaired=await provider.chat([...baseMessages,{role:'user',content:workshopRepairPrompt(failure.reason,hint)}],{timeoutMs:Math.min(20000,remaining-4000),deadlineAt:deadlineAt-4000,maxAttempts:1,maxTokens:700,temperature:0});
+       recordAssistantCost(repaired.providerCostUsd);
+       recordAssistantUsage(repaired.usage);
+       if(repaired.finishReason && repaired.finishReason!=="stop")throw new Error("assistant_generation_truncated");
+       answer=await verify(repaired.text);
+       sources=[{...catalogSource,origin:"gigachat"}];
+       repairedOk=true;
+      } catch(repairError) { failure=classifyWorkshopFailure(repairError); }
      }
-     try {
-      countMetric("assistant.generation.calls");
-      const repaired=await provider.chat([...baseMessages,{role:'user',content:workshopRepairPrompt(failure.reason,hint)}],{timeoutMs:Math.min(20000,remaining-4000),deadlineAt:deadlineAt-4000,maxAttempts:1,maxTokens:700,temperature:0});
-      recordAssistantCost(repaired.providerCostUsd);
-      recordAssistantUsage(repaired.usage);
-      if(repaired.finishReason && repaired.finishReason!=="stop")throw new Error("assistant_generation_truncated");
-      answer=await verify(repaired.text);
-      sources=[catalogSource];
-     } catch(repairError) {
-      const again=classifyWorkshopFailure(repairError);
-      countMetric(again.kind==="rejected"?"assistant.answer_rejected":"assistant.generation_or_guard_error");
-      if(again.kind!=="rejected")return upstreamError(again);
-      return rejectAnswer(again.reason);
+     if(!repairedOk){
+      countMetric(failure.kind==="rejected"?"assistant.answer_rejected":"assistant.generation_or_guard_error");
+      if(!showcase || unsafe() || failure.kind==="auth"){
+       if(failure.kind==="rejected")return rejectAnswer(failure.reason);
+       return upstreamError(failure);
+      }
+      // Only a vetted, independently reconstructed catalog extract may survive.
+      answer=hint?.replace(" Не заменяй их другим числом и не приписывай один срок всей профессии.","") ?? "В каталоге недостаточно информации.";
+      if(!hint || /нет подтверждённых|не подтверждает|не указан|нет списка|не содержит условий/.test(hint))status="insufficient_data";
+      sources=[{...catalogSource,origin:"catalog"}];
+      countMetric("assistant.catalog_fallback");
      }
     }
    }
@@ -212,7 +226,7 @@ async function assistantPostCore(request:NextRequest) {
    if(!fence.rowCount) { await finalClient.query("ROLLBACK"); return jsonError("assistant_request_expired",503); }
    await finalClient.query("INSERT INTO assistant_messages(conversation_id,request_id,question,answer,sources,status) VALUES($1,$2,$3,$4,$5::jsonb,$6)",[conversationId,body.request_id,body.question,answer,JSON.stringify(sources),status]);
    await finalClient.query("UPDATE assistant_conversations SET updated_at=now() WHERE id=$1",[conversationId]);
-   if(status==='needs_clarification') {
+   if(!showcase && status==='needs_clarification') {
     const free=await finalClient.query(`INSERT INTO request_budgets(key,window_start,used)
      VALUES($1,date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',1)
      ON CONFLICT(key) DO UPDATE SET window_start=EXCLUDED.window_start,used=1
@@ -251,11 +265,14 @@ async function assistantPostCore(request:NextRequest) {
 
 async function assistantQuota(request:NextRequest,accountId:string|null,sessionId:string|null,requested:string) {
  if(!sessionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId))return jsonError("session_not_found",404);
- const accessBlock=process.env.ASSISTANT_ENABLED!=="true"?"feature_disabled":assistantAccessBlock(accountId)??(readAssistantRetentionDays(process.env.ASSISTANT_RETENTION_DAYS)===null?"retention_not_configured":null);
+ const retention=readAssistantRetentionDays(process.env.ASSISTANT_RETENTION_DAYS);
+ const accessBlock=process.env.ASSISTANT_ENABLED!=="true"?"feature_disabled":assistantAccessBlock(accountId)??(retention===null?"retention_not_configured":null);
  if(accessBlock){logEvent("assistant_access_blocked",{reason:accessBlock,operation:"quota"});return jsonError("assistant_policy_not_configured",503);}
  const proof=ownsAnonymousSession(sessionId,request.cookies.get(sessionProofCookieName(sessionId))?.value);
- const owned=await query(`SELECT p.school_grade FROM sessions s JOIN profiles p ON p.session_id=s.id
+ const owned=await query(`SELECT p.school_grade,s.session_mode FROM sessions s JOIN profiles p ON p.session_id=s.id
    WHERE s.id=$1 AND (s.account_id=$2::uuid OR (s.account_id IS NULL AND $3)) AND (s.account_id IS NOT NULL OR s.expires_at IS NULL OR s.expires_at>now())`,[sessionId,accountId,proof]);
+ const showcase=process.env.ASSISTANT_ACCESS_SCOPE==="showcase";
+ if(showcase && owned.rows[0]?.session_mode!=="demo")return jsonError("assistant_not_enabled",503);
  const grade=owned.rows[0]?.school_grade;
  if(!Number.isInteger(grade) || grade<1 || grade>11)return jsonError("profile_not_found",404);
  if(grade<6)return jsonError("assistant_age_restricted",403);
@@ -274,12 +291,21 @@ async function assistantQuota(request:NextRequest,accountId:string|null,sessionI
   try{await client.query("BEGIN");await client.query("SELECT pg_advisory_xact_lock(714113,1)");await recoverExpiredAssistantLeases((sql,args)=>client.query(sql,args),key);await client.query("COMMIT");}
   catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
  }
- const usage=await query(`SELECT COALESCE((SELECT used FROM assistant_profession_usage WHERE session_id=$1 AND profession_id=$2),0) AS session_used,
+ const usage=await query(`SELECT
+   (SELECT count(*) FROM assistant_profession_usage WHERE session_id=$1 AND used>0 AND profession_id<>$2) AS other_slots,
+   COALESCE((SELECT used FROM assistant_profession_usage WHERE session_id=$1 AND profession_id=$2),0) AS session_used,
    COALESCE((SELECT used FROM assistant_account_profession_usage WHERE account_id=$3::uuid AND profession_id=$2),0) AS account_used,
-   COALESCE((SELECT used FROM assistant_daily_usage WHERE account_id=$3::uuid AND day=(now() AT TIME ZONE 'UTC')::date),0) AS daily_used`,[sessionId,professionId,accountId]);
+   COALESCE((SELECT used FROM assistant_daily_usage WHERE account_id=$3::uuid AND day=(now() AT TIME ZONE 'UTC')::date),0) AS daily_used,
+   (SELECT c.id FROM assistant_conversations c
+     WHERE c.profession_id=$2 AND c.account_id IS NOT DISTINCT FROM $3::uuid
+       AND ($3::uuid IS NOT NULL OR c.session_id=$1)
+       AND EXISTS (SELECT 1 FROM assistant_messages m WHERE m.conversation_id=c.id
+         AND m.created_at>now()-($4::int*interval '1 day'))
+     ORDER BY c.updated_at DESC,c.id DESC LIMIT 1) AS latest_conversation_id`,
+   [sessionId,professionId,accountId,retention]);
  const row=usage.rows[0];
- const limit=accountId?15:3;
- return NextResponse.json({quota:{profession_limit:limit,profession_remaining:Math.max(0,limit-Math.max(Number(row.session_used),Number(row.account_used))),
+ const limit=showcase?5:accountId?15:3;
+ return NextResponse.json({latest_conversation_id:row.latest_conversation_id,quota:{profession_limit:limit,profession_remaining:showcase && Number(row.other_slots)>=5?0:Math.max(0,limit-Math.max(Number(row.session_used),Number(row.account_used))),
   daily_limit:accountId?daily:null,daily_remaining:accountId?Math.max(0,daily-Number(row.daily_used)):null}},{headers:{"Cache-Control":"no-store"}});
 }
 
@@ -304,12 +330,26 @@ export async function assistantHistory(request:NextRequest, remove=false) {
    const result=await query(`DELETE FROM assistant_conversations WHERE id=$1 AND ${ownerSql} RETURNING id`,[id,accountId,sessionId]);
    return result.rowCount?new NextResponse(null,{status:204}):jsonError('conversation_not_found',404);
   }
+  if(process.env.ASSISTANT_ACCESS_SCOPE==="showcase"){
+   if(process.env.ASSISTANT_ENABLED!=="true"||!assistantAccessAllowed(accountId))return jsonError("assistant_not_enabled",503);
+   const scoped=await query("SELECT 1 FROM sessions s JOIN profiles p ON p.session_id=s.id WHERE s.id=$1 AND s.session_mode='demo' AND p.school_grade BETWEEN 6 AND 11 AND s.account_id IS NOT DISTINCT FROM $2::uuid",[sessionId,accountId]);
+   if(!scoped.rowCount)return jsonError("assistant_not_enabled",503);
+  }
   if(process.env.ASSISTANT_ACCESS_SCOPE==='demo' && !assistantAccessAllowed(accountId))return jsonError('assistant_not_enabled',503);
   const retention=readAssistantRetentionDays(process.env.ASSISTANT_RETENTION_DAYS);
   if(retention===null)return jsonError('assistant_policy_not_configured',503);
-  if(!id) return NextResponse.json({data:(await query("SELECT id,profession_id,created_at,updated_at FROM assistant_conversations WHERE account_id IS NOT DISTINCT FROM $1::uuid AND ($1::uuid IS NOT NULL OR session_id=$2) AND updated_at > now()-($3::int*interval '1 day') ORDER BY updated_at DESC LIMIT 50",[accountId,sessionId,retention])).rows});
+  // Failed/deferred requests can leave empty conversation rows. Only
+  // retained messages are resumable, even on a client using the legacy list.
+  if(!id) return NextResponse.json({data:(await query(`SELECT c.id,c.profession_id,c.created_at,c.updated_at
+    FROM assistant_conversations c WHERE c.account_id IS NOT DISTINCT FROM $1::uuid
+    AND ($1::uuid IS NOT NULL OR c.session_id=$2)
+    AND c.updated_at > now()-($3::int*interval '1 day')
+    AND EXISTS (SELECT 1 FROM assistant_messages m WHERE m.conversation_id=c.id
+      AND m.created_at > now()-($3::int*interval '1 day'))
+    ORDER BY c.updated_at DESC,c.id DESC LIMIT 50`,[accountId,sessionId,retention])).rows},
+    {headers:{"Cache-Control":"no-store"}});
   const found=await query(`SELECT id FROM assistant_conversations WHERE id=$1 AND ${ownerSql}`,[id,accountId,sessionId]);
   if(!found.rowCount)return jsonError('conversation_not_found',404);
-  return NextResponse.json({data:(await query("SELECT id,question,answer,sources,status,created_at FROM assistant_messages WHERE conversation_id=$1 AND created_at > now()-($2::int*interval '1 day') ORDER BY created_at DESC,id DESC LIMIT 100",[id,retention])).rows.reverse()});
+  return NextResponse.json({data:(await query("SELECT id,question,answer,sources,status,created_at FROM assistant_messages WHERE conversation_id=$1 AND created_at > now()-($2::int*interval '1 day') ORDER BY created_at DESC,id DESC LIMIT 100",[id,retention])).rows.reverse()},{headers:{"Cache-Control":"no-store"}});
  }catch(error){return handleError(error);}
 }
