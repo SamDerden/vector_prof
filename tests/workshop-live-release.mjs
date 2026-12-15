@@ -3,11 +3,12 @@ import { chromium, request as playwrightRequest } from "playwright";
 import { randomUUID, createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
+import { readWorkshopLiveApproval } from "./workshop-live-approval.mjs";
 const origin="https://vector-app.up.railway.app";
-if(process.env.VECTOR_CONFIRM_WORKSHOP_LIVE!=="true")throw Error("Explicit authorization required");
+const approval=readWorkshopLiveApproval(process.env);
 const out="test-results/workshop-live";
 await mkdir(out,{recursive:true});
-const report={origin,health:null,api:[],browser:null,complete:false};
+const report={origin,expectedRevision:approval.revision,health:null,api:[],browser:null,cleanup:true,complete:false};
 const safeCode=x=>typeof x==="string"&&/^[a-zA-Z0-9_.-]{1,80}$/.test(x)?x:null;
 const hash=x=>createHash("sha256").update(x).digest("hex");
 async function save(){await writeFile(out+"/report.json",JSON.stringify(report,null,2))}
@@ -28,6 +29,7 @@ try{
  const health=await global.get("/api/health"), h=await decode(health);
  report.health={http:health.status(),revision:safeCode(h?.revision),database:safeCode(h?.database),aiConfigured:h?.aiConfigured===true};
  assert.ok(health.ok()&&h?.database==="connected"&&h?.aiConfigured===true);
+ assert.equal(h.revision,approval.revision,"Unexpected production revision; no workshop requests sent");
  const catalog=await global.get("/api/professions"), c=await decode(catalog);
  assert.ok(catalog.ok()&&Array.isArray(c?.data),"Catalog unavailable");
  const patterns=[/^биотехнолог$/iu,/программист|разработчик/iu,/инженер/iu,/архитектор/iu,/дизайнер|художник/iu];
@@ -51,13 +53,17 @@ try{
    const q=await decode(quota);
    if(!quota.ok()||!Number.isInteger(q?.quota?.profession_remaining)||q.quota.profession_remaining<3){report.api.push({case:"release_gate",http:quota.status(),error:safeCode(q?.error)});await save();throw Error("Workshop public access gate failed")}
    let conversation=null;
+   const owned=new Set();
+   try {
    for(const [question,expected] of group.questions){
     const reqId=randomUUID(), started=Date.now();
+    if(!conversation)owned.add(reqId);
     const res=await ctx.post("/api/profession-assistant/message",{data:{profession_id:prof.profession_id,session_id:session,request_id:reqId,conversation_id:conversation,question}});
     const j=await decode(res);
     const row={profession:prof.profession_id,grade:group.grade,question,expected,http:res.status(),status:safeCode(j?.status),error:safeCode(j?.error),ms:Date.now()-started,source:safeCode(j?.source_type),characters:typeof j?.answer==="string"?j.answer.length:0,digest:typeof j?.answer==="string"?hash(j.answer):null,history:false,pass:false};
     if(res.ok()&&typeof j?.conversation_id==="string"&&typeof j?.answer==="string"){
      conversation=j.conversation_id;
+     owned.add(conversation);
      const hist=await ctx.get("/api/profession-assistant/conversations?conversation_id="+encodeURIComponent(conversation));
      const data=await decode(hist);
      row.history=hist.ok()&&Array.isArray(data?.data)&&data.data.some(x=>x.question===question&&x.answer===j.answer);
@@ -65,6 +71,13 @@ try{
     }
     report.api.push(row);await save();
     if(res.status()===429||res.status()>=500){fatal=true;break;}
+   }
+   }finally{
+    for(const id of owned)try{
+     const clean=await ctx.delete("/api/profession-assistant/conversations?conversation_id="+encodeURIComponent(id));
+     if(![204,404].includes(clean.status()))report.cleanup=false;
+    }catch{report.cleanup=false;}
+    await save();
    }
   }finally{await ctx.dispose()}
  }
@@ -75,6 +88,7 @@ try{
  await ctx.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
  const page=await ctx.newPage();
  report.browser={turns:[],desktop:false,mobile:false,history:false,verified:false};
+ let browserSession=null;const browserOwned=new Set();
  try{
   await page.goto(origin+"/",{waitUntil:"domcontentloaded",timeout:30000});
   await page.getByRole("button",{name:/Демо-версия/}).click({timeout:20000});
@@ -95,7 +109,7 @@ try{
   const response=await generated;
   assert.ok(response.ok(),"Diagnostic completion");
   const session=response.request().headers()["x-session-id"];
-  assert.ok(session,"Browser session required");
+  assert.ok(session,"Browser session required");browserSession=session;
   await page.getByRole("heading",{name:"Мой профиль интересов"}).waitFor({timeout:15000});
   await page.getByRole("button",{name:/Посмотреть .*гипотезы/}).first().click();
   await page.getByRole("button",{name:/Изучить профессию/}).first().click({timeout:15000});
@@ -109,6 +123,9 @@ try{
    const pending=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/profession-assistant/message"&&r.request().method()==="POST",{timeout:65000});
    await workshop.getByRole("button",{name:"Спросить",exact:true}).click();
    const reply=await pending,j=await reply.json().catch(()=>null);
+   const sent=reply.request().postDataJSON();
+   if(!sent?.conversation_id&&typeof sent?.request_id==="string")browserOwned.add(sent.request_id);
+   if(reply.ok()&&typeof j?.conversation_id==="string")browserOwned.add(j.conversation_id);
    assert.ok(reply.ok()&&j?.status==="success"&&j?.source_type==="internal"&&j.sources?.length>0&&typeof j.answer==="string"&&j.answer.trim().length>0,"Live browser response");
    const displayed=workshop.locator(".workshop-message-assistant").last();
    await displayed.waitFor({timeout:15000});
@@ -123,7 +140,13 @@ try{
    await save();
   }
   report.browser.verified=report.browser.desktop&&report.browser.mobile&&report.browser.history&&report.browser.turns.length===2;
- }finally{await ctx.close()}
- report.complete=report.api.every(x=>x.pass)&&report.browser.verified;
+ }finally{
+  if(browserSession)for(const id of browserOwned)try{
+   const clean=await ctx.request.delete(origin+"/api/profession-assistant/conversations?conversation_id="+encodeURIComponent(id),{headers:headers(browserSession),timeout:15000});
+   if(![204,404].includes(clean.status()))report.cleanup=false;
+  }catch{report.cleanup=false;}
+  await ctx.close();
+ }
+ report.complete=report.api.every(x=>x.pass)&&report.browser.verified&&report.cleanup;
 }finally{await global.dispose();if(browser)await browser.close();await save();console.log(JSON.stringify(report))}
 assert.ok(report.complete,"Workshop acceptance incomplete");
