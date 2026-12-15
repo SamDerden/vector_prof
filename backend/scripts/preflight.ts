@@ -1,3 +1,4 @@
+import { workshopReleaseDiagnostics } from "../lib/workshop-release-diagnostics.ts";
 import { readChatGateway, readEmbeddingsGateway } from "../lib/ai/gateway-env.ts";
 import { emailTransportPlan } from "../lib/auth/email-delivery.ts";
 import { embeddedGenerationWorkerEnabled } from "../lib/generation-capacity.ts";
@@ -60,3 +61,5 @@ if (issues.length) {
   console.error("Vector configuration check failed:", issues.join(", "));
   process.exitCode = 1;
 }
+
+if (role === "backend") console.info("WORKSHOP_RELEASE_CONFIG", JSON.stringify(workshopReleaseDiagnostics(env)));
