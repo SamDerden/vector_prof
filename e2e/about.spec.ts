@@ -87,3 +87,23 @@ test("project presentation explains the real architecture, development and age f
     else await expect(page.getByRole("group",{name:"Архитектура платформы на мобильном экране"})).toBeVisible();
   }
 });
+
+
+test("approved project infographics are ordered, readable and use real uploaded assets", async ({ page }) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/about");
+  await expect(page.locator("#history [data-stage-infographic]")).toHaveCount(4);
+  expect(await page.locator("#history [data-stage-infographic]").evaluateAll(nodes=>nodes.map(node=>node.getAttribute("data-stage-infographic")))).toEqual(["1","2","3","4"]);
+  await expect(page.locator("#safety [data-stage-infographic=workshop]")).toHaveCount(1);
+  await expect(page.locator("#next-stage [data-stage-infographic='5']")).toHaveCount(1);
+  for(const entry of [{"stage":"1","src":"/assets/howitworks/6DF41E7D-736F-423B-9CB2-2C533862E52D.png","width":1672,"height":941},{"stage":"2","src":"/assets/howitworks/EB14DD98-6BB6-495F-BD1C-7D9DF153C06E.png","width":1672,"height":941},{"stage":"3","src":"/assets/howitworks/4101BF80-BD16-4381-BFE7-FB9E8049AFC8.png","width":1672,"height":941},{"stage":"4","src":"/assets/howitworks/ACFDC333-1012-484F-BB51-758D4C0CBD80.png","width":1672,"height":941},{"stage":"5","src":"/assets/howitworks/1416574A-30D5-4354-A3AC-5A4740ED5DEC.png","width":2172,"height":724},{"stage":"workshop","src":"/assets/howitworks/AA7F3383-44D0-4A5D-BD57-CFDFEF19F9C5.png","width":1672,"height":941}]) {
+    const figure = page.locator(`[data-stage-infographic="${entry.stage}"]`);
+    const img = figure.locator("img");
+    await figure.scrollIntoViewIfNeeded();
+    await expect(img).toBeVisible();
+    await expect(img).toHaveAttribute("src",entry.src);
+    await expect(figure.locator("a").first()).toHaveAttribute("href",entry.src);
+    await expect.poll(()=>img.evaluate(node=>({width:(node as HTMLImageElement).naturalWidth,height:(node as HTMLImageElement).naturalHeight}))).toEqual({width:entry.width,height:entry.height});
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
