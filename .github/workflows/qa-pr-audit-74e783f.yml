@@ -1,0 +1,119 @@
+name: Full PR git evidence 74e783f
+on:
+  push:
+    branches: [qa/release-74e783f]
+    paths: ['.github/workflows/qa-pr-audit-74e783f.yml']
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 74e783f6f9b30d0e6de94f75c24550582c8c8972
+          fetch-depth: 0
+      - name: Fetch PR histories locally (read-only)
+        run: git fetch --no-tags origin '+refs/pull/*/head:refs/remotes/origin/pr/*'
+      - name: Inventory all pages, git ancestry, cherry and per-file release history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: '74e783f6f9b30d0e6de94f75c24550582c8c8972'
+        run: |
+          python3 <<'PY'
+          import csv, json, os, subprocess, concurrent.futures, collections
+          from pathlib import Path
+          repo=os.environ["GITHUB_REPOSITORY"]
+          release=os.environ["RELEASE_SHA"]
+          out=Path("pr-evidence"); out.mkdir(exist_ok=True)
+          def cmd(*args, check=True):
+              p=subprocess.run(args,text=True,capture_output=True)
+              if check and p.returncode: raise RuntimeError(f"{args[0]} exited {p.returncode}")
+              return p
+          def api(path):
+              return json.loads(cmd("gh","api","--paginate","--slurp",path).stdout)
+          def flatten(pages):
+              return [v for page in pages for v in page]
+          def git(*args):
+              return cmd("git",*args).stdout
+          def tree(ref):
+              result={}
+              for entry in git("ls-tree","-r","-z",ref).split("\0"):
+                  if not entry: continue
+                  meta,path=entry.split("\t",1)
+                  result[path]=meta.split()[2]
+              return result
+          assert git("rev-parse","HEAD").strip()==release
+          prs=sorted(flatten(api(f"repos/{repo}/pulls?state=all&per_page=100")),key=lambda p:p["number"])
+          release_tree=tree(release)
+          def meta(p):
+              n=p["number"]; head=p["head"]["sha"]
+              try:
+                  files=flatten(api(f"repos/{repo}/pulls/{n}/files?per_page=100"))
+                  pages=api(f"repos/{repo}/actions/runs?head_sha={head}&per_page=100")
+                  runs=[r for page in pages for r in page.get("workflow_runs",[])]
+                  latest={}
+                  for r in runs:
+                      key=(r["name"],r["event"])
+                      if key not in latest or r["created_at"]>latest[key]["created_at"]: latest[key]=r
+                  return p,files,[{k:r.get(k) for k in ("name","event","status","conclusion","html_url","created_at")} for r in latest.values()],None
+              except Exception as e:
+                  return p,[],[],str(e)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex: metadata=list(ex.map(meta,prs))
+          rows=[]; histories={}
+          for p,files,runs,err in metadata:
+              n=p["number"]; head=p["head"]["sha"]; merge=p.get("merge_commit_sha")
+              rec={"number":n,"title":p["title"],"author":p["user"]["login"],"head_branch":p["head"]["ref"],"base_branch":p["base"]["ref"],"head_sha":head,"base_sha":p["base"]["sha"],"merged":bool(p.get("merged_at")),"state":p["state"],"draft":p.get("draft",False),"updated_at":p["updated_at"],"merge_sha":merge,"url":p["html_url"],"initial_state":("draft" if n in (73,81) else "open" if n==78 else "merged" if p.get("merged_at") else "closed"),"ci":runs,"metadata_error":err}
+              if cmd("git","cat-file","-e",head+"^{commit}",check=False).returncode:
+                  cmd("git","fetch","--no-tags","origin",head,check=False)
+              if cmd("git","cat-file","-e",head+"^{commit}",check=False).returncode:
+                  rec["git_error"]="head unavailable";rows.append(rec);continue
+              rec["ancestor"]=cmd("git","merge-base","--is-ancestor",head,release,check=False).returncode==0
+              rec["merge_ancestor"]=bool(p.get("merged_at") and merge and cmd("git","merge-base","--is-ancestor",merge,release,check=False).returncode==0)
+              rec["merge_base"]=git("merge-base",release,head).strip()
+              rec["ahead_behind"]=git("rev-list","--left-right","--count",release+"..."+head).strip()
+              cherry=git("cherry",release,head).splitlines()
+              rec["cherry_equivalent"]=[v[2:] for v in cherry if v.startswith("- ")]
+              rec["cherry_unmatched"]=[v[2:] for v in cherry if v.startswith("+ ")]
+              rec["divergent_diff"]=git("diff","--name-status",rec["merge_base"],head).splitlines()
+              ht=tree(head)
+              rec["files"]=[]
+              for f in files:
+                  path=f["filename"]; same=ht.get(path)==release_tree.get(path)
+                  if path not in histories:
+                      histories[path]=git("log","-n","3","--format=%H %cs",release,"--",path).splitlines()
+                  rec["files"].append({"path":path,"status":f["status"],"additions":f["additions"],"deletions":f["deletions"],"head_blob":ht.get(path),"release_blob":release_tree.get(path),"same_blob":same,"latest_release_history":histories[path]})
+              rec["same_files"]=sum(f["same_blob"] for f in rec["files"])
+              rec["changed_since_pr"]=len(rec["files"])-rec["same_files"]
+              if n in (78,81): action="consolidated in PR 73; closed duplicate"
+              elif n==73: action="merged integrated candidate into main"
+              elif rec["ancestor"]: action="head in release history"
+              elif rec["merge_ancestor"]: action="merge commit in release history; inspect later file changes"
+              elif rec["files"] and rec["same_files"]==len(rec["files"]): action="all PR file blobs match release"
+              elif not rec["cherry_unmatched"]: action="no unmatched patch IDs; inspect later file changes"
+              else: action="historical divergent changes; semantic supersession review needed"
+              rec["action"]=action
+              rows.append(rec)
+          (out/"pr-audit.json").write_text(json.dumps({"release":release,"rows":rows},ensure_ascii=False,indent=2))
+          fields=["number","title","author","head_branch","base_branch","updated_at","initial_state","state","draft","head_sha","merge_sha","merge_base","ancestor","merge_ancestor","same_files","changed_since_pr","action","url","changed_paths","ci"]
+          with (out/"pr-registry.csv").open("w",encoding="utf-8-sig",newline="") as fp:
+              writer=csv.DictWriter(fp,fieldnames=fields);writer.writeheader()
+              for rec in rows:
+                  row={k:rec.get(k,"") for k in fields}
+                  row["changed_paths"]="; ".join(f["path"] for f in rec.get("files",[]))
+                  row["ci"]="; ".join(f'{r["name"]} [{r["event"]}]: {r["conclusion"] or r["status"]}' for r in rec["ci"])
+                  writer.writerow(row)
+          summary={"release":release,"total":len(rows),"open":sum(r["state"]=="open" for r in rows),"openDrafts":sum(r["state"]=="open" and r["draft"] for r in rows),"merged":sum(r["merged"] for r in rows),"closedUnmerged":sum(r["state"]=="closed" and not r["merged"] for r in rows),"headInHistory":sum(r.get("ancestor",False) for r in rows),"mergeInHistory":sum(r.get("merge_ancestor",False) for r in rows),"allFilesMatch":[r["number"] for r in rows if r.get("files") and r.get("changed_since_pr")==0],"needsSemanticReview":[r["number"] for r in rows if r.get("action","").startswith("historical divergent")],"errors":[r["number"] for r in rows if r.get("metadata_error") or r.get("git_error")]}
+          print("PR_AUDIT_SUMMARY "+json.dumps(summary))
+          assert not summary["errors"],"Incomplete metadata or git history; inspect artifact"
+          
+          PY
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vector-pr-audit-74e783f
+          path: pr-evidence
+          if-no-files-found: warn
