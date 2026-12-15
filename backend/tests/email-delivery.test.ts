@@ -174,6 +174,17 @@ test("the isolated SMTP receiver gets a confirmation code, reset code and PDF ov
       filename:"vector-route.pdf",contentType:"application/pdf",bytes:pdf,
     }});
     assert.equal(inbox.length,3);
+    const ids=new Set<string>();
+    for(const mail of inbox){
+      assert.match(mail,/^From: <vector@example\.test>\r\n/);
+      assert.match(mail,/\r\nTo: <student@example\.test>\r\n/);
+      const date=mail.match(/\r\nDate: ([^\r\n]+)\r\n/);
+      assert.ok(date&&Number.isFinite(Date.parse(date[1])));
+      const id=mail.match(/\r\nMessage-ID: <([a-f0-9]{32}@example\.test)>\r\n/);
+      assert.ok(id);ids.add(id[1]);
+      assert.equal((mail.match(/(?:^|\r\n)MIME-Version: 1\.0\r\n/g)??[]).length,1);
+    }
+    assert.equal(ids.size,3);
     assert.match(inbox[0],/123456/);
     assert.match(inbox[1],/683291/);
     assert.ok(inbox[2].includes(pdf.toString("base64")));

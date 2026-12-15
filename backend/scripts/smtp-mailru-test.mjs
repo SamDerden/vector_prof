@@ -8,6 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envFlag = process.argv.indexOf("--env-file");
 const envPath = path.resolve(envFlag >= 0 ? process.argv[envFlag + 1] ?? "" : path.join(root, ".env.smtp-test.local"));
 const send = process.argv.includes("--send");
+const runtimeEnv = process.argv.includes("--runtime-env");
 
 const required = ["AUTH_EMAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_USER", "SMTP_FROM", "SMTP_PASSWORD", "SMTP_TEST_TO"];
 
@@ -46,12 +47,12 @@ function reason(error) {
   return "SMTP-отправка не выполнена.";
 }
 
-if (!fs.existsSync(envPath)) {
+if (!runtimeEnv && !fs.existsSync(envPath)) {
   console.error(`Файл настроек не найден: ${envPath}`);
   process.exit(2);
 }
 
-const fileEnv = loadEnv(envPath);
+const fileEnv = runtimeEnv ? process.env : loadEnv(envPath);
 const missing = required.filter((key) => !String(fileEnv[key] ?? "").trim());
 if (missing.length > 0) {
   console.error(`Заполните поля: ${missing.join(", ")}`);
@@ -86,7 +87,7 @@ try {
     to: fileEnv.SMTP_TEST_TO,
     purpose: "verify",
     code: "",
-    subject: "Вектор — проверка отправки",
+    subject: runtimeEnv ? "Vector SMTP acceptance 2026-12-15" : "Вектор — проверка отправки",
     text: "Это тестовое письмо системы «Вектор».\r\nЕсли вы получили его, SMTP-отправка работает.\r\nНикаких действий предпринимать не нужно.",
   });
   console.log("SMTP-сервер принял одно тестовое письмо. Проверьте папки «Входящие» и «Спам»; доставку это само по себе не подтверждает.");
