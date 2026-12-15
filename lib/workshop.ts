@@ -142,7 +142,7 @@ export function workshopError(
 }
 
 export type WorkshopQuota = { profession_limit:number; profession_remaining:number; daily_limit:number|null; daily_remaining:number|null };
-export type WorkshopAvailability = { status: "available"; quota: WorkshopQuota } | { status: "closed" };
+export type WorkshopAvailability = { status: "available"; quota: WorkshopQuota; latestConversationId?: string | null } | { status: "closed" };
 
 export function workshopUnavailable(status: number, code: unknown): boolean {
   return status === 503 && (code === "assistant_not_enabled" || code === "assistant_policy_not_configured");
@@ -159,12 +159,17 @@ export function parseWorkshopQuota(value:unknown):WorkshopQuota|null {
 export async function fetchWorkshopQuota(professionId: string, sessionId: string): Promise<WorkshopAvailability | null> {
   try {
     const response = await fetch(ASSISTANT_CONVERSATIONS_PATH + "?profession_id=" + encodeURIComponent(professionId), {
-      credentials: "same-origin", cache: "no-store", headers: { "X-Session-ID": sessionId },
+      credentials: "same-origin", cache: "no-store", headers: { "X-Session-ID": sessionId }, signal: AbortSignal.timeout(15000),
     });
     const body = await response.json();
     if (workshopUnavailable(response.status, record(body)?.error)) return { status: "closed" };
     const quota = response.ok ? parseWorkshopQuota(body) : null;
-    return quota ? { status: "available", quota } : null;
+    const id = record(body)?.latest_conversation_id;
+    if (id != null && (typeof id !== "string" || !isConversationId(id))) return null;
+    if (!quota) return null;
+    // Missing field means the backend still serves the pre-upgrade contract.
+    return id === undefined ? { status: "available", quota }
+      : { status: "available", quota, latestConversationId: typeof id === "string" ? id : null };
   } catch {
     return null;
   }
@@ -250,6 +255,7 @@ export async function postQuestion(
       cache: "no-store",
       headers,
       body: JSON.stringify(messageBody(input)),
+      signal: AbortSignal.timeout(65000),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok) {

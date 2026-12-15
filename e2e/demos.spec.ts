@@ -56,6 +56,22 @@ for (const [index, student] of mockStudents.entries()) {
       await workshop.getByRole("button",{name:"Повторить"}).click();
       await expect(workshop.getByText("Вне темы профессии",{exact:true})).toHaveCount(1);
       await expect(remaining(2)).toBeVisible();
+      // Real HTTP + PostgreSQL on the isolated stand. No LLM is needed for
+      // an off-topic rule decision. Re-open the card from the restored result.
+      const savedTurn=await workshop.locator(".workshop-message-assistant").first().locator("p").innerText();
+      const professionBefore=await page.locator(".vector-profession-hero h1").innerText();
+      let extraPosts=0;
+      page.on("request",r=>{if(r.method()==="POST"&&new URL(r.url()).pathname==="/api/profession-assistant/message")extraPosts++;});
+      await page.reload();
+      await page.getByRole("button", { name: /Посмотреть профессиональные гипотезы/ }).click();
+      await page.getByRole("button", { name: /Изучить профессию/ }).first().click();
+      await expect(page.locator(".vector-profession-hero h1")).toHaveText(professionBefore);
+      if(await workshop.getByRole("button",{name:"Открыть мастерскую"}).count())await workshop.getByRole("button",{name:"Открыть мастерскую"}).click();
+      await expect(workshop.locator(".workshop-message-assistant p")).toHaveText(savedTurn);
+      await expect(workshop.locator(".workshop-message-user")).toHaveCount(1);
+      expect(extraPosts).toBe(0);
+      await workshop.locator("summary").click();
+      await expect(remaining(2)).toBeVisible();
       await ask("Напиши сочинение за меня");
       await expect(workshop.getByText("Вне темы профессии",{exact:true})).toHaveCount(2);
       await expect(remaining(1)).toBeVisible();

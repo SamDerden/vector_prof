@@ -222,7 +222,8 @@ async function assistantPostCore(request:NextRequest) {
 
 async function assistantQuota(request:NextRequest,accountId:string|null,sessionId:string|null,requested:string) {
  if(!sessionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId))return jsonError("session_not_found",404);
- const accessBlock=process.env.ASSISTANT_ENABLED!=="true"?"feature_disabled":assistantAccessBlock(accountId)??(readAssistantRetentionDays(process.env.ASSISTANT_RETENTION_DAYS)===null?"retention_not_configured":null);
+ const retention=readAssistantRetentionDays(process.env.ASSISTANT_RETENTION_DAYS);
+ const accessBlock=process.env.ASSISTANT_ENABLED!=="true"?"feature_disabled":assistantAccessBlock(accountId)??(retention===null?"retention_not_configured":null);
  if(accessBlock){logEvent("assistant_access_blocked",{reason:accessBlock,operation:"quota"});return jsonError("assistant_policy_not_configured",503);}
  const proof=ownsAnonymousSession(sessionId,request.cookies.get(sessionProofCookieName(sessionId))?.value);
  const owned=await query(`SELECT p.school_grade FROM sessions s JOIN profiles p ON p.session_id=s.id
@@ -247,10 +248,17 @@ async function assistantQuota(request:NextRequest,accountId:string|null,sessionI
  }
  const usage=await query(`SELECT COALESCE((SELECT used FROM assistant_profession_usage WHERE session_id=$1 AND profession_id=$2),0) AS session_used,
    COALESCE((SELECT used FROM assistant_account_profession_usage WHERE account_id=$3::uuid AND profession_id=$2),0) AS account_used,
-   COALESCE((SELECT used FROM assistant_daily_usage WHERE account_id=$3::uuid AND day=(now() AT TIME ZONE 'UTC')::date),0) AS daily_used`,[sessionId,professionId,accountId]);
+   COALESCE((SELECT used FROM assistant_daily_usage WHERE account_id=$3::uuid AND day=(now() AT TIME ZONE 'UTC')::date),0) AS daily_used,
+   (SELECT c.id FROM assistant_conversations c
+     WHERE c.profession_id=$2 AND c.account_id IS NOT DISTINCT FROM $3::uuid
+       AND ($3::uuid IS NOT NULL OR c.session_id=$1)
+       AND EXISTS (SELECT 1 FROM assistant_messages m WHERE m.conversation_id=c.id
+         AND m.created_at>now()-($4::int*interval '1 day'))
+     ORDER BY c.updated_at DESC,c.id DESC LIMIT 1) AS latest_conversation_id`,
+   [sessionId,professionId,accountId,retention]);
  const row=usage.rows[0];
  const limit=accountId?15:3;
- return NextResponse.json({quota:{profession_limit:limit,profession_remaining:Math.max(0,limit-Math.max(Number(row.session_used),Number(row.account_used))),
+ return NextResponse.json({latest_conversation_id:row.latest_conversation_id,quota:{profession_limit:limit,profession_remaining:Math.max(0,limit-Math.max(Number(row.session_used),Number(row.account_used))),
   daily_limit:accountId?daily:null,daily_remaining:accountId?Math.max(0,daily-Number(row.daily_used)):null}},{headers:{"Cache-Control":"no-store"}});
 }
 
@@ -278,9 +286,18 @@ export async function assistantHistory(request:NextRequest, remove=false) {
   if(process.env.ASSISTANT_ACCESS_SCOPE==='demo' && !assistantAccessAllowed(accountId))return jsonError('assistant_not_enabled',503);
   const retention=readAssistantRetentionDays(process.env.ASSISTANT_RETENTION_DAYS);
   if(retention===null)return jsonError('assistant_policy_not_configured',503);
-  if(!id) return NextResponse.json({data:(await query("SELECT id,profession_id,created_at,updated_at FROM assistant_conversations WHERE account_id IS NOT DISTINCT FROM $1::uuid AND ($1::uuid IS NOT NULL OR session_id=$2) AND updated_at > now()-($3::int*interval '1 day') ORDER BY updated_at DESC LIMIT 50",[accountId,sessionId,retention])).rows});
+  // Failed/deferred requests can leave empty conversation rows. Only
+  // retained messages are resumable, even on a client using the legacy list.
+  if(!id) return NextResponse.json({data:(await query(`SELECT c.id,c.profession_id,c.created_at,c.updated_at
+    FROM assistant_conversations c WHERE c.account_id IS NOT DISTINCT FROM $1::uuid
+    AND ($1::uuid IS NOT NULL OR c.session_id=$2)
+    AND c.updated_at > now()-($3::int*interval '1 day')
+    AND EXISTS (SELECT 1 FROM assistant_messages m WHERE m.conversation_id=c.id
+      AND m.created_at > now()-($3::int*interval '1 day'))
+    ORDER BY c.updated_at DESC,c.id DESC LIMIT 50`,[accountId,sessionId,retention])).rows},
+    {headers:{"Cache-Control":"no-store"}});
   const found=await query(`SELECT id FROM assistant_conversations WHERE id=$1 AND ${ownerSql}`,[id,accountId,sessionId]);
   if(!found.rowCount)return jsonError('conversation_not_found',404);
-  return NextResponse.json({data:(await query("SELECT id,question,answer,sources,status,created_at FROM assistant_messages WHERE conversation_id=$1 AND created_at > now()-($2::int*interval '1 day') ORDER BY created_at DESC,id DESC LIMIT 100",[id,retention])).rows.reverse()});
+  return NextResponse.json({data:(await query("SELECT id,question,answer,sources,status,created_at FROM assistant_messages WHERE conversation_id=$1 AND created_at > now()-($2::int*interval '1 day') ORDER BY created_at DESC,id DESC LIMIT 100",[id,retention])).rows.reverse()},{headers:{"Cache-Control":"no-store"}});
  }catch(error){return handleError(error);}
 }

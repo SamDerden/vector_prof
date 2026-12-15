@@ -70,6 +70,7 @@ export default function WorkshopChat({
   const [restored, setRestored] = useState(false);
   const [historyError,setHistoryError]=useState(false);
   const [historyRevision,setHistoryRevision]=useState(0);
+  const [quotaLoaded,setQuotaLoaded]=useState(false);
   const [availability, setAvailability] = useState<WorkshopAvailability | null>(null);
   const quota = availability?.status === "available" ? availability.quota : null;
   const closed = availability?.status === "closed";
@@ -96,6 +97,7 @@ export default function WorkshopChat({
   useEffect(() => {
     setConversationId(null);
     setAvailability(null);
+    setQuotaLoaded(false);
     sending.current=false;
     setBusy(false);
     setMessages([]);
@@ -111,16 +113,19 @@ export default function WorkshopChat({
     if(!open || !professionId || !sessionId)return;
     let active=true;
     void fetchWorkshopQuota(professionId, sessionId).then(value => {
-      if (active && value) setAvailability(value);
+      if (!active || activeScope.current.epoch !== scopeEpoch) return;
+      if (value) setAvailability(value);
+      setQuotaLoaded(true);
     });
     return ()=>{active=false;};
-  },[open,professionId,sessionId,authenticated,quotaRevision]);
+  },[open,professionId,sessionId,authenticated,scopeEpoch,quotaRevision]);
 
+  const latestId = availability?.status === "available" ? availability.latestConversationId : undefined;
   // Resolve the most recent owned conversation and its rows before enabling a
   // new turn. Never silently create a fresh dialog because restoration is slow
   // or temporarily unavailable. The server remains the sole source of history.
   useEffect(() => {
-    if (!open || restored || !sessionId || !professionId || closed) return;
+    if (!open || restored || !sessionId || !professionId || closed || !quotaLoaded) return;
     let active=true;
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),15000);
@@ -138,11 +143,15 @@ export default function WorkshopChat({
     };
     void (async()=>{
       try{
-        const list=await read(ASSISTANT_CONVERSATIONS_PATH);
-        if(!current())return;
-        const found=list.find((row:{profession_id:string;id:string})=>row?.profession_id===professionId);
-        if(found&&!isConversationId(found.id))throw new Error("invalid_conversation");
-        const id=found?.id??null;
+        let id = latestId;
+        if (id === undefined) {
+          // A rolling deployment may still return the old quota envelope.
+          const list=await read(ASSISTANT_CONVERSATIONS_PATH);
+          if(!current())return;
+          const found=list.find((row:{profession_id:string;id:string})=>row?.profession_id===professionId);
+          if(found&&!isConversationId(found.id))throw new Error("invalid_conversation");
+          id=found?.id??null;
+        }
         const rows=id?await read(ASSISTANT_CONVERSATIONS_PATH+"?conversation_id="+encodeURIComponent(id)):[];
         if(!current())return;
         const restoredMessages:WorkshopMessage[]=rows.flatMap((row:Record<string,unknown>,index:number)=>{
@@ -154,7 +163,7 @@ export default function WorkshopChat({
           const at=typeof row.created_at==="string"?new Date(row.created_at).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"}):"";
           return [{id:index+"-q",role:"user" as const,text:question,at},{id:index+"-a",role:"assistant" as const,text:answer,status,sources,at}];
         });
-        setConversationId(id);
+        setConversationId(rows.length ? id ?? null : null);
         setMessages(restoredMessages);
         setRestored(true);
       }catch{
@@ -162,7 +171,7 @@ export default function WorkshopChat({
       }finally{clearTimeout(timer);}
     })();
     return()=>{active=false;controller.abort();clearTimeout(timer);};
-  },[open,restored,sessionId,professionId,scopeEpoch,closed,historyRevision]);
+  },[open,restored,sessionId,professionId,scopeEpoch,closed,historyRevision,quotaLoaded,latestId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
