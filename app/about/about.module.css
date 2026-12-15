@@ -545,3 +545,18 @@
   .catalogSpokes article::before {display:none;}
   .stories {grid-template-columns:minmax(0,1fr);}
 }
+
+.archMobile {display:none;}
+@media (max-width:600px) {
+  .archMobile {display:grid;gap:7px;}
+  .archMobilePair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}
+  .archMobilePair>div {display:grid;gap:5px;text-align:center;padding:12px 6px;border:1px solid #c1d9df;border-radius:12px;background:#fff;min-width:0;}
+  .archMobilePair>div span {font-size:.77rem;line-height:1.35;color:var(--vx-muted);overflow-wrap:anywhere;}
+  .archMobilePair>div strong {font-size:.9rem;line-height:1.3;}
+  .archMobilePair:nth-last-child(2)>div {background:#e8f4eb;}
+  .archMobilePair:last-child>div {background:#eeeafd;}
+}
+@media (min-width:1021px) and (max-width:1280px) {
+  .flow {grid-auto-flow:row;grid-template-columns:minmax(0,1fr);}
+  .flow li:not(:last-child)::after {top:auto;right:auto;bottom:-9px;left:calc(50% - 3px);transform:rotate(135deg);}
+}

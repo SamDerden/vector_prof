@@ -81,5 +81,6 @@ test("project presentation explains the real architecture, development and age f
     expect(await page.locator("main img").count()).toBeGreaterThanOrEqual(8);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if(width>600)await expect(page.getByRole("img",{name:"Архитектура платформы Вектор"})).toBeVisible();
+    else await expect(page.getByRole("group",{name:"Архитектура платформы на мобильном экране"})).toBeVisible();
   }
 });

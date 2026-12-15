@@ -46,14 +46,24 @@ export function ArchitectureMap() {
       <Node x={536} y={325} w={200} title="SMTP" sub="Коды · PDF" kind="external"/>
       <Arrow d="M320 254 V288 H124 V325"/>
       <Arrow d="M736 80 H747 V363 H736"/>
-      <Arrow d="M680 118 V293 H380 V325"/>
+      <Arrow d="M536 100 H508 V293 H380 V325"/>
       <Node x={24} y={431} w={200} title="GigaChat" sub="Генерация текста" kind="external"/>
       <Node x={280} y={431} w={200} title="EmbeddingsGigaR" sub="Векторный поиск" kind="external"/>
       <Arrow d="M124 401 V431"/><Arrow d="M224 363 H250 V469 H280"/>
       <text x="630" y="464" fill="#49727e" fontSize="12" textAnchor="middle">Секреты остаются</text><text x="630" y="482" fill="#49727e" fontSize="12" textAnchor="middle">на сервере</text>
     </svg>
+    <div className={styles.archMobile} role="group" aria-label="Архитектура платформы на мобильном экране">
+      <div className={styles.pipelineNode}><span className={styles.eyebrow}>ИНТЕРФЕЙС</span><strong>Браузер → Frontend</strong><span>Диагностика, рекомендации, маршрут</span></div>
+      <div className={styles.down} aria-hidden="true">↓</div>
+      <div className={styles.pipelineNode}><span className={styles.eyebrow}>API</span><strong>Backend</strong><span>Сессии, доступ, постановка задач</span></div>
+      <div className={styles.down} aria-hidden="true">↓</div>
+      <div className={styles.archMobilePair}><div><strong>PostgreSQL</strong><span>Очередь и данные</span></div><div><strong>Worker</strong><span>Генерация</span></div></div>
+      <div className={styles.down} aria-hidden="true">↓</div>
+      <div className={styles.archMobilePair}><div><strong>Каталог / индекс</strong><span>Данные поиска</span></div><div><strong>AI Gateway</strong><span>GigaChat / EmbeddingsGigaR</span></div></div>
+      <div className={styles.archMobilePair}><div><strong>OOD</strong><span>Проверка тематики</span></div><div><strong>SMTP</strong><span>Почтовые функции API</span></div></div>
+    </div>
     <div className={styles.legend}><span><i className={styles.legendAccent}/> Сервисы приложения</span><span><i className={styles.legendData}/> Данные</span><span><i className={styles.legendExternal}/> Интеграции</span></div>
-    <p className={styles.note}>В Railway развёртываются Frontend, Backend, Worker, PostgreSQL и OOD. Каталог и индекс — данные приложения; Gateway и SMTP — внешние интеграции. Схема описывает устройство системы, а не доступность всех компонентов в production.</p>
+    <p className={styles.note}>В Railway развёртываются Frontend, Backend, Worker, PostgreSQL и OOD. Каталог и индекс — данные приложения; Gateway и SMTP — внешние интеграции. Backend также обращается к шлюзу в мастерской. Схема описывает устройство системы, а не доступность всех компонентов в production.</p>
   </figure>;
 }
 
