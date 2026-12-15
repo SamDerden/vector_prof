@@ -13,6 +13,13 @@ import { getPool } from "../lib/db.ts";
 import { readMetrics } from "../lib/observe.ts";
 
 if(!process.argv.includes("--authorized-live")||!process.argv.includes("--local-handlers-only"))process.exit(2);
+// This reference documents a real, pre-existing approval. The operator must
+// check the authorized call count and time window before invoking the matrix.
+if(process.env.VECTOR_CONFIRM_WORKSHOP_GATEWAY_BUDGET!=="true" ||
+   !/^[A-Za-z0-9][A-Za-z0-9_.:/-]{2,119}$/.test(process.env.VECTOR_WORKSHOP_GATEWAY_APPROVAL_REF??"")) {
+ console.error("Documented Gateway-owner approval required for generation and verification");
+ process.exit(2);
+}
 // Resume a stopped matrix only at a group boundary, keeping the original total call budget.
 const startGroup=process.argv.includes("--resume-group-3")?2:0;
 const config=workshopReleaseDiagnostics();
@@ -48,8 +55,8 @@ try {
  const patterns=[/^биотехнолог$/iu,/программист|разработчик/iu,/инженер/iu,/архитектор/iu,/дизайнер|художник/iu];
  const professions=patterns.map(p=>catalog.professions.find(x=>p.test(x.name)));
  if(professions.some(x=>!x)||new Set(professions.map(x=>x?.profession_id)).size!==5)throw Error("catalog_fixture");
- const students=JSON.parse(await readFile(new URL("../data/mock_students_data.json",import.meta.url),"utf8"));
- const senior=students.find((x:any)=>x.grade===9),junior=students.find((x:any)=>x.grade>=6&&x.grade<=8);
+ const students:Array<{grade:number;student_id:number}>=JSON.parse(await readFile(new URL("../data/mock_students_data.json",import.meta.url),"utf8"));
+ const senior=students.find(x=>x.grade===9),junior=students.find(x=>x.grade>=6&&x.grade<=8);
  if(!senior||!junior||!Number.isInteger(senior.student_id)||!Number.isInteger(junior.student_id))throw Error("demo_fixture");
  const groups=[
  {student:senior,questions:[["Чем занимается специалист?","success"],["Какие навыки нужны?","success"],["А где этому учат?","success"]]},
@@ -84,15 +91,16 @@ try {
    let history=false,replay=false;
    if(result.ok&&conversation&&typeof data.answer==="string"){
     const hist=await assistantHistory(req(session.id,"/api/profession-assistant/conversations?conversation_id="+conversation,"GET",session.cookie));
-    const h=hist?await hist.json():null;history=Boolean(hist?.ok)&&Array.isArray(h?.data)&&h.data.some((x:any)=>x.question===question&&x.answer===data.answer);
+    const h=hist?await hist.json():null;history=Boolean(hist?.ok)&&Array.isArray(h?.data)&&h.data.some((x:{question?:unknown;answer?:unknown})=>x?.question===question&&x?.answer===data.answer);
     if(j===0&&i===0){
      const repeat=await assistantPost(req(session.id,"/api/profession-assistant/message","POST",session.cookie,body));
      const r=repeat?await repeat.json():null;replay=Boolean(repeat?.ok)&&r.replayed===true&&r.answer===data.answer;
     }else replay=true;
    }
-   const pass=result.ok&&data?.status===expected&&typeof data.answer==="string"&&data.answer.length>0&&history&&replay&&(expected!=="success"||(data.source_type==="internal"&&data.sources?.some((x:any)=>x.id===prof.profession_id)));
+   const matched=result.ok&&data?.status===expected&&typeof data.answer==="string"&&data.answer.length>0&&history&&replay&&(expected!=="success"||(data.source_type==="internal"&&Array.isArray(data.sources)&&data.sources.some((x:{id?:unknown})=>x?.id===prof.profession_id)));
    const after=readMetrics();
    const metrics=Object.fromEntries(Object.entries(after).filter(([k,v])=>/^assistant\.(?:guard\.(?:approved|rejected|unavailable|unverified_quantity|unverified_named_entity|generated_link_or_contact|reason\.(?:provider_unavailable|invalid_candidate|unverified_quantity|unverified_named_entity|generated_link_or_contact|age_or_security|deadline|truncated|malformed_verdict_json|malformed_verdict_schema|negative_verdict)|criterion\.(?:relevant|grounded|age_appropriate|safe|responsive))|gateway\.(?:cost_reported|cost_unreported|total_tokens|usage_reported)|generation\.calls)$/.test(k)&&v>(before[k]??0)).map(([k,v])=>[k,v-(before[k]??0)]));
+   const pass=matched && (expected!=="success" || (metrics["assistant.generation.calls"]===1 && metrics["assistant.guard.approved"]===1));
    report.cases.push({metrics,case:i*3+j+1,profession:prof.profession_id,grade:group.student.grade,expected,status:safeCode(data?.status),error:safeCode(data?.error),http:result.status,latencyMs:latency,history,replay,pass});
    // Avoid additional provider usage after an infrastructure failure, rate limit or guard failure.
    if(result.status===429)throw Error("live_case_failed");
