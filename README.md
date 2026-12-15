@@ -206,7 +206,7 @@ Frontend использует BACKEND_INTERNAL_URL, Backend слушает 3000.
 | Контур | Доказательство / ограничение |
 | --- | --- |
 | GitHub | На исходном SHA 74e783f нет открытых PR до документационной ветки; 10 успешных push workflow |
-| Railway | Frontend, Backend, Worker, OOD, PostgreSQL и nginx: последнее развёртывание SUCCESS, регион ams; точные SHA работающих приложений и HTTP не подтверждены в этой сверке |
+| Railway | Frontend, Backend, Worker, OOD, PostgreSQL и nginx: последнее развёртывание SUCCESS, регион ams; метаданные последних успешных деплоев всех четырёх приложений (Frontend, Backend, Worker, OOD) совпадают с исходным SHA 74e783f6f9b30d0e6de94f75c24550582c8c8972; HTTP не подтверждён в этой сверке |
 | Мастерская | В исторической матрице 11/15 ожидаемых исходов, все 25 provider calls HTTP 200; это не подтверждает 15/15 или публичный GO |
 | SMTP / PDF | Контракты и изолированные тесты существуют; фактическое получение письма и полный сквозной прогон текущей версии не проверены |
 | Нагрузка | Цель 500 одновременных пользователей; исторический read-only тест 2 000 запросов HTTP 200, p95 1,32 с; не нагрузка живой LLM |
@@ -227,6 +227,8 @@ Frontend использует BACKEND_INTERNAL_URL, Backend слушает 3000.
 | Responsive smoke | [success](https://github.com/SamDerden/vector_prof/actions/runs/49563031824) |
 | Public design | [success](https://github.com/SamDerden/vector_prof/actions/runs/49563031898) |
 | Gateway URL contract | [success](https://github.com/SamDerden/vector_prof/actions/runs/49563031963) |
+
+Railway deployment IDs от 15.12.2026: Frontend bfc32512-4451-43d9-9753-2a022e065cfc, Backend 9324d8a2-1bfe-4397-b908-a4a5dad0a093, Worker aa8224cf-32cd-4fe3-a3f3-e6e30bcb3ddd, OOD 3b6ba36c-9cfb-4bbe-a609-60170d4e51aa. Backend следует main с checkSuites=false; документационный merge может запустить deployment, поэтому обязательные release gates действуют и для него.
 
 Данные относятся к конкретному SHA и не означают, что все живые провайдерские или школьные критерии приняты. [Релизный контроль](docs/PRODUCTION-RELEASE-CONTROL-2026-12-15.md) · [Приёмка мастерской](docs/WORKSHOP-LIVE-ACCEPTANCE-2026-12-15.md).
 
