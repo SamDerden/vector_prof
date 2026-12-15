@@ -57,6 +57,16 @@ test("runtime catalog is Alice's freeze, with legacy names only as fallback", ()
   assert.equal(adaptFreezeExport({}), null);
 });
 
+test("past trials stay in the source catalog but are never suggested via profession links", () => {
+  const { catalog } = loadRuntimeCatalog();
+  const past = new Set(catalog.trials.filter(trial => trial.availability_status === "прошло").map(trial => trial.trial_id));
+  assert.ok(past.size > 0, "the freeze includes past events");
+  assert.ok(catalog.professions.some(profession => profession.trial_ids.length > 0));
+  for (const profession of catalog.professions) {
+    assert.ok(profession.trial_ids.every(id => !past.has(id)), profession.profession_id);
+  }
+});
+
 test("an invalid freeze fails loudly unless the legacy fallback is explicitly allowed", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vector-catalog-"));
   fs.mkdirSync(path.join(dir, "data", "export"), { recursive: true });

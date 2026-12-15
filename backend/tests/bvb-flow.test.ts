@@ -22,6 +22,20 @@ const six = [
   { questionId: "agent_q6_constraints", answer: { values: ["no_constraints"] } },
 ];
 
+test("malformed BvB clarification entries are rejected without throwing", () => {
+  for (const answers of [[null], ["q1"], [{ questionId: "q1" }], [42]]) {
+    const checked = checkBvbClarifications(answers);
+    assert.equal(checked.ok, false);
+    if (!checked.ok) {
+      assert.equal(checked.status, 422);
+      assert.equal(checked.code, "invalid_clarification");
+    }
+  }
+  const missing = checkBvbClarifications(null);
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.equal(missing.code, "clarifications_incomplete");
+});
+
 test("six live clarification answers are required and no_constraints stays valid", () => {
   const incomplete = checkBvbClarifications(six.slice(0, 5));
   assert.equal(incomplete.ok, false);

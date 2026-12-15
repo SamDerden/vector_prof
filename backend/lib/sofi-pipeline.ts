@@ -5,7 +5,7 @@ import validationPatterns from "@/config/validation_patterns.json" with { type: 
 import promptManifest from "@/prompts/manifest.json" with { type: "json" };
 import { estimateAgeFromGrade, isTrialEligibleForGrade } from "@/lib/ai/age";
 import { readChatGateway } from "@/lib/ai/gateway-env";
-import { getFromCache, makeCacheKey, setCache } from "@/lib/ai/cache";
+import { getFromCache, hasCacheableRecommendations, makeCacheKey, setCache } from "@/lib/ai/cache";
 import { type NormalizedCatalog, type NormalizedProfession } from "@/lib/ai/catalog";
 import { buildDossier, careerAnswers } from "@/lib/ai/dossier";
 import { buildFallbackResponse } from "@/lib/ai/fallback";
@@ -153,7 +153,7 @@ export async function runSofiPipeline(
     configVersion
   );
   const cached = getFromCache(cacheKey);
-  if (!audit && isSofiResult(cached) && (tier === "1-4" || (cached.hypotheses?.length ?? 0) > 0)) {
+  if (!audit && isSofiResult(cached) && hasCacheableRecommendations(cached, tier)) {
     const diagnostics=cached.generation?.diagnostics;
     return diagnostics && cached.generation ? {...cached, generation:{...cached.generation, diagnostics:{...diagnostics,cacheHit:true,requests:0,responses:0,validationErrors:0,lastRequestError:null,reportedTokens:null,usageComplete:false,reportedCostUsd:null,costComplete:false,embeddingDurationMs:retrieval.embeddingDurationMs??null,pipelineDurationMs:Date.now()-pipelineStartedAt}}} : cached;
   }
@@ -485,7 +485,7 @@ export async function runSofiPipeline(
   };
   // Do not cache degraded retrieval-only responses: a transient gateway outage
   // must not keep masking a recovered LLM or semantic retrieval service.
-  if (!audit && mode === "llm" && retrieval.mode === "semantic" && (tier === "1-4" || (result.hypotheses?.length ?? 0) > 0)) {
+  if (!audit && mode === "llm" && retrieval.mode === "semantic" && hasCacheableRecommendations(result, tier)) {
     setCache(cacheKey, result);
   }
   return result;

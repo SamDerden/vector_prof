@@ -70,6 +70,15 @@ test("T-07 a shared program and a trial stay in sync across professions and the 
   await expect(choice).toContainText(first.title);
   await expect(choice).toContainText("Выполнено действий: 1. Полезных по твоей оценке: 1.");
   await expect(choice.getByRole("button",{name:"Посмотреть колледжи и вузы"})).toBeVisible();
+  // A second tab may advance a saved opportunity while this tab is in the background.
+  progressByKey.set("trial:trial_002",{
+    status:"in_progress",reflection:null,completedAt:null,updatedAt:"2026-12-08T09:05:00Z",
+  });
+  const revalidated=page.waitForResponse(response=>
+    response.url().endsWith("/api/education-route/unified") && response.request().method()==="GET");
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await revalidated;
+  await expect(unified.getByRole("combobox",{name:"Статус: Вторая учебная профпроба"})).toHaveValue("in_progress");
   await unified.locator("article").filter({hasText:"Учебный кружок"}).getByRole("button",{name:"Убрать из общего маршрута"}).click();
   await expect.poll(()=>routes.get("prof_001")?.saved).toEqual([]);
   await expect(unified.getByRole("heading",{name:"Учебный кружок",exact:true})).toHaveCount(0);

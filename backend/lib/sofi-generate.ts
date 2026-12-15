@@ -883,11 +883,11 @@ async function finishOwnedGeneration(source: {
   // catalog that the AI pipeline used, preserving the profession relationship.
   const graphTrialsById = new Map<string, Record<string, unknown>>();
   const graphProfessionsById = new Map<string, Record<string, unknown>>();
-  let catalogActivities: Array<{ id: string; title: string; description?: string; durationMinutes?: number | null; format?: string | null; municipality?: string | null; cost?: string | null; sourceUrl?: string | null; organization?: unknown }> = [];
+  let catalogActivities: Array<{ id: string; title: string; description?: string; durationMinutes?: number | null; format?: string | null; municipality?: string | null; cost?: string | null; sourceUrl?: string | null; availabilityStatus?: string | null; organization?: unknown }> = [];
   try {
     const catalog = runtimeCatalog.catalog as unknown as {
       professions?: Array<Record<string, unknown>>;
-      trials?: Array<{ trial_id?: unknown; title?: unknown; age_min?: unknown; age_max?: unknown; description_1_4?: unknown; duration_minutes?: unknown; format?: unknown; municipality?: unknown; cost?: unknown; source_url?: unknown; organization?: unknown }>;
+      trials?: Array<{ trial_id?: unknown; title?: unknown; age_min?: unknown; age_max?: unknown; description_1_4?: unknown; duration_minutes?: unknown; format?: unknown; municipality?: unknown; cost?: unknown; source_url?: unknown; availability_status?: unknown; organization?: unknown }>;
     };
     if (junior) {
       const resolved = resolveCatalogActivities(catalog.trials ?? [], payload.activityIds);
@@ -895,7 +895,7 @@ async function finishOwnedGeneration(source: {
       const estimatedAge = prepared.student.school_grade + 6;
       catalogActivities = resolved.flatMap(item => {
         const trial = byId.get(item.id);
-        if (!trial) return [];
+        if (!trial || trial.availability_status === "прошло") return [];
         const min = typeof trial.age_min === "number" ? trial.age_min : null;
         const max = typeof trial.age_max === "number" ? trial.age_max : null;
         if ((min !== null && estimatedAge < min) || (max !== null && estimatedAge > max)) return [];
@@ -907,6 +907,7 @@ async function finishOwnedGeneration(source: {
           municipality: typeof trial.municipality === "string" ? trial.municipality : null,
           cost: typeof trial.cost === "string" ? trial.cost : null,
           sourceUrl: typeof trial.source_url === "string" ? trial.source_url : null,
+          availabilityStatus: typeof trial.availability_status === "string" ? trial.availability_status : null,
           organization: trial.organization && typeof trial.organization === "object" ? trial.organization : null,
         }];
       });
@@ -944,7 +945,7 @@ async function finishOwnedGeneration(source: {
   // Include verified graph records not present in the SQL UUID catalog.
   const dbTrialIds = new Set(trials.map((trial) => String(trial.id)));
   for (const [id, trial] of graphTrialsById) {
-    if (dbTrialIds.has(id)) continue;
+    if (dbTrialIds.has(id) || trial.availability_status === "прошло") continue;
     trials.push({
       id, title: trial.title ?? "",
       description: (tier === "5-8" ? trial.description_5_8 : trial.description_9_11) ?? "",
@@ -953,6 +954,7 @@ async function finishOwnedGeneration(source: {
       municipality: trial.municipality ?? null,
       cost: trial.cost ?? null,
       source_url: trial.source_url ?? null,
+      availability_status: trial.availability_status ?? null,
       organization: trial.organization ?? null,
       skills_checked: (Array.isArray(trial.skills_checked) ? trial.skills_checked : []).map(publicSkill).filter((name): name is string => Boolean(name)),
       fit_level: trial.fit_level ?? null,

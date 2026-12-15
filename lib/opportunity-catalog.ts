@@ -53,5 +53,5 @@ export function publicWebsite(value?: string): string | undefined {
 
 export function programWebsite(program: OpportunityProgram): string | undefined {
   const organization = typeof program.organization === "object" ? program.organization : undefined;
-  return publicWebsite(program.website || organization?.website);
+  return publicWebsite(program.website) ?? publicWebsite(organization?.website);
 }

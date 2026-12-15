@@ -10,5 +10,15 @@ test("failed retrieval does not falsely report semantic search", () => {
 });
 
 test("degraded AI or lexical results are not written into recommendation cache", () => {
-  assert.match(source, /if \(!audit && mode === "llm" && retrieval\.mode === "semantic" && \(tier === "1-4" \|\| \(result\.hypotheses\?\.length \?\? 0\) > 0\)\) \{\s*setCache\(cacheKey, result\)/);
+  assert.match(source, /if \(!audit && mode === "llm" && retrieval\.mode === "semantic" && hasCacheableRecommendations\(result, tier\)\) \{\s*setCache\(cacheKey, result\)/);
+});
+
+test("only usable successes are cacheable in each age tier", async () => {
+  const { hasCacheableRecommendations } = await import("../lib/ai/cache.ts");
+  assert.equal(hasCacheableRecommendations({ status: "no_match", interest_tags: [] }, "1-4"), false);
+  assert.equal(hasCacheableRecommendations({ status: "ok", interest_tags: [] }, "1-4"), false);
+  assert.equal(hasCacheableRecommendations({ status: "ok", interest_tags: [{}] }, "1-4"), true);
+  assert.equal(hasCacheableRecommendations({ status: "fallback", hypotheses: [{}] }, "9-11"), false);
+  assert.equal(hasCacheableRecommendations({ status: "ok", hypotheses: [] }, "9-11"), false);
+  assert.equal(hasCacheableRecommendations({ status: "ok", hypotheses: [{}] }, "9-11"), true);
 });
