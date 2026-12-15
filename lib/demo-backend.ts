@@ -276,6 +276,36 @@ export async function resumeStoredGeneration(
   return savedResult;
 }
 
+// Explicit user action: do not create or rotate a session, or re-submit a questionnaire.
+export async function refreshSavedRecommendation(scope:SessionScope,recommendationId:string,options:{
+ signal?:AbortSignal;storage?:Pick<Storage,"getItem"|"setItem">;fetchImpl?:typeof fetch;onProgress?:(progress:GenerationQueueUpdate)=>void;
+}={}):Promise<GeneratedRecommendation>{
+ const storage=options.storage??browserStorage(scope),fetchImpl=options.fetchImpl??fetch;
+ const headers=sessionHeader(scope,storage);
+ if(!headers)throw new GenerationRequestError("Сохранённая сессия недоступна.");
+ const requestId=openGenerationRequest(scope,storage);
+ const response=await fetchImpl(`${API_BASE}/api/recommendations/generate`,{
+  method:"POST",cache:"no-store",headers:{...headers,"Content-Type":"application/json","Idempotency-Key":requestId},
+  body:JSON.stringify({refreshRecommendationId:recommendationId}),signal:options.signal
+ });
+ const payload=readPayload(await response.text());
+ const shown=presentGeneration(response.status,payload.payload,payload.parsedJson);
+ if(!shown.ok){
+  if(response.status===409||terminalJobFailure(response.status,payload.payload))settleGenerationRequest(scope,storage);
+  throw new GenerationRequestError(shown.message);
+ }
+ try{
+  const result=shown.pending?await pollGenerationJob(headers["X-Session-ID"],shown.requestId,options.signal,fetchImpl,options.onProgress):{result:shown.body,notice:shown.notice};
+  settleGenerationRequest(scope,storage);
+  if(presentGeneration(201,result.result,true).ok && (result.result.generation as {mode?:unknown}|undefined)?.mode!=="llm")
+    throw new GenerationRequestError("Модель пока не вернула подтверждённый результат. Предыдущий результат сохранён.");
+  return result;
+ }catch(error){
+  if(error instanceof GenerationRequestError&&error.terminalJob)settleGenerationRequest(scope,storage);
+  throw error;
+ }
+}
+
 export async function generateDemoWithBackend(input: {
   dossier?: StudentDossier;
   importId?: string;

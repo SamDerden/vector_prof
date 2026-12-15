@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { generateDemoWithBackend, generationErrorMessage, generationScreenFromResume, resumeStoredGeneration } from "../lib/demo-backend.ts";
+import { generateDemoWithBackend, generationErrorMessage, generationScreenFromResume, resumeStoredGeneration, refreshSavedRecommendation } from "../lib/demo-backend.ts";
 import { presentGeneration } from "../lib/generation-result.ts";
 import { openGenerationRequest, readGenerationRequest, requestStorageKey } from "../lib/session-store.ts";
 
@@ -431,4 +431,23 @@ test("failed refresh preserves the earlier recommendation and its catalog-only p
   return Response.json({error:"failed",details:{jobStatus:"failed"}},{status:502});
  }});
  assert.ok(restored&&"result" in restored);assert.equal(restored.result.summary,"Предыдущий результат");assert.match(restored.notice??"",/Предыдущий результат сохранён/);assert.match(restored.notice??"",/ответ модели сейчас не использован/);
+});
+
+
+test("refresh uses the saved result and owned session only, with a new idempotent request",async()=>{
+ const store=storage([["X-Session-ID",OWN]]);
+ const calls:string[]=[];
+ const result=await refreshSavedRecommendation({mode:"own"},DIAGNOSTIC,{storage:store,fetchImpl:async(url,init)=>{
+  calls.push(String(url));assert.ok(String(url).endsWith("/api/recommendations/generate"));
+  assert.deepEqual(JSON.parse(String(init?.body)),{refreshRecommendationId:DIAGNOSTIC});
+  const headers=new Headers(init?.headers);assert.equal(headers.get("X-Session-ID"),OWN);assert.equal(headers.get("Idempotency-Key"),readGenerationRequest({mode:"own"},store)?.requestId);
+  return Response.json({recommendationId:DEMO,generation:{mode:"llm"}},{status:201});
+ }});
+ assert.equal(result.result.recommendationId,DEMO);assert.equal(calls.length,1);assert.equal(readGenerationRequest({mode:"own"},store)?.state,"settled");assert.equal(store.getItem("X-Session-ID"),OWN);
+});
+test("failed refresh does not rotate session or submit diagnosis",async()=>{
+ const store=storage([["X-Session-ID",OWN]]);
+ await assert.rejects(refreshSavedRecommendation({mode:"own"},DIAGNOSTIC,{storage:store,fetchImpl:async(url)=>{
+  assert.ok(String(url).endsWith("/api/recommendations/generate"));return Response.json({details:{jobStatus:"failed"}},{status:502});
+ }}));assert.equal(store.getItem("X-Session-ID"),OWN);assert.equal(readGenerationRequest({mode:"own"},store)?.state,"settled");
 });
