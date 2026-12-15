@@ -17,10 +17,11 @@ export const WORKSHOP_CLOSED_MESSAGE = "Мастерская профессий 
 
 export type AssistantStatus = "success" | "out_of_domain" | "needs_clarification" | "insufficient_data" | "safety_support";
 
-export type WorkshopSource = { id: string; title: string; url?:string; accessed_at?:string; verified?:false };
+export type WorkshopSource = { origin?:"catalog"|"gigachat"; id: string; title: string; url?:string; accessed_at?:string; verified?:false };
 
 export function workshopSource(value: Record<string,unknown>): WorkshopSource {
  const result:WorkshopSource={id:String(value.id),title:String(value.title)};
+ if(value.origin==="catalog"||value.origin==="gigachat")result.origin=value.origin;
  if(value.verified===false && typeof value.url==='string' && typeof value.accessed_at==='string') {
   try {const url=new URL(value.url);if(url.protocol==='https:'&&!url.username&&!url.password)Object.assign(result,{url:url.href,accessed_at:value.accessed_at,verified:false});}catch{}
  }
@@ -118,8 +119,12 @@ export function workshopError(
   if (status === 409 || text === "request_id_conflict") {
     return { message: "Не удалось отправить вопрос. Попробуй снова.", retry: true, needsAccount: false };
   }
+  if (status === 422 && text === "assistant_answer_rejected") {
+    return { message: "Ответ не подтверждён каталогом профессии. Спроси иначе, без чисел и условий, которых нет в карточке. Лимит за этот вопрос не списан.", retry: true, needsAccount: false };
+  }
   if (status === 422) return { message: "Проверь вопрос. Можно написать до 500 символов.", retry: false, needsAccount: false };
   if (status === 429) {
+    if(text==="assistant_scenario_limit")return {message:"В демонстрации доступны пять профессий. Вернись к одной из них.",retry:false,needsAccount:false};
     if(text==="assistant_profession_limit" || text==="assistant_daily_limit") return {message:text==="assistant_daily_limit"?"Дневной лимит вопросов исчерпан. Возвращайся завтра.":authenticated?"Лимит вопросов по профессии исчерпан.":"Лимит вопросов по профессии исчерпан. Войди в аккаунт, чтобы продолжить.",retry:false,needsAccount:!authenticated};
     if (!options.retryAfterMs || options.retryAfterMs <= 60_000) {
       return { message: "Слишком много запросов подряд. Подожди немного и попробуй ещё раз.", retry: true, needsAccount: false };
@@ -129,7 +134,7 @@ export function workshopError(
       : `Лимит вопросов по этой профессии исчерпан (${ANONYMOUS_PER_PROFESSION} без входа). Войди в аккаунт, чтобы продолжить.`;
     return { message, retry: false, needsAccount: !authenticated, retryAfterMs: options.retryAfterMs };
   }
-  if (status === 502 || text === "assistant_provider_unavailable") {
+  if (status === 502 || text === "assistant_provider_unavailable" || text === "assistant_provider_auth_failed" || text === "assistant_provider_network" || text === "assistant_provider_malformed") {
     return { message: "Не успел ответить — попробуй ещё раз. Лимит за этот вопрос не списан.", retry: true, needsAccount: false };
   }
   if (workshopUnavailable(status, text)) {
@@ -142,7 +147,7 @@ export function workshopError(
 }
 
 export type WorkshopQuota = { profession_limit:number; profession_remaining:number; daily_limit:number|null; daily_remaining:number|null };
-export type WorkshopAvailability = { status: "available"; quota: WorkshopQuota } | { status: "closed" };
+export type WorkshopAvailability = { status: "available"; quota: WorkshopQuota; latestConversationId?: string | null } | { status: "closed" };
 
 export function workshopUnavailable(status: number, code: unknown): boolean {
   return status === 503 && (code === "assistant_not_enabled" || code === "assistant_policy_not_configured");
@@ -159,12 +164,17 @@ export function parseWorkshopQuota(value:unknown):WorkshopQuota|null {
 export async function fetchWorkshopQuota(professionId: string, sessionId: string): Promise<WorkshopAvailability | null> {
   try {
     const response = await fetch(ASSISTANT_CONVERSATIONS_PATH + "?profession_id=" + encodeURIComponent(professionId), {
-      credentials: "same-origin", cache: "no-store", headers: { "X-Session-ID": sessionId },
+      credentials: "same-origin", cache: "no-store", headers: { "X-Session-ID": sessionId }, signal: AbortSignal.timeout(15000),
     });
     const body = await response.json();
     if (workshopUnavailable(response.status, record(body)?.error)) return { status: "closed" };
     const quota = response.ok ? parseWorkshopQuota(body) : null;
-    return quota ? { status: "available", quota } : null;
+    const id = record(body)?.latest_conversation_id;
+    if (id != null && (typeof id !== "string" || !isConversationId(id))) return null;
+    if (!quota) return null;
+    // Missing field means the backend still serves the pre-upgrade contract.
+    return id === undefined ? { status: "available", quota }
+      : { status: "available", quota, latestConversationId: typeof id === "string" ? id : null };
   } catch {
     return null;
   }
@@ -250,6 +260,7 @@ export async function postQuestion(
       cache: "no-store",
       headers,
       body: JSON.stringify(messageBody(input)),
+      signal: AbortSignal.timeout(65000),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok) {

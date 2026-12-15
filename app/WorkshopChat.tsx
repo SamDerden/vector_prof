@@ -47,7 +47,7 @@ const statusBadge: Record<AssistantStatus, { label: string; tone: string } | nul
   success: null,
   out_of_domain: { label: "Вне темы профессии", tone: "warn" },
   needs_clarification: { label: "Нужно уточнение", tone: "info" },
-  insufficient_data: { label: "Нет подтверждённых данных", tone: "warn" },
+  insufficient_data: { label: "В каталоге недостаточно информации", tone: "warn" },
   safety_support: {label:"Помощь при угрозе безопасности",tone:"info"},
 };
 
@@ -65,11 +65,19 @@ export default function WorkshopChat({
   const [messages, setMessages] = useState<WorkshopMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [retryDelayMs, setRetryDelayMs] = useState(0);
+  const coolingDown = retryDelayMs > 0;
+  useEffect(() => {
+    if (!retryDelayMs) return;
+    const timer = window.setTimeout(() => setRetryDelayMs(0), retryDelayMs);
+    return () => window.clearTimeout(timer);
+  }, [retryDelayMs]);
   const [banner, setBanner] = useState<Banner>({ tone: "notice", text: "", retry: false });
   const [fieldError, setFieldError] = useState("");
   const [restored, setRestored] = useState(false);
   const [historyError,setHistoryError]=useState(false);
   const [historyRevision,setHistoryRevision]=useState(0);
+  const [quotaLoaded,setQuotaLoaded]=useState(false);
   const [availability, setAvailability] = useState<WorkshopAvailability | null>(null);
   const quota = availability?.status === "available" ? availability.quota : null;
   const closed = availability?.status === "closed";
@@ -96,6 +104,8 @@ export default function WorkshopChat({
   useEffect(() => {
     setConversationId(null);
     setAvailability(null);
+    setQuotaLoaded(false);
+    setRetryDelayMs(0);
     sending.current=false;
     setBusy(false);
     setMessages([]);
@@ -111,16 +121,19 @@ export default function WorkshopChat({
     if(!open || !professionId || !sessionId)return;
     let active=true;
     void fetchWorkshopQuota(professionId, sessionId).then(value => {
-      if (active && value) setAvailability(value);
+      if (!active || activeScope.current.epoch !== scopeEpoch) return;
+      if (value) setAvailability(value);
+      setQuotaLoaded(true);
     });
     return ()=>{active=false;};
-  },[open,professionId,sessionId,authenticated,quotaRevision]);
+  },[open,professionId,sessionId,authenticated,scopeEpoch,quotaRevision]);
 
+  const latestId = availability?.status === "available" ? availability.latestConversationId : undefined;
   // Resolve the most recent owned conversation and its rows before enabling a
   // new turn. Never silently create a fresh dialog because restoration is slow
   // or temporarily unavailable. The server remains the sole source of history.
   useEffect(() => {
-    if (!open || restored || !sessionId || !professionId || closed) return;
+    if (!open || restored || !sessionId || !professionId || closed || !quotaLoaded) return;
     let active=true;
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),15000);
@@ -138,11 +151,15 @@ export default function WorkshopChat({
     };
     void (async()=>{
       try{
-        const list=await read(ASSISTANT_CONVERSATIONS_PATH);
-        if(!current())return;
-        const found=list.find((row:{profession_id:string;id:string})=>row?.profession_id===professionId);
-        if(found&&!isConversationId(found.id))throw new Error("invalid_conversation");
-        const id=found?.id??null;
+        let id = latestId;
+        if (id === undefined) {
+          // A rolling deployment may still return the old quota envelope.
+          const list=await read(ASSISTANT_CONVERSATIONS_PATH);
+          if(!current())return;
+          const found=list.find((row:{profession_id:string;id:string})=>row?.profession_id===professionId);
+          if(found&&!isConversationId(found.id))throw new Error("invalid_conversation");
+          id=found?.id??null;
+        }
         const rows=id?await read(ASSISTANT_CONVERSATIONS_PATH+"?conversation_id="+encodeURIComponent(id)):[];
         if(!current())return;
         const restoredMessages:WorkshopMessage[]=rows.flatMap((row:Record<string,unknown>,index:number)=>{
@@ -154,7 +171,7 @@ export default function WorkshopChat({
           const at=typeof row.created_at==="string"?new Date(row.created_at).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"}):"";
           return [{id:index+"-q",role:"user" as const,text:question,at},{id:index+"-a",role:"assistant" as const,text:answer,status,sources,at}];
         });
-        setConversationId(id);
+        setConversationId(rows.length ? id ?? null : null);
         setMessages(restoredMessages);
         setRestored(true);
       }catch{
@@ -162,7 +179,7 @@ export default function WorkshopChat({
       }finally{clearTimeout(timer);}
     })();
     return()=>{active=false;controller.abort();clearTimeout(timer);};
-  },[open,restored,sessionId,professionId,scopeEpoch,closed,historyRevision]);
+  },[open,restored,sessionId,professionId,scopeEpoch,closed,historyRevision,quotaLoaded,latestId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -170,7 +187,7 @@ export default function WorkshopChat({
   }, [messages, open, busy]);
 
   async function ask(questionText: string, requestId: string) {
-    if (sending.current || exhausted || closed || !restored) return;
+    if (coolingDown || sending.current || exhausted || closed || !restored) return;
     const requestScope=scopeEpoch;
     const check = checkQuestion(questionText);
     if (!check.ok) {
@@ -214,6 +231,11 @@ export default function WorkshopChat({
       return;
     }
     const info = workshopError(outcome.status, outcome.code, { authenticated, retryAfterMs: outcome.retryAfterMs });
+    // Honour the server's admission window. Keep the question and its UUID for a
+    // manual retry. Never schedule a second provider call automatically.
+    if (outcome.status === 429 && info.retry && outcome.retryAfterMs) {
+      setRetryDelayMs(outcome.retryAfterMs);
+    }
     if (workshopUnavailable(outcome.status, outcome.code)) {
       setAvailability({ status: "closed" });
       setMessages(current => current.filter(message => message.id !== userMessage.id));
@@ -224,7 +246,7 @@ export default function WorkshopChat({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy || sending.current || !restored || exhausted || closed) return;
+    if (busy || coolingDown || sending.current || !restored || exhausted || closed) return;
     const check = checkQuestion(draft);
     if (!check.ok) {
       setFieldError(check.message);
@@ -237,7 +259,7 @@ export default function WorkshopChat({
   }
 
   function retry() {
-    if (busy || sending.current || !restored || exhausted || closed) return;
+    if (busy || coolingDown || sending.current || !restored || exhausted || closed) return;
     const pending = lastRequest.current;
     if (!pending) return;
     setBanner({ tone: "notice", text: "Повторяем запрос…", retry: false });
@@ -273,8 +295,8 @@ export default function WorkshopChat({
         <div id="workshop-body" className="workshop-body">
           {visibleBanner.text && (
             <div className={`workshop-banner workshop-banner-${visibleBanner.tone}`} role={visibleBanner.tone === "error" ? "alert" : "status"}>
-              <span>{visibleBanner.text}</span>
-              {visibleBanner.retry && <button type="button" className="workshop-inline-action" onClick={retry} disabled={busy}>Повторить</button>}
+              <span>{coolingDown && !closed ? "Мастерская занята. Кнопка повтора станет доступна после паузы." : visibleBanner.text}</span>
+              {visibleBanner.retry && <button type="button" className="workshop-inline-action" onClick={retry} disabled={busy || coolingDown || exhausted}>Повторить</button>}
             </div>
           )}
 
@@ -288,8 +310,8 @@ export default function WorkshopChat({
           {!closed && !messages.length && !busy && (
             <div className="workshop-suggestions" aria-label="Рекомендованные вопросы">
               {questions.map(question => (
-                <button type="button" key={question} className="workshop-chip" disabled={!restored || exhausted} onClick={() => {
-                  if(sending.current||!restored||exhausted||closed)return;
+                <button type="button" key={question} className="workshop-chip" disabled={coolingDown || !restored || exhausted} onClick={() => {
+                  if(coolingDown||sending.current||!restored||exhausted||closed)return;
                   const requestId = crypto.randomUUID();
                   lastRequest.current = { fingerprint: question, requestId };
                   void ask(question, requestId);
@@ -303,6 +325,9 @@ export default function WorkshopChat({
               {messages.map(message => (
                 <article key={message.id} className={`workshop-message workshop-message-${message.role}`} aria-label={message.role === "assistant" ? "Ответ мастерской" : "Твой вопрос"}>
                   <div className="workshop-bubble">
+                    {message.role === "assistant" && message.status==="success" && message.sources?.[0]?.origin && (
+                      <span className="workshop-status workshop-status-info">{message.sources[0].origin==="catalog"?"Ответ из каталога Вектора":"Ответ GigaChat на основе каталога Вектора"}</span>
+                    )}
                     {message.role === "assistant" && message.status && statusBadge[message.status] && (
                       <span className={`workshop-status workshop-status-${statusBadge[message.status]!.tone}`}>
                         {statusBadge[message.status]!.label}
@@ -332,7 +357,8 @@ export default function WorkshopChat({
 
           {!closed && (
             <>
-              {exhausted && <p className="workshop-limit" role="status">Лимит вопросов исчерпан. {authenticated ? "Продолжи знакомство с профессией в карточке." : "Войди, чтобы увеличить лимит."}</p>}
+              {exhausted && <p className="workshop-limit" role="status">Лимит вопросов исчерпан. {authenticated || quota?.profession_limit===5 ? "Продолжи знакомство с профессией в карточке." : "Войди, чтобы увеличить лимит."}</p>}
+              {quota?.profession_limit===5 && <p role="status">Осталось вопросов по профессии: {quota.profession_remaining} из 5</p>}
               <form className="workshop-form" onSubmit={submit} noValidate>
                 <label htmlFor="workshop-question">Твой вопрос</label>
                 <div className="workshop-composer">
@@ -341,11 +367,11 @@ export default function WorkshopChat({
                       setDraft(event.target.value);
                       if (fieldError) setFieldError("");
                     }} aria-invalid={Boolean(fieldError)} aria-describedby={fieldError ? "workshop-field-error" : undefined} />
-                  <button type="submit" className="pill primary small" disabled={busy || !restored || exhausted || !draft.trim()}>Спросить</button>
+                  <button type="submit" className="pill primary small" disabled={busy || coolingDown || !restored || exhausted || !draft.trim()}>Спросить</button>
                 </div>
                 {fieldError && <p className="workshop-field-error" id="workshop-field-error" role="alert">{fieldError}</p>}
               </form>
-              {messages.length > 0 && <button type="button" className="workshop-inline-action" onClick={resetConversation} disabled={busy || !restored}>Новый диалог</button>}
+              {messages.length > 0 && <button type="button" className="workshop-inline-action" onClick={resetConversation} disabled={busy || coolingDown || !restored}>Новый диалог</button>}
             </>
           )}
 
@@ -353,7 +379,7 @@ export default function WorkshopChat({
             <summary>Источники, лимиты и безопасность</summary>
             <p>Мастерская отвечает о выбранной профессии. Ссылки вне каталога помечены как непроверенные.</p>
             <p>Не указывай имя, контакты и другие личные данные. История диалога доступна в этой диагностике.</p>
-            {!closed && <p>{authenticated ? questionAllowance(true).label : `${questionAllowance(false).label}. С аккаунтом ${questionAllowance(true).label}.`}{quota && ` Осталось вопросов по профессии: ${quota.profession_remaining}.`}</p>}
+            {!closed && <p>{quota?.profession_limit===5 ? "До 5 вопросов по каждой из 5 профессий, всего до 25 вопросов." : authenticated ? questionAllowance(true).label : `${questionAllowance(false).label}. С аккаунтом ${questionAllowance(true).label}.`}{quota && ` Осталось вопросов по профессии: ${quota.profession_remaining}.`}</p>}
             <p>Если тебе угрожает опасность, обратись к взрослому, которому доверяешь. В экстренной ситуации позвони 112. Мастерская не может вызвать помощь за тебя.</p>
           </details>
         </div>

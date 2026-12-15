@@ -139,8 +139,9 @@ test("Iteration 5.1 candidate preserves every Freeze link and all 304 instructio
   const { readFileSync } = await import("node:fs");
   const { createHash } = await import("node:crypto");
   const raw = readFileSync(new URL("../../docs/source/an05/iteration-5.1/candidate-overlay.json", import.meta.url));
-  assert.equal(createHash("sha256").update(raw).digest("hex"), "61d3408ca9c01f05b73f827e1a4fceab17b2967c1c943ba6c90c1c63b2c21a2b");
-  const overlay = JSON.parse(raw.toString("utf8"));
+  const canonical = Buffer.from(raw.toString("utf8").replace(/\r\n/g, "\n"));
+  assert.equal(createHash("sha256").update(canonical).digest("hex"), "61d3408ca9c01f05b73f827e1a4fceab17b2967c1c943ba6c90c1c63b2c21a2b");
+  const overlay = JSON.parse(canonical.toString("utf8"));
   const candidate = an05SelfGuidedCatalog();
   const freeze = selfGuidedCatalog();
   assert.equal(candidate.size,152);

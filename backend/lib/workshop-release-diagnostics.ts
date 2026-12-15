@@ -8,7 +8,7 @@ export function workshopReleaseDiagnostics(env: NodeJS.ProcessEnv = process.env)
   const scope = env.ASSISTANT_ACCESS_SCOPE;
   return {
     featureEnabled: env.ASSISTANT_ENABLED === "true",
-    scopeStatus: scope === "public" ? "public" : scope === "demo" ? "restricted" : "not_configured",
+    scopeStatus: scope === "showcase" ? "showcase" : scope === "public" ? "public" : scope === "demo" ? "restricted" : "not_configured",
     publicAccessBlock: assistantAccessBlock(null, { ...env, NODE_ENV: "production" }),
     guardApproved: env.ASSISTANT_GUARD_APPROVED === "true",
     retentionValid: readAssistantRetentionDays(env.ASSISTANT_RETENTION_DAYS) !== null,

@@ -20,8 +20,10 @@ import { requireExistingSession } from '../lib/session.ts';
 // Real PostgreSQL engine in WASM; no production connection or AI charges.
 test('PM features: migrations, owner isolation, retries, quotas, provider errors, PDF and feedback',async()=>{
  const db=new PGlite();
- const q=async(sql:string,args?:unknown[])=>{const r=await db.query(sql,args);return {rows:r.rows as any[],rowCount:r.rows.length || r.affectedRows || 0};};
- (globalThis as any).pgPool={query:q,connect:async()=>({query:q,release(){}})};
+ const q=async(sql:string,args?:unknown[])=>{const r=await db.query<Record<string,unknown>>(sql,args);return {rows:r.rows,rowCount:r.rows.length || r.affectedRows || 0};};
+ const fixturePool={query:q,connect:async()=>({query:q,release(){}})};
+ const globals=globalThis as typeof globalThis & { pgPool?: typeof fixturePool };
+ globals.pgPool=fixturePool;
  process.env.SESSION_PROOF_SECRET='local-test-only-'.repeat(4);
  process.env.SESSION_PROOF_ENFORCED='true';
  process.env.ASSISTANT_ENABLED='true';process.env.ASSISTANT_DAILY_LIMIT='60';process.env.ASSISTANT_RETENTION_DAYS='30';
@@ -39,7 +41,7 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
  const profession=loadRuntimeCatalog().catalog.professions[0].profession_id;
  const requestId=randomUUID();
  const cookie=`vector_auth_session=${token}; vector_csrf=${csrf}; ${sessionProofCookieName(session)}=${issueSessionProof(session)}`;
- const req=(body:any,opts:{cookie?:string;csrf?:string;url?:string;method?:string}={})=>new NextRequest(opts.url??'http://localhost/api/profession-assistant/message',{method:opts.method??'POST',headers:{cookie:opts.cookie??cookie,'x-csrf-token':opts.csrf??csrf,'x-session-id':session,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const req=(body:unknown,opts:{cookie?:string;csrf?:string;url?:string;method?:string}={})=>new NextRequest(opts.url??'http://localhost/api/profession-assistant/message',{method:opts.method??'POST',headers:{cookie:opts.cookie??cookie,'x-csrf-token':opts.csrf??csrf,'x-session-id':session,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const authOnlyCookie=`vector_auth_session=${token}; vector_csrf=${csrf}`;
  const restored=await requireExistingSession(req(undefined,{method:'GET',cookie:authOnlyCookie}));
  assert.ok(!('error' in restored),'a second browser needs only the account login');
@@ -198,8 +200,36 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   assert.equal((await feedback(req(fb))).status,201);assert.equal((await feedback(req(fb))).status,200);assert.equal((await q('SELECT * FROM feedback')).rowCount,1);
   assert.equal((await feedback(req({...fb,request_id:randomUUID(),clarity:6}))).status,422);
   assert.equal((await feedback(req({...fb,request_id:randomUUID(),route_id:badRoute}))).status,404);
-  await q('DELETE FROM accounts WHERE id=$1',[account]);assert.equal((await q('SELECT * FROM assistant_conversations')).rowCount,0);assert.equal((await q('SELECT * FROM assistant_messages')).rowCount,0);
- }finally{OpenAICompatibleClient.prototype.chat=original;delete (globalThis as any).pgPool;await db.close();}
+  const settings=["ASSISTANT_ACCESS_SCOPE","ASSISTANT_GUARD_APPROVED","ASSISTANT_OOD_MODE","ASSISTANT_EXTERNAL_SEARCH"].map(k=>[k,process.env[k]] as const);
+  Object.assign(process.env,{ASSISTANT_ACCESS_SCOPE:"showcase",ASSISTANT_GUARD_APPROVED:"true",ASSISTANT_OOD_MODE:"rules",ASSISTANT_EXTERNAL_SEARCH:"false"});
+  try {
+   const demo=randomUUID();
+   const demoCookie=sessionProofCookieName(demo)+"="+issueSessionProof(demo);
+   const request=(id:string,question="Какие навыки нужны?")=>new NextRequest('http://localhost/api/profession-assistant/message',{method:'POST',headers:{cookie:demoCookie,'x-session-id':demo,'content-type':'application/json'},body:JSON.stringify({...body,session_id:demo,request_id:id,question})});
+   await q("INSERT INTO sessions(id,track_type,session_mode) VALUES($1,'explore','own')",[demo]);
+   await q("INSERT INTO profiles(session_id,school_grade) VALUES($1,9)",[demo]);
+   assert.equal((await assistantPost(request(randomUUID()))).status,503);
+   await q("UPDATE sessions SET session_mode='demo' WHERE id=$1",[demo]);
+   let attempts=0;
+   OpenAICompatibleClient.prototype.chat=async()=>{attempts++;return {text:"https://example.invalid/rejected",latencyMs:1};};
+   const first=randomUUID();
+   const reply=await (await assistantPost(request(first))).json();
+   assert.equal(attempts,2);
+   assert.equal(reply.sources[0].origin,"catalog");
+   assert.doesNotMatch(reply.answer,/rejected/);
+   assert.equal((await (await assistantPost(request(first))).json()).replayed,true);
+   assert.equal(attempts,2);
+   for(let i=1;i<5;i++)assert.equal((await assistantPost(request(randomUUID(),"Расскажи анекдот"))).status,200);
+   assert.equal((await (await assistantPost(request(randomUUID()))).json()).error,"assistant_profession_limit");
+   assert.equal(attempts,2);
+   const balance=await assistantHistory(new NextRequest('http://localhost/api/profession-assistant/conversations?profession_id='+profession,{headers:{cookie:demoCookie,'x-session-id':demo}}));
+   const snapshot=await balance.json();
+   assert.equal(snapshot.quota.profession_remaining,0);
+   assert.equal(snapshot.quota.profession_limit,5);
+   await q("DELETE FROM assistant_conversations WHERE session_id=$1",[demo]);
+  } finally {for(const [k,v] of settings){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+  await q('DELETE FROM accounts WHERE id=$1' ,[account]);assert.equal((await q('SELECT * FROM assistant_conversations')).rowCount,0);assert.equal((await q('SELECT * FROM assistant_messages')).rowCount,0);
+ }finally{OpenAICompatibleClient.prototype.chat=original;delete globals.pgPool;await db.close();}
 });
 
 test('freeze validator rejects duplicated coverage and wrong model even if counts match',()=>{
