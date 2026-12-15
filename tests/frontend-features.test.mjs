@@ -339,9 +339,10 @@ test("FE-12: самостоятельные пробы нормализуютс�
 // ---- FE-08 / FE-10 -------------------------------------------------------
 
 test("FE-08: внутренние экраны подписаны и связаны между собой", () => {
+  const crumbSource = readFileSync(new URL("../lib/flow-crumbs.ts", import.meta.url), "utf8");
   assert.match(page, /← На главную/);
-  assert.match(page, /Исследование профессии/);
-  assert.match(page, /Возможности по профессии/);
+  assert.match(crumbSource, /Исследование профессии/);
+  assert.match(crumbSource, /Возможности по профессии/);
   assert.match(page, /Мой профессиональный маршрут/);
   assert.match(page, /К профессии/);
   assert.match(page, /Все гипотезы/);
@@ -364,16 +365,39 @@ test("FE-10: шкала отзыва совпадает с BE-14 и повтор
 
 // ---- FE-08 / FE-09 -------------------------------------------------------
 
-test("FE-08: хлебные крошки размечены как навигация с текущим шагом", () => {
+test("FE-08: хлебные крошки размечены как навигация с текущим шагом", async () => {
   const crumbs = readFileSync(new URL("../app/FlowCrumbs.tsx", import.meta.url), "utf8");
+  const { VIEW_CRUMBS, DIAGNOSTIC_CRUMB, flowCrumbItems } = await import("../lib/flow-crumbs.ts");
   assert.match(crumbs, /aria-label="Хлебные крошки"/);
   assert.match(crumbs, /aria-current=\{last \? "step" : undefined\}/);
-  // На всех внутренних экранах крошки выводятся из общего маппинга.
-  assert.match(page, /<FlowCrumbs items=/);
-  assert.match(page, /const VIEW_CRUMBS: Record<View, string>/);
+  assert.match(page, /<FlowCrumbs items=\{flowCrumbItems\(/);
   for (const view of ["results", "nextSteps", "opportunities", "route"]) {
-    assert.ok(page.includes(`${view}:`), `нет подписи крошек для ${view}`);
+    assert.ok(VIEW_CRUMBS[view], `нет подписи крошек для ${view}`);
   }
+  const noop = () => {};
+  const diagnostic = flowCrumbItems({
+    view: "track", ownStage: "diagnostic", showHypotheses: false, trialOpen: false, professionOpen: false,
+    onHome: noop, onHypotheses: noop, onProfession: noop, onTrack: noop,
+  });
+  assert.deepEqual(diagnostic.map((item) => item.label), ["Главная", "Выбор трека", DIAGNOSTIC_CRUMB]);
+  assert.equal(typeof diagnostic[1].onClick, "function");
+  assert.equal(diagnostic[2].onClick, undefined);
+  const select = flowCrumbItems({
+    view: "track", ownStage: "select", showHypotheses: false, trialOpen: false, professionOpen: false,
+    onHome: noop, onHypotheses: noop, onProfession: noop, onTrack: noop,
+  });
+  assert.deepEqual(select.map((item) => item.label), ["Главная", "Выбор трека"]);
+});
+
+test("VQ-01: мобильное меню содержит все разделы шапки", () => {
+  assert.match(page, /className="nav-menu"/);
+  assert.match(page, /aria-controls="primary-nav"/);
+  assert.match(page, /id="primary-nav"/);
+  for (const label of ["О сервисе", "Как это работает", "Для твоего класса", "О проекте", "Демо: 15 профилей"]) {
+    assert.ok(page.includes(label), `в шапке нет «${label}»`);
+  }
+  const css = readFileSync(new URL("../app/styles/home.css", import.meta.url), "utf8");
+  assert.equal(css.includes("nav a:not(.nav-about)"), false);
 });
 
 test("FE-09: картинки идут через next/image, оптимизатор настроен", () => {

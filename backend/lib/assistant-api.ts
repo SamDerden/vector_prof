@@ -12,10 +12,11 @@ import { readAssistantRetentionDays } from "./assistant-retention";
 import { assistantAccessAllowed, assistantAccessBlock } from "./assistant-access";
 import { safetyConcern, SAFETY_SUPPORT } from "./assistant-safety";
 import { verifyAssistantAnswer } from "./assistant-answer-guard";
+import { groundingViolation } from "./assistant-grounding";
 import { loadRuntimeCatalog } from "./runtime-catalog";
 import { OpenAICompatibleClient } from "./ai/llm/openaiCompatible";
 import { classifyAssistant, externalSearchTopic, externalSources, type ExternalSource } from "./assistant-ai";
-import { assistantInput, professionContext, positiveSetting, restrictJuniorAnswer, workshopGenerationPrompt } from "./assistant-policy";
+import { assistantInput, CATALOG_GAP_ANSWER, catalogGroundedAnswer, professionContext, positiveSetting, restrictJuniorAnswer, workshopGenerationPrompt } from "./assistant-policy";
 
 type AssistantSource = {id:string;title:string} | ExternalSource;
 
@@ -156,10 +157,23 @@ async function assistantPostCore(request:NextRequest) {
     status='insufficient_data'; answer='В моей базе нет подтверждённых актуальных данных для этого вопроса. Проверь информацию на официальном сайте организации.';
     if(sources.length) answer='В проверенном каталоге пока нет данных по этому вопросу. Ниже — внешние источники, не проверено. Уточни сведения у организации; ссылки не подтверждают точность информации.';
    } else {
+    const provider=new OpenAICompatibleClient();
+    const facts=professionContext(profession,grade,catalog.skills);
+    const deadlineAt=Math.min(started+52000,Date.now()+47000);
+    const catalogSource={id:profession.profession_id,title:`Каталог Вектора: ${profession.name} (${catalog.version})`};
+    const acceptCatalog=async()=>{
+     const repaired=catalogGroundedAnswer(body.question,facts);
+     if(!repaired||groundingViolation(repaired,facts)!==null||restrictJuniorAnswer(grade,repaired)){
+      countMetric("assistant.generation_or_guard_error");
+      status='insufficient_data';
+      answer=CATALOG_GAP_ANSWER;
+      sources=[catalogSource];
+      return;
+     }
+     answer=await verifyAssistantAnswer({question:body.question,grade,facts,history:pastTurns},repaired,deadlineAt,provider);
+     sources=[catalogSource];
+    };
     try {
-     const provider=new OpenAICompatibleClient();
-     const facts=professionContext(profession,grade,catalog.skills);
-     const deadlineAt=Math.min(started+52000,Date.now()+47000);
      const generationStarted=Date.now();
      countMetric("assistant.generation.calls");
      const result=await provider.chat([
@@ -172,8 +186,14 @@ async function assistantPostCore(request:NextRequest) {
      recordAssistantUsage(result.usage);
      if(result.finishReason && result.finishReason!=="stop")throw new Error("assistant_generation_truncated");
      answer=await verifyAssistantAnswer({question:body.question,grade,facts,history:pastTurns},result.text,deadlineAt,provider);
-     sources=[{id:profession.profession_id,title:`Каталог Вектора: ${profession.name} (${catalog.version})`}];
-    } catch {countMetric("assistant.generation_or_guard_error");return jsonError("assistant_provider_unavailable",502);}
+     sources=[catalogSource];
+    } catch(error) {
+     const message=error instanceof Error?error.message:"";
+     const repairable=message.startsWith("assistant_guard_")||message==="assistant_generation_truncated";
+     if(!repairable){countMetric("assistant.generation_or_guard_error");return jsonError("assistant_provider_unavailable",502);}
+     try { await acceptCatalog(); }
+     catch {countMetric("assistant.generation_or_guard_error");status='insufficient_data';answer=CATALOG_GAP_ANSWER;sources=[catalogSource];}
+    }
    }
   }
   const finalClient=await pool.connect();

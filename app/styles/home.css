@@ -15,6 +15,8 @@
   justify-content: space-between;
   gap: 20px;
 }
+.home-nav-inner { justify-content: flex-start; }
+.home-nav-inner .brand { margin-right: auto; }
 .brand, .demo-pill {
   color: var(--vx-ink);
   border: 0;
@@ -132,16 +134,47 @@ main > :is(.hero, .how, .ages) {
 .age-character { position: absolute; right: 3px; bottom: 0; width: 41%; height: 90%; object-fit: contain; object-position: right bottom; }
 .age-arrow { color: var(--vx-accent-hover); font-weight: 800; margin-top: auto; }
 
+.nav-menu {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--vx-control);
+  padding: 0 14px;
+  border: 1px solid var(--vx-line);
+  border-radius: var(--vx-pill-radius);
+  background: #fff;
+  color: var(--vx-ink);
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 750;
+}
 @media (max-width: 1050px) {
-  .brand small, .demo-pill { display: none; }
+  .brand small { display: none; }
   .nav-inner { gap: 10px; }
+  .nav-menu { display: inline-flex; }
+  .home-nav-inner { flex-wrap: wrap; row-gap: 4px; }
+  .home-nav-inner .nav-menu { margin-left: auto; }
+  .home-nav-inner nav {
+    display: none;
+    flex: 1 0 100%;
+    order: 3;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 4px 0 8px;
+  }
+  .home-nav-inner nav[data-open="true"] { display: flex; }
+  .home-nav-inner nav a,
+  .home-nav-inner nav .demo-pill {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+    min-height: var(--vx-control);
+  }
+  .home-nav-inner .nav-actions { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 }
 @media (max-width: 760px) {
-  .nav-inner nav { display: none; }
-  .home-nav-inner { flex-wrap: wrap; row-gap: 0; }
-  .home-nav-inner nav { display: flex; order: 2; margin-inline-start: auto; }
-  .home-nav-inner nav a:not(.nav-about) { display: none; }
-  .nav-actions { gap: 10px; }
   .hero { grid-template-columns: 1fr; }
   .hero h1 { font-size: clamp(2.25rem, 8.5vw, 4.25rem); }
   .home-journey { grid-template-columns: repeat(2, minmax(0, 1fr)); }
