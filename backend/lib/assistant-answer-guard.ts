@@ -64,6 +64,8 @@ export async function verifyAssistantAnswer(ctx:Context,raw:string,deadlineAt:nu
   outcome="approved";reason="approved";return answer;
  } finally {
   countMetric("assistant.guard."+outcome);
+  if(outcome!=="approved")countMetric("assistant.guard.reason."+reason);
+  for(const key of criteria)countMetric("assistant.guard.criterion."+key);
   observeDuration("assistant.guard",Date.now()-started);
   logEvent("assistant_guard",{outcome,reason,criteria,latency_ms:Date.now()-started});
  }
