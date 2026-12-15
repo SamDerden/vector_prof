@@ -5,12 +5,15 @@ import { imageSize } from "@/lib/image-sizes";
 import VectorLogo from "../VectorLogo";
 import { demoHref, evidence, questions, sections } from "./content";
 import styles from "./about.module.css";
+import { ArchitectureMap, AiMap, DevelopmentTimeline, Stories } from "./visuals";
+import History, { NextStage } from "./history";
+import StageInfographic from "./stage-infographic";
 
 const routeArt = "/assets/vector-stories/build-your-route.webp";
 
 export const metadata = {
   title: "О проекте «Вектор»",
-  description: "Путь школьника, архитектура, каталог и результаты испытаний регионального навигатора «Вектор».",
+  description: "История развития, обратная связь рабочей группы, путь школьника и архитектура регионального навигатора «Вектор».",
 };
 
 function Section({ id, lead, children }: { id: keyof typeof sections; lead: string; children: ReactNode }) {
@@ -70,8 +73,9 @@ export default function AboutPage() {
             <p className={styles.heroLead}>От интересов школьника к пробам, занятиям и собственному образовательному маршруту.</p>
             <div className={styles.actions}>
               <Link className="pill primary" href={demoHref}>Посмотреть пример</Link>
-              <a className={styles.textLink} href="#architecture">К архитектуре <span aria-hidden="true">↓</span></a>
+              <a className={styles.textLink} href="#history">История проекта <span aria-hidden="true">↓</span></a>
             </div>
+            <div className={styles.heroMetrics}><span><strong>1–11</strong> классы</span><span><strong>152</strong> профессии</span><span><strong>16</strong> отраслей</span></div>
           </div>
           <Image
             src={routeArt}
@@ -104,10 +108,15 @@ export default function AboutPage() {
                 ["Возможности", "Пробы, кружки и программы из каталога"],
                 ["Маршрут", "Выбранные действия и отметки о прогрессе"],
               ]} />
+              <div className={styles.impact}><h3>От результата теста — к действию</h3><p>«Вектор» не выбирает профессию за ребёнка. Он превращает интересы и ответы в варианты для исследования: что попробовать, какие навыки развивать и где узнать больше в Свердловской области.</p></div>
               <p>Педагог или родитель может обсудить конкретный шаг, если школьник поделится результатами. Выбор занятий остаётся за школьником.</p>
               <Detail title="Что получает заказчик">
                 <p>Региональный каталог работает внутри пользовательского сценария. Школьник открывает связанную пробу или программу прямо из рекомендации, может сохранить её и вернуться к плану позже. Актуальность набора следует уточнять у организатора.</p>
               </Detail>
+            </Section>
+
+            <Section id="history" lead="От первоначальной концепции к региональному навигатору: история решений, встреч и изменений продукта.">
+              <History />
             </Section>
 
             <Section id="user-journey" lead="Можно начать с собственной анкеты, готового профиля или результатов «Билета в будущее».">
@@ -125,6 +134,7 @@ export default function AboutPage() {
                   <li><strong>9–11 классы</strong><span>Профессии, пробы и программы обучения</span></li>
                 </ul>
               </figure>
+              <Stories items={[["after-school","1–5 классы","Исследовать интересы","Занятия и первые практические шаги без навязывания профессии."],["try-a-profession","6–8 классы","Проверить гипотезу","Открыть профессию, попробовать задачу, выбрать кружок или пробу."],["education-program","9–11 классы","Построить план обучения","Сравнить направления и образовательные программы, сохранить подходящие возможности."]]} />
               <Flow caption="Что школьник делает с рекомендацией" steps={[
                 ["Исследует", "Открывает занятие или профессию"],
                 ["Выбирает", "Смотрит пробу, кружок или программу"],
@@ -149,6 +159,8 @@ export default function AboutPage() {
             </Section>
 
             <Section id="architecture" lead="Интерфейс ведёт пользователя по шагам, API сохраняет состояние, а отдельный Worker обрабатывает задачи генерации.">
+              <ArchitectureMap />
+              <div className={styles.stack}><span>Next.js 15</span><span>React 19</span><span>TypeScript</span><span>PostgreSQL</span><span>GitHub Actions</span><span>Railway</span></div>
               <Flow caption="Основной путь запроса" steps={[
                 ["Браузер", "Ответы, выбор возможностей и просмотр результата"],
                 ["Frontend · Next.js", "Экраны маршрута и запросы к API"],
@@ -175,7 +187,16 @@ export default function AboutPage() {
               </Detail>
             </Section>
 
+            <Section id="development" lead="Разработка объединяет шесть инженерных направлений: от постановки требований до испытаний релизного кандидата.">
+              <DevelopmentTimeline />
+              <div className={styles.cards}><article><h3>Контракты</h3><p>SA-01/02 — диагностика; SA-03 — мастерская; SA-04 — маршрут; SA-05 — отчёт.</p></article><article><h3>Данные</h3><p>Версионированный каталог, PostgreSQL и отдельный индекс. Новые материалы не заменяют утверждённые автоматически.</p></article><article><h3>Релиз</h3><p>Изменения проходят review, CI, приёмку на точном SHA и согласованное развёртывание.</p></article></div>
+              <p className={styles.sourceLine}><a href={evidence.methodology}>Возрастная методология</a> · <a href={evidence.design}>Дизайн-система</a> · <a href={evidence.integration}>Интеграция данных и ИИ</a> · <a href={evidence.releaseControl}>Контроль релиза</a></p>
+            </Section>
+
             <Section id="recommendations" lead="Диагностика задаёт контекст. Поиск по каталогу ограничивает список вариантов, а ответ проходит проверку перед сохранением.">
+              <AiMap />
+              <div className={styles.cards}><article><h3>168 векторов</h3><p>152 карточки профессий и 16 отраслей в индексе Data Freeze 1.</p></article><article><h3>2 560 измерений</h3><p>Размерность векторов EmbeddingsGigaR по протоколу сборки индекса.</p></article><article><h3>60 секунд</h3><p>Настроенный общий дедлайн этапа LLM, не обещание времени всего маршрута.</p></article></div>
+              <p className={styles.note}><a href={evidence.index}>Покрытие семантического индекса</a> · <a href={evidence.quality}>Исследование качества гипотез</a>. Наличие индекса не подтверждает доступность живого поиска в текущем production.</p>
               <Flow caption="Последовательность обработки в режиме с очередью" steps={[
                 ["Браузер и API", "Получают ответы и формируют профиль"],
                 ["Очередь", "Хранит задачу и статус ожидания"],
@@ -198,6 +219,8 @@ export default function AboutPage() {
             </Section>
 
             <Section id="data" lead="Каталог связывает профессию с реальными возможностями. Сохранённый маршрут показывает выбор школьника и его прогресс.">
+              <div className={styles.catalogGraph} aria-label="Связи регионального каталога"><div className={styles.catalogCore}><strong>152</strong><span>профессии</span></div><div className={styles.catalogSpokes}><article><strong>677</strong><span>связей с навыками</span></article><article><strong>624</strong><span>связи с программами</span></article><article><strong>252</strong><span>связи с профпробами</span></article></div></div>
+              <p className={styles.note}>Количество связей отличается от количества уникальных записей: одна возможность может относиться к нескольким профессиям.</p>
               <Flow caption="Сущности регионального каталога" steps={[
                 ["Профессия", "Запись в справочнике"],
                 ["Проба или программа", "Связанная возможность"],
@@ -214,8 +237,12 @@ export default function AboutPage() {
                 <div><dt>Профессий</dt><dd>152</dd></div>
                 <div><dt>Проб</dt><dd>184</dd></div>
                 <div><dt>Программ</dt><dd>337</dd></div>
+                <div><dt>Навыков</dt><dd>193</dd></div>
+                <div><dt>Организаций</dt><dd>151</dd></div>
+                <div><dt>Утверждённых самостоятельных заданий</dt><dd>42</dd></div>
               </dl>
-              <p className={styles.note}>Срез Data Freeze 1, версия data_freeze_1_json_v1. Состав и связи сверены {evidence.date} в изолированной среде.</p>
+              <p className={styles.note}>Срез Data Freeze 1, версия data_freeze_1_json_v1. Версионированный региональный каталог.</p>
+              <Stories items={[["self-guided-project","Практика","Самостоятельное задание","Действие, материалы, безопасность и результат — из опубликованного задания."],["build-your-route","Личный план","Единый маршрут","Сохраняет выбранные возможности и статусы planned / in_progress / done / skipped."]]} />
               <Detail title="Что сохраняется и какие материалы доступны">
                 <ul>
                   <li>После обновления страницы можно продолжить сохранённую диагностику или проверить уже принятую задачу генерации.</li>
@@ -227,6 +254,8 @@ export default function AboutPage() {
             </Section>
 
             <Section id="safety" lead="Мастерская помогает уточнить детали о профессии. Возраст, тема вопроса и факты проверяются на разных этапах.">
+              <Stories items={[["workshop-conversation","Мастерская · 6–11 классы","Вопрос о выбранной профессии","Контекст, допустимость темы и проверка фактов. Живой публичный запуск проходит отдельную приёмку."],["investigate-a-profession","Исследование","Карточка профессии","Знакомство с обязанностями, навыками и связанными возможностями без обязательного диалога с ИИ."]]} />
+              <StageInfographic stage="workshop" />
               <Flow caption="Как мастерская обрабатывает вопрос" steps={[
                 ["Вопрос", "Школьник спрашивает о выбранной профессии"],
                 ["Тема и возраст", "Система применяет правила и доступный режим OOD"],
@@ -234,37 +263,14 @@ export default function AboutPage() {
                 ["Ответ или уточнение", "Интерфейс показывает ответ, просит уточнить или возвращает к теме"],
               ]} />
               <p>Правила определяют, какие темы и данные допустимы. OOD помогает распознать вопросы вне темы, а модель формулирует ответ по доступным фактам. Доступ к сохранённым результатам проверяется по владельцу сессии или аккаунта.</p>
-              <Detail title="Какие проверки уже подтверждены">
-                <p>На стенде проверены возрастные ограничения, изоляция тестовых аккаунтов и реакции мастерской на вопросы вне темы. Классификатор OOD прошёл технический прогон в исследовательском режиме. Для применения в качестве обязательного фильтра нужна отдельная приёмка.</p>
-                <p><a href={evidence.safety}>Критерии допуска OOD</a> · <a href={evidence.e2e}>Браузерные проверки</a></p>
+              <Detail title="Как устроены меры безопасности">
+                <p>Возрастные ограничения, разделение данных аккаунтов и правила тематики предназначены для защиты школьников. Экспериментальный классификатор OOD не включается в качестве обязательного фильтра без отдельной приёмки.</p>
+                <p><a href={evidence.safety}>Критерии допуска OOD</a></p>
               </Detail>
             </Section>
 
-            <Section id="testing" lead="Доступен изолированный показ на синтетических профилях. Для пилота и эксплуатации нужна отдельная приёмка рабочей среды.">
-              <p className={styles.note}>Проверенный срез от {evidence.date}, коммит <a href={evidence.commit}>{evidence.sha}</a>.</p>
-              <div className={styles.cards}>
-                <article><h3>56 сценариев</h3><p>Playwright в GitHub Actions. Проверены пользовательские пути, включая демопрофили и переходы по маршруту.</p></article>
-                <article><h3>20 + 180 задач</h3><p>20 выполняемых и до 180 ожидающих. Это до 200 принятых задач в изолированной очереди.</p></article>
-                <article><h3>500 клиентов чтения</h3><p>2 000 запросов к публичным API на стенде. Все получили HTTP 200, p95 составил 2,64 секунды.</p></article>
-              </div>
-              <p className={styles.callout}>У 500 клиентов чтения было до одного HTTP-запроса за раз на клиента. Фактическую квоту рабочего AI Gateway и 500 полных пользовательских сессий ещё предстоит проверить.</p>
-              <dl className={styles.release}>
-                <div><dt>Демонстрация</dt><dd>Можно показать изолированную сборку с синтетическими профилями.</dd></div>
-                <div><dt>Школьный пилот</dt><dd>Нужны доступная рабочая площадка и сквозные проверки данных, ИИ, почты и мер защиты.</dd></div>
-                <div><dt>Эксплуатация</dt><dd>Дополнительно нужно подтвердить восстановление рабочей базы и нагрузку на полном сценарии.</dd></div>
-              </dl>
-              <Detail title="Результаты стенда и рабочей площадки">
-                <p>В GitHub Actions прошли 8 из 9 проверок кандидата. Изолированные проверки включали PostgreSQL, восстановление из тестовой копии и перезапуск Worker. Публичный сценарий при проверке 13 декабря получил HTTP 404. Живая приёмка Gateway, семантического поиска и почтовой доставки остаётся открытой.</p>
-                <ul className={styles.evidenceLinks}>
-                  <li><a href={evidence.review}>Все проверки кандидата</a></li>
-                  <li><a href={evidence.postgres}>PostgreSQL и очередь</a></li>
-                  <li><a href={evidence.portability}>Сборка и восстановление</a></li>
-                  <li><a href={evidence.publicCheck}>Публичная проверка</a></li>
-                  <li><a href={evidence.latestReview}>Последний отчёт приёмки</a></li>
-                  <li><a href={evidence.capacity}>Критерии нагрузки</a></li>
-                  <li><a href={evidence.report}>Отчёт со стендовыми замерами</a></li>
-                </ul>
-              </Detail>
+            <Section id="next-stage" lead="Следующий этап развития — обратная связь самих школьников.">
+              <NextStage />
             </Section>
 
             <Section id="team" lead="«Вектор» объединяет продуктовую и методологическую работу, подготовку региональных данных и разработку сервиса.">
