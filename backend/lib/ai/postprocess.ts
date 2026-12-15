@@ -363,12 +363,9 @@ export async function postprocess(
   const ranked = ctx.auditDiversification === "soft" ? enriched
     : (ctx.auditDiversification === "mmr" || ragConfig.enable_riasec_mmr) && ctx.diversify !== false
     ? diversifyWithMmr(enriched, tierConfig.max_items, ctx.candidatesMap)
-    : enriched.filter((hypothesis, index, list) =>
-        list
-          .slice(0, index + 1)
-          .filter((prior) => prior.industry_id === hypothesis.industry_id)
-          .length <= maxPerIndustry
-      );
+    // The final list is capped at five; filtering the candidate pool by
+    // industry before selecting alternatives can discard a diverse sixth item.
+    : enriched;
   const hypotheses = ctx.auditDiversification || ctx.diversify === false
     ? ranked.slice(0, tierConfig.max_items)
     : selectAlternatives(ranked, tierConfig.max_items, ctx);
