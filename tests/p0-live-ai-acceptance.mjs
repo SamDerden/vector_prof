@@ -78,7 +78,15 @@ try{
     const state=await restored.json().catch(()=>null);
     row.restored=restored.ok()&&state?.recommendation?.recommendationId===body?.recommendationId&&state?.recommendation?.generation?.mode===g?.mode;
    }
-   row.status=g?.mode==="llm"&&d?.responses>0&&!d?.cacheHit&&row.saved&&row.restored?"live_llm":g?.mode==="llm"&&d?.cacheHit?"cached_llm":g?.mode==="retrieval_only"&&d?.fallbackReason==="low_signal"&&row.saved&&row.restored?"expected_low_signal":"not_verified";
+   const outcome=safeCode(body?.recommendationStatus);
+   const hypotheses=Array.isArray(body?.hypotheses)?body.hypotheses:[];
+   const ids=hypotheses.map(h=>safeCode(h?.catalogProfessionId??h?.professionId));
+   const interestCount=Array.isArray(body?.interestTags)?body.interestTags.length:0;
+   const validIds=ids.every(Boolean)&&new Set(ids).size===ids.length;
+   const positive=student.grade<=5?interestCount>0&&interestCount<=3&&ids.length===0:validIds&&ids.length>0&&ids.length<=5;
+   row.matching={outcome,hypothesisIds:ids,mainCount:Math.min(3,ids.length),alternativeCount:Math.max(0,ids.length-3),interestCount,validIds};
+   const explicitEmpty=(outcome==="low_signal"||outcome==="no_match")&&ids.length===0&&interestCount===0;
+   row.status=g?.mode==="llm"&&d?.responses>0&&!d?.cacheHit&&outcome==="ok"&&positive&&row.saved&&row.restored?"live_llm":g?.mode==="llm"&&d?.cacheHit?"cached_llm":g?.mode==="retrieval_only"&&d?.fallbackReason==="low_signal"&&outcome==="low_signal"&&explicitEmpty&&row.saved&&row.restored?"expected_low_signal":"not_verified";
    if(acceptanceScope==="full"&&student.grade>=9&&!report.workshop){
     phase="workshop";
     try{
