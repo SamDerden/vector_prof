@@ -68,6 +68,8 @@ export default function WorkshopChat({
   const [banner, setBanner] = useState<Banner>({ tone: "notice", text: "", retry: false });
   const [fieldError, setFieldError] = useState("");
   const [restored, setRestored] = useState(false);
+  const [historyError,setHistoryError]=useState(false);
+  const [historyRevision,setHistoryRevision]=useState(0);
   const [availability, setAvailability] = useState<WorkshopAvailability | null>(null);
   const quota = availability?.status === "available" ? availability.quota : null;
   const closed = availability?.status === "closed";
@@ -81,7 +83,6 @@ export default function WorkshopChat({
   if(activeScope.current.key!==scope)activeScope.current={key:scope,epoch:activeScope.current.epoch+1};
   const scopeEpoch=activeScope.current.epoch;
   const sending=useRef(false);
-  const newDialog=useRef(false);
 
   const lastRequest = useRef<{ fingerprint: string; requestId: string } | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -96,12 +97,12 @@ export default function WorkshopChat({
     setConversationId(null);
     setAvailability(null);
     sending.current=false;
-    newDialog.current=false;
     setBusy(false);
     setMessages([]);
     setDraft("");
     setFieldError("");
     setRestored(false);
+    setHistoryError(false);
     setBanner({ tone: "notice", text: "", retry: false });
     lastRequest.current = null;
   }, [professionId, sessionId, authenticated]);
@@ -115,63 +116,53 @@ export default function WorkshopChat({
     return ()=>{active=false;};
   },[open,professionId,sessionId,authenticated,quotaRevision]);
 
-  // История восстанавливается только с сервера: ни URL, ни хранилище браузера.
+  // Resolve the most recent owned conversation and its rows before enabling a
+  // new turn. Never silently create a fresh dialog because restoration is slow
+  // or temporarily unavailable. The server remains the sole source of history.
   useEffect(() => {
-    if (!open || !conversationId || restored || !isConversationId(conversationId)) return;
-    let active = true;
-    void (async () => {
-      try {
-        const response = await fetch(`${ASSISTANT_CONVERSATIONS_PATH}?conversation_id=${encodeURIComponent(conversationId)}`, {
-          credentials: "same-origin",
-          cache: "no-store",
-          headers: {"X-Session-ID":sessionId},
-        });
-        if (!response.ok) return;
-        const body = await response.json().catch(() => null);
-        const rows = Array.isArray(body?.data) ? body.data : [];
-        if (!active || activeScope.current.epoch!==scopeEpoch || !rows.length || sending.current) return;
-        setMessages(
-          rows.flatMap((row: Record<string, unknown>, index: number) => {
-            const question = typeof row.question === "string" ? row.question : "";
-            const answer = typeof row.answer === "string" ? row.answer : "";
-            if (!question || !answer) return [];
-            const status = (["success", "out_of_domain", "needs_clarification", "insufficient_data", "safety_support"] as AssistantStatus[]).includes(
-              row.status as AssistantStatus
-            )
-              ? (row.status as AssistantStatus)
-              : "success";
-            const sources = Array.isArray(row.sources)
-              ? row.sources
-                  .filter((item: unknown): item is { id: string; title: string } => Boolean(item && typeof item === "object" && "id" in item && "title" in item))
-                  .map((item: { id: string; title: string }) => workshopSource(item))
-              : [];
-            const at = typeof row.created_at === "string" ? new Date(row.created_at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "";
-            return [
-              { id: `${index}-q`, role: "user" as const, text: question, at },
-              { id: `${index}-a`, role: "assistant" as const, text: answer, status, sources, at },
-            ];
-          })
-        );
-        setRestored(true);
-      } catch {
-        // История не критична: диалог можно продолжить, ответы придут с сервера.
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [open, conversationId, restored, sessionId, scopeEpoch]);
-
-  useEffect(() => {
-    if (!open || conversationId || !sessionId || !professionId || newDialog.current) return;
+    if (!open || restored || !sessionId || !professionId || closed) return;
     let active=true;
-    void fetch(ASSISTANT_CONVERSATIONS_PATH,{credentials:'same-origin',cache:'no-store',headers:{'X-Session-ID':sessionId}})
-      .then(r=>r.ok?r.json():null).then(body=>{
-       const found=body?.data?.find((row:{profession_id:string;id:string})=>row.profession_id===professionId);
-       if(active&&found&&activeScope.current.epoch===scopeEpoch&&!sending.current&&!newDialog.current){setConversationId(found.id);}
-      }).catch(()=>{});
-    return ()=>{active=false;};
-  },[open,conversationId,sessionId,professionId,scopeEpoch]);
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),15000);
+    const current=()=>active&&activeScope.current.epoch===scopeEpoch;
+    setHistoryError(false);
+    const read=async(path:string)=>{
+      const response=await fetch(path,{credentials:"same-origin",cache:"no-store",headers:{"X-Session-ID":sessionId},signal:controller.signal});
+      const body=await response.json().catch(()=>null);
+      if(workshopUnavailable(response.status,body?.error)){
+        if(current())setAvailability({status:"closed"});
+        throw new Error("workshop_closed");
+      }
+      if(!response.ok||!Array.isArray(body?.data))throw new Error("history_unavailable");
+      return body.data;
+    };
+    void (async()=>{
+      try{
+        const list=await read(ASSISTANT_CONVERSATIONS_PATH);
+        if(!current())return;
+        const found=list.find((row:{profession_id:string;id:string})=>row?.profession_id===professionId);
+        if(found&&!isConversationId(found.id))throw new Error("invalid_conversation");
+        const id=found?.id??null;
+        const rows=id?await read(ASSISTANT_CONVERSATIONS_PATH+"?conversation_id="+encodeURIComponent(id)):[];
+        if(!current())return;
+        const restoredMessages:WorkshopMessage[]=rows.flatMap((row:Record<string,unknown>,index:number)=>{
+          const question=typeof row.question==="string"?row.question:"";
+          const answer=typeof row.answer==="string"?row.answer:"";
+          if(!question||!answer)throw new Error("invalid_history_row");
+          const status=(["success","out_of_domain","needs_clarification","insufficient_data","safety_support"] as AssistantStatus[]).includes(row.status as AssistantStatus)?row.status as AssistantStatus:"success";
+          const sources=Array.isArray(row.sources)?row.sources.filter((item:unknown):item is {id:string;title:string}=>Boolean(item&&typeof item==="object"&&"id" in item&&"title" in item)).map(workshopSource):[];
+          const at=typeof row.created_at==="string"?new Date(row.created_at).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"}):"";
+          return [{id:index+"-q",role:"user" as const,text:question,at},{id:index+"-a",role:"assistant" as const,text:answer,status,sources,at}];
+        });
+        setConversationId(id);
+        setMessages(restoredMessages);
+        setRestored(true);
+      }catch{
+        if(current())setHistoryError(true);
+      }finally{clearTimeout(timer);}
+    })();
+    return()=>{active=false;controller.abort();clearTimeout(timer);};
+  },[open,restored,sessionId,professionId,scopeEpoch,closed,historyRevision]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -179,7 +170,7 @@ export default function WorkshopChat({
   }, [messages, open, busy]);
 
   async function ask(questionText: string, requestId: string) {
-    if (sending.current || exhausted || closed) return;
+    if (sending.current || exhausted || closed || !restored) return;
     const requestScope=scopeEpoch;
     const check = checkQuestion(questionText);
     if (!check.ok) {
@@ -208,7 +199,7 @@ export default function WorkshopChat({
       if(outcome.response.status!=="safety_support")setConversationId(outcome.response.conversation_id);
       else {setMessages(current=>current.filter(m=>m.id!==userMessage.id));lastRequest.current=null;}
       setBanner({ tone: "notice", text: "", retry: false });
-      setMessages((current) => [
+      setMessages((current) => current.some(m=>m.id===requestId+"-a")?current:[
         ...current,
         {
           id: `${requestId}-a`,
@@ -233,7 +224,7 @@ export default function WorkshopChat({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy || closed) return;
+    if (busy || sending.current || !restored || exhausted || closed) return;
     const check = checkQuestion(draft);
     if (!check.ok) {
       setFieldError(check.message);
@@ -246,7 +237,7 @@ export default function WorkshopChat({
   }
 
   function retry() {
-    if (busy) return;
+    if (busy || sending.current || !restored || exhausted || closed) return;
     const pending = lastRequest.current;
     if (!pending) return;
     setBanner({ tone: "notice", text: "Повторяем запрос…", retry: false });
@@ -254,10 +245,10 @@ export default function WorkshopChat({
   }
 
   function resetConversation() {
-    newDialog.current=true;
     setConversationId(null);
     setMessages([]);
-    setRestored(false);
+    setRestored(true);
+    setHistoryError(false);
     lastRequest.current = null;
     setFieldError("");
     setBanner({ tone: "notice", text: "Начат новый диалог по этой профессии.", retry: false });
@@ -287,10 +278,18 @@ export default function WorkshopChat({
             </div>
           )}
 
+          {!closed && !restored && (
+            <div className="workshop-banner workshop-banner-notice" role="status">
+              <span>{historyError?"Не удалось восстановить историю. Повтори загрузку, чтобы продолжить диалог.":"Восстанавливаем историю диалога…"}</span>
+              {historyError&&<button type="button" className="workshop-inline-action" onClick={()=>setHistoryRevision(v=>v+1)}>Повторить загрузку</button>}
+            </div>
+          )}
+
           {!closed && !messages.length && !busy && (
             <div className="workshop-suggestions" aria-label="Рекомендованные вопросы">
               {questions.map(question => (
-                <button type="button" key={question} className="workshop-chip" disabled={exhausted} onClick={() => {
+                <button type="button" key={question} className="workshop-chip" disabled={!restored || exhausted} onClick={() => {
+                  if(sending.current||!restored||exhausted||closed)return;
                   const requestId = crypto.randomUUID();
                   lastRequest.current = { fingerprint: question, requestId };
                   void ask(question, requestId);
@@ -337,16 +336,16 @@ export default function WorkshopChat({
               <form className="workshop-form" onSubmit={submit} noValidate>
                 <label htmlFor="workshop-question">Твой вопрос</label>
                 <div className="workshop-composer">
-                  <textarea id="workshop-question" value={draft} maxLength={QUESTION_MAX} rows={2}
+                  <textarea id="workshop-question" value={draft} maxLength={QUESTION_MAX} rows={2} disabled={busy || !restored || exhausted}
                     placeholder="Задай вопрос о профессии…" onChange={event => {
                       setDraft(event.target.value);
                       if (fieldError) setFieldError("");
                     }} aria-invalid={Boolean(fieldError)} aria-describedby={fieldError ? "workshop-field-error" : undefined} />
-                  <button type="submit" className="pill primary small" disabled={busy || exhausted || !draft.trim()}>Спросить</button>
+                  <button type="submit" className="pill primary small" disabled={busy || !restored || exhausted || !draft.trim()}>Спросить</button>
                 </div>
                 {fieldError && <p className="workshop-field-error" id="workshop-field-error" role="alert">{fieldError}</p>}
               </form>
-              {messages.length > 0 && <button type="button" className="workshop-inline-action" onClick={resetConversation} disabled={busy}>Новый диалог</button>}
+              {messages.length > 0 && <button type="button" className="workshop-inline-action" onClick={resetConversation} disabled={busy || !restored}>Новый диалог</button>}
             </>
           )}
 

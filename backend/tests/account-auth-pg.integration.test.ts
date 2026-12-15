@@ -10,6 +10,8 @@ import { NextRequest } from "next/server";
 
 import { applyStandMigrations, CLEAN_DATABASE, STAND_DATABASE, STAND_HOST, STAND_PASSWORD, STAND_PORT, STAND_USER } from "../scripts/generation-stand-lib.mjs";
 
+import { purgeExpiredAssistantMessages, purgeExpiredAssistantMetrics } from "../lib/assistant-retention.ts";
+
 const require = createRequire(new URL("../package.json", import.meta.url));
 const pg = require("pg");
 
@@ -354,5 +356,41 @@ test("one auth code is claimed once on isolated PostgreSQL", { skip: listening ?
       await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     }
     await admin.end();
+  }
+});
+
+test("workshop retention preserves 29-day data and expires 30- and 31-day data", { skip: listening ? false : "isolated PostgreSQL is not listening on 127.0.0.1:55432" }, async () => {
+  assert.equal(STAND_HOST, "127.0.0.1");
+  assert.equal(STAND_PORT, "55432");
+  assert.notEqual(CLEAN_DATABASE, STAND_DATABASE);
+  const client = new pg.Client({host: STAND_HOST, port: Number(STAND_PORT), user: STAND_USER, password: STAND_PASSWORD, database: CLEAN_DATABASE});
+  await client.connect();
+  try {
+    const identity = await client.query("SELECT current_database() AS database, current_user AS owner");
+    assert.equal(identity.rows[0].database, CLEAN_DATABASE);
+    assert.equal(identity.rows[0].owner, STAND_USER);
+    await client.query("BEGIN");
+    // Run production SQL against transaction-local synthetic tables only.
+    // No application schema is on this connection's search path.
+    await client.query("SET LOCAL search_path TO pg_temp, pg_catalog");
+    await client.query("CREATE TEMP TABLE assistant_messages (age int PRIMARY KEY, created_at timestamptz NOT NULL) ON COMMIT DROP");
+    await client.query("CREATE TEMP TABLE assistant_metric_buckets (age int PRIMARY KEY, bucket timestamptz NOT NULL) ON COMMIT DROP");
+    assert.equal((await client.query("SELECT to_regclass('assistant_messages') = to_regclass('pg_temp.assistant_messages') AS isolated")).rows[0].isolated, true);
+    assert.equal((await client.query("SELECT to_regclass('assistant_metric_buckets') = to_regclass('pg_temp.assistant_metric_buckets') AS isolated")).rows[0].isolated, true);
+    await client.query("INSERT INTO assistant_messages SELECT age, now() - age * interval '1 day' FROM unnest(ARRAY[29, 30, 31]) AS seeded(age)");
+    await client.query("INSERT INTO assistant_metric_buckets SELECT age, now() - age * interval '1 day' FROM unnest(ARRAY[29, 30, 31]) AS seeded(age)");
+    const query = (sql: string, values: unknown[]) => client.query(sql, values);
+    assert.equal(await purgeExpiredAssistantMessages(query, 30), 2);
+    assert.equal(await purgeExpiredAssistantMetrics(query), 2);
+    assert.deepEqual((await client.query("SELECT age FROM assistant_messages ORDER BY age")).rows, [{ age: 29 }]);
+    assert.deepEqual((await client.query("SELECT age FROM assistant_metric_buckets ORDER BY age")).rows, [{ age: 29 }]);
+    assert.equal(await purgeExpiredAssistantMessages(query, 30), 0);
+    assert.equal(await purgeExpiredAssistantMetrics(query), 0);
+  } finally {
+    try {
+      await client.query("ROLLBACK");
+    } finally {
+      await client.end();
+    }
   }
 });
