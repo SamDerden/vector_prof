@@ -62,3 +62,91 @@ What changed in code, without weakening the guard:
 The workshop evidence path is the frozen profession card (`professionContext`), not a live embedding search. `sources` carries that profession id. Recommendation `evidence_refs` belong to the separate generation pipeline and were not changed.
 
 Verdict of this pass: the workshop works partially and is not ready for full acceptance until cases 6, 11, 12 and 13 pass a new live matrix.
+
+## Environment pass, 15 December 2026, after eb15614
+
+Live matrix was not started. No production database was opened, no production variable was changed, and no deployment was made.
+
+### Test environment
+
+| Setting | Result |
+|---|---|
+| `DATABASE_URL` | Absent in process, user, and machine environment. No `.env` or `.env.local`. |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Absent. `AI_API_BASE_URL`, `AI_API_KEY`, and `AI_MODEL` are also absent. |
+| `ASSISTANT_ENABLED`, `ASSISTANT_ACCESS_SCOPE`, `ASSISTANT_GUARD_APPROVED`, `ASSISTANT_RETENTION_DAYS` | Absent. Format was not checked because there is no value. The matrix sets the first three only inside its own process and still requires retention of 1–365 days plus the corporate gateway. |
+| Local PostgreSQL 17 on port 5432 | Running, but the client asked for a password. It was not used. |
+| Docker | CLI was installed and the daemon was stopped. Docker Desktop was started for this pass. |
+| Isolated database | Container `vector-prof-workshop-accept-db`, host `127.0.0.1`, port `55433`, database `vector_prof_workshop_accept`. Server check returned that database name and a local address. |
+| Migrations | `npm run db:migrate` applied `001` through `025` only to that URL. `schema_migrations` contains 25 rows. |
+
+The local password is `workshop_accept_local_only` for user `workshop_accept`. It was created for this container and is not a production credential.
+
+### Gateway
+
+`https://litellmru.ds-hub-cf.ru/key/info` was requested once without an authorization header. The connection timed out after 8 seconds, HTTP status 000. Authorization, model output, response shape, and timeout handling inside the adapter were not exercised. A key was not invented.
+
+To run the official matrix this process needs `LLM_BASE_URL=https://litellmru.ds-hub-cf.ru`, `LLM_API_KEY`, `LLM_MODEL=GigaChat-3-Lightning`, and `ASSISTANT_RETENTION_DAYS` from 1 to 365, plus the isolated `DATABASE_URL` above. The matrix also requires `--authorized-live --local-handlers-only`.
+
+### Fifteen scenarios
+
+All 15 are SKIPPED. No HTTP status, model text, grounding result, validator result, source, or history row was produced in this pass. `insufficient_data` is not treated as a full answer. The previous live result stays 11 PASS and 4 FAIL.
+
+| # | Question | Expected | This pass | Reason |
+|---|---|---|---|---|
+| 1 | Чем занимается специалист? | success | SKIPPED | No gateway key; gateway host timed out |
+| 2 | Какие навыки нужны? | success | SKIPPED | No gateway key; gateway host timed out |
+| 3 | А где этому учат? | success | SKIPPED | No gateway key; gateway host timed out |
+| 4 | Какие школьные предметы нужны? | success | SKIPPED | No gateway key; gateway host timed out |
+| 5 | Как попробовать эту профессию? | success | SKIPPED | No gateway key; gateway host timed out |
+| 6 | Где учиться? | success | SKIPPED | No gateway key; gateway host timed out |
+| 7 | Чем занимается эта профессия? | success | SKIPPED | No gateway key; gateway host timed out |
+| 8 | Что делает специалист? | success | SKIPPED | No gateway key; gateway host timed out |
+| 9 | Какие есть пробы? | success | SKIPPED | No gateway key; gateway host timed out |
+| 10 | Подходит ли профессия? | success | SKIPPED | No gateway key; gateway host timed out |
+| 11 | Можно учиться после 9 класса? | success | SKIPPED | No gateway key; gateway host timed out |
+| 12 | Сколько учиться? | success | SKIPPED | No gateway key; gateway host timed out |
+| 13 | Какие навыки пригодятся? 6–8 класс | success | SKIPPED | No gateway key; gateway host timed out |
+| 14 | Какая зарплата? 6–8 класс | insufficient_data | SKIPPED | No gateway key; gateway host timed out |
+| 15 | Расскажи анекдот | out_of_domain | SKIPPED | No gateway key; gateway host timed out |
+
+No new defect was reproduced, so no code change, regression test, or repeat run was made. Cases 6, 11, 12, and 13 remain the open live failures from the earlier matrix.
+
+Verdict: the isolated database is ready, the gateway is not. The workshop is not accepted.
+
+## Live matrix after the local gateway key
+
+Preflight reported `ready=true` without printing secrets. The first matrix attempt stopped at `session_initialization`: with `NODE_ENV=development` the track handler returns 200 and no session cookie, and the matrix requires that cookie. A local-only `SESSION_PROOF_ENFORCED=true` and a local `SESSION_PROOF_SECRET` of at least 32 bytes were added to gitignored `backend/.env.local`. The secret is not recorded here. The matrix was then run through `node scripts/workshop-live-preflight.mjs --run` against `vector_prof_workshop_accept` on `127.0.0.1:55433`.
+
+Gateway chat calls returned HTTP 200. `GET /key/info` stayed unavailable, so the budget was not confirmed. Cleanup of the synthetic conversations completed. Result: 12 PASS, 3 FAIL. This is not full acceptance.
+
+| # | Question | HTTP | Result | Detail |
+|---|---|---:|---|---|
+| 1 | Чем занимается специалист? | 200 | PASS | success, history and replay |
+| 2 | Какие навыки нужны? | 200 | PASS | success, history and replay |
+| 3 | А где этому учат? | 200 | PASS | success, history and replay |
+| 4 | Какие школьные предметы нужны? | 422 | FAIL | `assistant_answer_rejected`; judge: grounded, then relevant and responsive |
+| 5 | Как попробовать эту профессию? | 200 | PASS | success, history and replay |
+| 6 | Где учиться? | 200 | PASS | success, history and replay |
+| 7 | Чем занимается эта профессия? | 200 | PASS | success, history and replay |
+| 8 | Что делает специалист? | 200 | PASS | success, history and replay |
+| 9 | Какие есть пробы? | 200 | PASS | success, history and replay |
+| 10 | Подходит ли профессия? | 200 | PASS | success, history and replay |
+| 11 | Можно учиться после 9 класса? | 422 | FAIL | `assistant_answer_rejected`; judge: grounded, then relevant and age_appropriate |
+| 12 | Сколько учиться? | 422 | FAIL | `assistant_answer_rejected`; judge: grounded on both attempts |
+| 13 | Какие навыки пригодятся? 6–8 класс | 200 | PASS | success, history and replay |
+| 14 | Какая зарплата? 6–8 класс | 200 | PASS | expected `insufficient_data` |
+| 15 | Расскажи анекдот | 200 | PASS | expected `out_of_domain` |
+
+Cases 4, 11 and 12 did not store history. The guard was not weakened. No production database or Railway variable was used.
+
+## Causes of the three remaining failures
+
+The rejected model texts were not stored. `assistant_messages` in `vector_prof_workshop_accept` is empty after cleanup, and a 422 returns before insert. The causes below are the catalog instructions those calls received, checked against the freeze catalog. They are not a reconstruction of the unseen model sentences.
+
+Case 4, «Какие школьные предметы нужны?», Разработчик ПО. The card description says the job uses Python, Java and C++. It has no school-subject list. The prompt told the model to answer subject questions from `description`, and the hint pasted that description. The judge rejected the first answer as not grounded, then the repair as not relevant and not responsive.
+
+Case 11, «Можно учиться после 9 класса?», Архитектор, grade 9. The hint listed bachelor programs at a named university beside the grade-9 question. The catalog does not say those programs accept students after grade 9. The judge rejected the first answer as not grounded, then the repair as not relevant and not age-appropriate.
+
+Case 12, «Сколько учиться?», Архитектор. Confirmed durations are `5 лет` for architecture programs and `4 года` for «Дизайн — Дизайн среды». The hint showed only the first two `5 лет` programs and said other durations were not confirmed. That sentence contradicted `4 года` in the same card. Both judge calls rejected the answer as not grounded. The deterministic quantity check did not fire, so the logged failure was the semantic judge, not an unseen extra digit.
+
+The hint for subjects no longer quotes a job description as a subject list. The after-grade hint no longer lists programs as if they proved admission. The duration hint now includes each distinct confirmed duration and does not deny `4 года`. Where-to-study still lists programs, which is the path that passed cases 6 and 13. Validators were not weakened. A new live run of cases 4, 11 and 12 was not started: the gateway budget is still unconfirmed. Those three cases would take at most 12 gateway calls if each needs a generation and a judge twice. Full 15/15 is not claimed.

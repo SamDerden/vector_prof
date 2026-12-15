@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { restrictJuniorAnswer } from '../lib/assistant-policy.ts';
 import { classifyAssistant, externalSearchTopic, externalSources } from '../lib/assistant-ai.ts';
 const context={question:'Сколько учиться?',profession_id:'prof_001',grade:9,history:[]};
@@ -155,7 +156,7 @@ test('catalog repair answers the rejected workshop cases without new numbers or 
  assert.equal(groundingViolation('Учиться 7 лет.',card),'unverified_quantity');
  const admission=catalogGroundedAnswer('Можно учиться после 9 класса?',card)!;
  assert.match(admission,/не подтверждает/);
- assert.match(admission,/Архитектура/);
+ assert.doesNotMatch(admission,/Архитектура|Уральский колледж/);
  assert.doesNotMatch(admission,/да, можно|приём возможен|поступить можно/i);
  assert.equal(groundingViolation(admission,card),null);
  const study=catalogGroundedAnswer('Где учиться?',card)!;
@@ -176,7 +177,7 @@ test('catalog repair answers the rejected workshop cases without new numbers or 
 });
 test('guard rejection is not reported as an upstream outage',()=>{
  assert.deepEqual(classifyWorkshopFailure(new Error('assistant_guard_unverified_quantity')),{kind:'rejected',reason:'unverified_quantity'});
- assert.deepEqual(classifyWorkshopFailure(new Error('assistant_guard_negative_verdict:grounded,responsive')),{kind:'rejected',reason:'negative_verdict'});
+ assert.deepEqual(classifyWorkshopFailure(new Error('assistant_guard_negative_verdict:grounded,responsive')),{kind:'rejected',reason:'negative_verdict:grounded,responsive'});
  assert.deepEqual(classifyWorkshopFailure(new Error('assistant_guard_age_or_security')),{kind:'rejected',reason:'age_or_security'});
  assert.equal(classifyWorkshopFailure(new Error('assistant_generation_truncated')).kind,'format');
  assert.equal(classifyWorkshopFailure(new Error('assistant_guard_deadline')).kind,'provider');
@@ -191,6 +192,10 @@ test('guard rejection is not reported as an upstream outage',()=>{
  assert.match(repair,/4 года/);
  assert.match(repair,/не добавляй/i);
  assert.doesNotMatch(workshopRepairPrompt('unverified_quantity',null),/4 года/);
+ const api=readFileSync(new URL('../lib/assistant-api.ts',import.meta.url),'utf8');
+ const rejectAt=api.indexOf('return rejectAnswer');
+ const insertAt=api.indexOf('INSERT INTO assistant_messages');
+ assert.ok(rejectAt>0&&insertAt>rejectAt);
 });
 test('unknown classifier contract and public production endpoints cannot enforce',async()=>{
  const env={NODE_ENV:'production',ASSISTANT_OOD_MODE:'enforce',ASSISTANT_OOD_URL:'http://public.example.invalid',ASSISTANT_OOD_ACCEPTED_VERSION:'pilot'};
@@ -349,12 +354,22 @@ test('workshop retrieves exact educational facts from the active freeze catalog,
  assert.ok(prompt.includes("5 лет")&&prompt.includes("не утверждай условия поступления")&&prompt.includes("не является источником фактов"));
  const duration=catalogGroundedAnswer("Сколько учиться?",arch)!;
  assert.match(duration,/5 лет/);
- assert.doesNotMatch(duration,/7 лет/);
+ assert.match(duration,/4 года/);
+ assert.match(duration,/нет одного общего срока/);
+ assert.doesNotMatch(duration,/7 лет|другие сроки карточка не подтверждает/);
  assert.equal(groundingViolation(duration,arch),null);
  const admission=catalogGroundedAnswer("Можно учиться после 9 класса?",arch)!;
  assert.match(admission,/не подтверждает/);
- assert.doesNotMatch(admission,/да, можно|приём возможен|поступить можно/i);
+ assert.doesNotMatch(admission,/да, можно|приём возможен|поступить можно|УрГАХУ/i);
  assert.equal(groundingViolation(admission,arch),null);
+ const developerSubjects=catalogGroundedAnswer("Какие школьные предметы нужны?",dev)!;
+ assert.match(developerSubjects,/нет списка школьных предметов/);
+ assert.doesNotMatch(developerSubjects,/Python|Java|C\+\+|информатика/i);
+ assert.equal(groundingViolation(developerSubjects,dev),null);
+ const architectSubjects=catalogGroundedAnswer("Какие школьные предметы нужны?",arch)!;
+ assert.match(architectSubjects,/профильной математики/);
+ assert.doesNotMatch(architectSubjects,/нет списка школьных предметов/);
+ assert.equal(groundingViolation(architectSubjects,arch),null);
  const study=catalogGroundedAnswer("Где учиться?",arch)!;
  assert.equal(groundingViolation(study,arch),null);
  const juniorSkills=catalogGroundedAnswer("Какие навыки мне пригодятся?",junior)!;
