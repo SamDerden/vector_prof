@@ -38,7 +38,8 @@ test("mock student answers keep source values and do not invent clarifications",
 
 test("every demo answer displays the original questionnaire wording even when IDs overlap across grades", async () => {
   const { GET } = await import("../app/api/demo/students/route.ts");
-  const { getBiletQuestionnaires, getMockStudents } = await import("../lib/catalog-data.ts");
+  const { getBiletQuestionnaires, getMockStudents, lookupQuestionText } = await import("../lib/catalog-data.ts");
+  assert.equal(lookupQuestionText("bilet_q26_masterclass", "unknown version"), null);
   const { data } = await (await GET()).json();
   assert.equal(new Set(data.map((student: { studentId: number }) => student.studentId)).size, 15);
   for (const student of getMockStudents()) {

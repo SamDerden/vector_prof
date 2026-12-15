@@ -78,6 +78,7 @@ let primaryClarificationCache: ClarificationQuestion[] | null = null;
 let questionnairesCache: BiletQuestionnaire[] | null = null;
 let mockStudentsCache: MockStudent[] | null = null;
 let graphCache: GraphProfession[] | null | undefined;
+let questionTextByForm: Map<string, Map<string, string>> | null = null;
 let questionTextCache: Map<string, string> | null = null;
 
 export function getClarificationQuestions(): ClarificationQuestion[] {
@@ -199,7 +200,15 @@ export function getNavigatorGraph(): GraphProfession[] | null {
   return graphCache;
 }
 
-export function lookupQuestionText(questionId: string): string | null {
+export function lookupQuestionText(questionId: string, questionnaireName?: string): string | null {
+  if (questionnaireName !== undefined) {
+    // IDs repeat across grades. An unknown source must never fall back to another grade.
+    questionTextByForm ??= new Map(getBiletQuestionnaires().map(form => [
+      form.questionnaire_name.trim(),
+      new Map(form.blocks.flatMap(block => block.questions).map(q => [q.id, q.text])),
+    ]));
+    return questionTextByForm.get(questionnaireName.trim())?.get(questionId) ?? null;
+  }
   if (!questionTextCache) {
     questionTextCache = new Map();
 
