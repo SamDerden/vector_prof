@@ -233,6 +233,7 @@ export async function resumeStoredGeneration(
   if (active && (active.jobStatus === "pending" || active.jobStatus === "running") && typeof active.requestId === "string") {
     try {
       const completed = await pollGenerationJob(headers["X-Session-ID"], active.requestId, options.signal, fetchImpl, options.onProgress);
+      if (readGenerationRequest(scope,storage)?.requestId===active.requestId)settleGenerationRequest(scope,storage);
       return { ...completed, ...profile };
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return null;
@@ -240,6 +241,7 @@ export async function resumeStoredGeneration(
         rotateSessionId(scope, storage);
         return { ok: false, message: "Сессия истекла. Начни анализ заново." };
       }
+      if(error instanceof GenerationRequestError&&error.terminalJob&&readGenerationRequest(scope,storage)?.requestId===active.requestId)settleGenerationRequest(scope,storage);
       return previousAfterFailure() ?? { ok: false, message: generationErrorMessage(error) };
     }
   }
@@ -259,6 +261,7 @@ export async function resumeStoredGeneration(
     }
     if (jobResponse.status === 502) {
       const presented = presentGeneration(502, job.parsedJson ? job.payload : null, job.parsedJson);
+      if(terminalJobFailure(502,job.payload)&&readGenerationRequest(scope,storage)?.requestId===stored.requestId)settleGenerationRequest(scope,storage);
       return previousAfterFailure() ?? { ok: false, message: presented.ok ? "Не удалось собрать рекомендации. Попробуй ещё раз." : presented.message };
     }
     if (
@@ -270,7 +273,10 @@ export async function resumeStoredGeneration(
       (job.payload as { status?: unknown }).status === "generated"
     ) {
       const presented = presentGeneration(201, job.payload, true);
-      if (presented.ok && !presented.pending) return { result: presented.body, notice: presented.notice, ...profile };
+      if (presented.ok && !presented.pending) {
+        if(readGenerationRequest(scope,storage)?.requestId===stored.requestId)settleGenerationRequest(scope,storage);
+        return { result: presented.body, notice: presented.notice, ...profile };
+      }
     }
   }
   return savedResult;

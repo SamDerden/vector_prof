@@ -905,6 +905,30 @@ test("a real database client commits one keyed recommendation and replays it", a
     assert.equal(job.rows[0].status, "completed");
     assert.equal(job.rows[0].error_code, null);
 
+    // Explicit refresh of a catalog-only result must use the original frozen
+    // answers. A failed refresh must not create another recommendation.
+    const sourceId=String(first.body.recommendationId);
+    const refreshRequest=id("000000000727");
+    const wrongOwner=await executeGenerate({sessionId:id("000000000728"),body:{refreshRecommendationId:sourceId},idempotencyKey:refreshRequest,queueEnabled:true,deps});
+    assert.equal(wrongOwner.status,409);
+    const refresh=await executeGenerate({sessionId,body:{refreshRecommendationId:sourceId},idempotencyKey:refreshRequest,queueEnabled:true,deps});
+    assert.equal(refresh.status,202);
+    const retry=await executeGenerate({sessionId,body:{refreshRecommendationId:sourceId},idempotencyKey:refreshRequest,queueEnabled:true,deps});
+    assert.equal(retry.status,202);
+    const concurrent=await executeGenerate({sessionId,body:{refreshRecommendationId:sourceId},idempotencyKey:id("000000000729"),queueEnabled:true,deps});
+    assert.equal(concurrent.status,409);
+    const queued=await pool.query("SELECT input_snapshot FROM generation_jobs WHERE session_id=$1 AND client_request_id=$2",[sessionId,refreshRequest]);
+    assert.equal(queued.rows[0].input_snapshot.diagnosticId,diagnostic.rows[0].id);
+    assert.equal(queued.rows[0].input_snapshot.refreshRecommendationId,sourceId);
+    assert.equal(await runGenerationOnce({...deps,workerId:"refresh-test-worker"}),true);
+    const failedRefresh=await pool.query("SELECT status,error_code FROM generation_jobs WHERE session_id=$1 AND client_request_id=$2",[sessionId,refreshRequest]);
+    assert.equal(failedRefresh.rows[0].status,"failed");
+    assert.equal(failedRefresh.rows[0].error_code,"refresh_no_llm");
+    const retained=await pool.query("SELECT id,generation_mode FROM recommendations WHERE session_id=$1",[sessionId]);
+    assert.deepEqual(retained.rows,[{id:sourceId,generation_mode:"retrieval_only"}]);
+    const originalAnswers=await pool.query("SELECT count(*)::int AS n FROM diagnostics WHERE session_id=$1",[sessionId]);
+    assert.equal(originalAnswers.rows[0].n,1);
+
     const abortSession = id("000000000723");
     const abortRequest = id("000000000724");
     await session(pool, abortSession);

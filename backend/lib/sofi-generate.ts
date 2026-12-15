@@ -1039,7 +1039,10 @@ async function finishOwnedGeneration(source: {
           const latest=await insertClient.query(
             "SELECT id FROM recommendations WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1",
             [input.sessionId]);
-          if(latest.rows[0]?.id!==source.refreshRecommendationId){
+          const concurrent=await insertClient.query(
+            "SELECT id FROM generation_jobs WHERE session_id=$1 AND id<>$2 AND status IN ('pending','running') LIMIT 1",
+            [input.sessionId,ownedJob.id]);
+          if(latest.rows[0]?.id!==source.refreshRecommendationId||concurrent.rows.length){
             await insertClient.query("ROLLBACK");
             return {ok:false,status:502,error:"Saved result changed; refresh discarded",details:{jobStatus:"failed",errorCode:"refresh_superseded"}};
           }
