@@ -24,9 +24,10 @@
 | --- | --- | --- |
 | Для России без VPN | [vector-production-app.up.railway.app](https://vector-production-app.up.railway.app/) | Рекомендуемый адрес для пользователей из России — без VPN |
 | Основная | [vector-app.up.railway.app](https://vector-app.up.railway.app/) | Frontend, Railway Amsterdam (ams) |
+| AI4Edu | [vector-app.ai4edu.ru](https://vector-app.ai4edu.ru/) | Предыдущая конфигурация платформы; актуальный релиз представлен на Railway |
 | Панель команды | [Railway production](https://railway.com/project/bf64a566-9e8c-4e05-8181-17f635d3084c) | Требуется доступ к проекту |
 
-Платформа размещена на Railway в Амстердаме и имеет две публичные точки входа. Единая инфраструктура объединяет Frontend, Backend, Worker, OOD и PostgreSQL. [Архитектура развёртывания](docs/architecture-handover.md) · [Инструкция Railway](backend/RAILWAY_DEPLOY.md).
+Платформа размещена на Railway в Амстердаме и имеет две публичные точки входа актуального релиза. Единая инфраструктура объединяет Frontend, Backend, Worker, OOD и PostgreSQL. [Архитектура развёртывания](docs/architecture-handover.md) · [Инструкция Railway](backend/RAILWAY_DEPLOY.md).
 
 ## Продукт
 
