@@ -41,6 +41,7 @@ const TrialSchema = z.object({
   keywords: z.string().optional(),
   source_url: z.string().optional(),
   trial_type: z.string().nullable().optional(),
+  availability_status: z.string().nullable().optional(),
   organization: OrganizationSchema.optional(),
   organization_name: z.string().optional(),
   skills_checked: z.array(z.string()).optional(),
@@ -227,6 +228,7 @@ export function normalizeHybridGraph(graph: HybridGraph): Omit<NormalizedCatalog
     const trialsById = new Map<string, NormalizedProfession["trials"][number]>();
     for (const embeddedTrial of profession.trials) {
       const trial = globalTrials.get(embeddedTrial.trial_id) ?? embeddedTrial;
+      if (trial.availability_status === "прошло" || embeddedTrial.availability_status === "прошло") continue;
       const isLinked = trial.professions?.some(
         (relatedProfession) => relatedProfession.profession_id === profession.profession_id
       );
@@ -242,7 +244,7 @@ export function normalizeHybridGraph(graph: HybridGraph): Omit<NormalizedCatalog
       for (const linkedProfession of globalProgram?.professions ?? []) {
         if (linkedProfession.profession_id === profession.profession_id) continue;
         for (const trial of globalTrialsByProfession.get(linkedProfession.profession_id) ?? []) {
-          if (trialsById.has(trial.trial_id)) continue;
+          if (trial.availability_status === "прошло" || trialsById.has(trial.trial_id)) continue;
           trialsById.set(trial.trial_id, {
             ...trial,
             fit_level: "смежная",

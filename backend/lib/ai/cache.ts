@@ -22,6 +22,18 @@ export function shouldCachePipelineResult(input: {
   return input.generationMode === "llm" && input.retrievalMode === "semantic";
 }
 
+/** Cache only usable successes; do not make a transient empty result sticky. */
+export function hasCacheableRecommendations(input: {
+  status?: string;
+  hypotheses?: readonly unknown[];
+  interest_tags?: readonly unknown[];
+}, tier: string): boolean {
+  if (input.status !== "ok") return false;
+  return tier === "1-4"
+    ? (input.interest_tags?.length ?? 0) > 0
+    : (input.hypotheses?.length ?? 0) > 0;
+}
+
 /**
  * Генерирует ключ кэша на основе ответов, версий промта, каталога и конфига.
  */

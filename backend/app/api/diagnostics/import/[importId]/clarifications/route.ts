@@ -19,10 +19,8 @@ export async function POST(request: NextRequest, context: Context) {
     if ("error" in session) return session.error;
     const limited = await abuseGuard.guardWrite(session.sessionId);
     if (!limited.ok) return rateLimited(limited.retryAfterMs);
-    const body = await request.json() as { answers?: Array<{ questionId: string; answer: unknown }> };
-    const answers = Array.isArray(body.answers) ? body.answers : null;
-    if (!answers) return jsonError("Validation failed", 422, { code: "clarifications_incomplete" });
-    const checked = checkBvbClarifications(answers);
+    const body = await request.json() as { answers?: unknown } | null;
+    const checked = checkBvbClarifications(body?.answers);
     if (!checked.ok) {
       return jsonError(checked.message, checked.status, {
         code: checked.code,

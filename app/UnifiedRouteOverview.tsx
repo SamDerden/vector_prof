@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {API_BASE} from "@/lib/api";
 import {programCategory,programKey,type OpportunityProgram} from "@/lib/opportunity-catalog";
 
@@ -41,15 +41,19 @@ export function useUnifiedRoute(
   const [retry,setRetry]=useState(0);
   const [pending,setPending]=useState<string|null>(null);
   const [notice,setNotice]=useState("");
+  const activeMutation=useRef<{sessionId:string; controller:AbortController}|null>(null);
   function refresh() {
     setRetry(value => value + 1);
   }
   async function change(item: Item, progress?: Pick<Progress, "status" | "reflection">) {
-    if (!sessionId || pending) return;
+    if (!sessionId || activeMutation.current) return;
     if (!canWrite(item.sources)) {
       setNotice("Сначала синхронизируй несохранённые изменения в исходном направлении.");
       return;
     }
+    const controller=new AbortController();
+    const mutation={sessionId,controller};
+    activeMutation.current=mutation;
     setPending(item.key);
     setNotice("");
     try {
@@ -58,7 +62,9 @@ export function useUnifiedRoute(
         headers: { "Content-Type": "application/json", "X-Session-ID": sessionId },
         body: JSON.stringify({ key: item.key, sources: item.sources, ...(progress ? { progress } : {}) }),
         cache: "no-store",
+        signal: controller.signal,
       });
+      if (activeMutation.current !== mutation || controller.signal.aborted) return;
       if (response.status === 409) {
         setNotice("Маршрут изменился. Проверь актуальный список и повтори действие.");
       } else {
@@ -73,14 +79,40 @@ export function useUnifiedRoute(
       refresh();
       onChanged();
     } catch {
+      if (activeMutation.current !== mutation || controller.signal.aborted) return;
       setNotice(progress ? "Не удалось сохранить прогресс. Повтори действие." : "Не удалось убрать возможность. Обнови список и повтори действие.");
     } finally {
-      setPending(null);
+      if (activeMutation.current === mutation) {
+        activeMutation.current=null;
+        setPending(null);
+      }
     }
   }
   useEffect(() => {
     setNotice("");
     setState(null);
+    setPending(null);
+    return () => {
+      const mutation=activeMutation.current;
+      if(mutation && mutation.sessionId===sessionId){
+        activeMutation.current=null;
+        mutation.controller.abort();
+      }
+    };
+  }, [sessionId]);
+  useEffect(() => {
+    if (!sessionId) return;
+    const refreshVisibleRoute=()=>{
+      if(document.visibilityState==="visible" && !activeMutation.current){
+        setRetry(value=>value+1);
+      }
+    };
+    document.addEventListener("visibilitychange",refreshVisibleRoute);
+    window.addEventListener("focus",refreshVisibleRoute);
+    return ()=>{
+      document.removeEventListener("visibilitychange",refreshVisibleRoute);
+      window.removeEventListener("focus",refreshVisibleRoute);
+    };
   }, [sessionId]);
   useEffect(()=>{
     if(!sessionId)return;
