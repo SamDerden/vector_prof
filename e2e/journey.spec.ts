@@ -135,6 +135,20 @@ test("grade 5 opens the younger result and recovers it in a new tab", async ({ p
   await expect(reopened.getByRole("heading", { name: "Мои профессиональные гипотезы" })).toHaveCount(0);
 });
 
+test("grade 11 opens the authoritative result in a new tab without regenerating",async({page,context})=>{
+ await answerOwnJourney(page,11);
+ await expectResult(page,11);
+ const url=new URL("/",page.url()).href;
+ await page.close();
+ const reopened=await context.newPage();guardLocal(reopened);
+ let generations=0;
+ reopened.on("request",request=>{if(request.method()==="POST"&&request.url().includes("/api/recommendations/generate"))generations++;});
+ await reopened.goto(url);
+ await reopened.getByRole("button",{name:/Продолжить диагностику/}).click();
+ await expectResult(reopened,11);
+ expect(generations).toBe(0);
+});
+
 test("grades 6–8 recover a 202 result after reload without another generation", async ({ page }) => {
   let generations = 0;
   const jobGate: { release: () => void } = { release() {} };

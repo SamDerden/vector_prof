@@ -220,6 +220,15 @@ export async function resumeStoredGeneration(
   };
   const grade = body.profile?.schoolGrade;
   const profile = typeof grade === "number" && Number.isInteger(grade) && grade >= 1 && grade <= 11 ? { schoolGrade: grade } : {};
+  // The server's latest saved recommendation is authoritative. A failed
+  // refresh must not hide a previously saved result or revive an older job.
+  const saved = body.recommendation && typeof body.recommendation === "object"
+    ? presentGeneration(201, body.recommendation, true) : null;
+  const savedResult = saved?.ok && !saved.pending
+    ? { result: saved.body, notice: saved.notice, ...profile } : null;
+  const previousAfterFailure = (): GeneratedRecommendation | null => savedResult
+    ? { ...savedResult, notice: ["Не удалось обновить рекомендации. Предыдущий результат сохранён.", savedResult.notice].filter(Boolean).join(" ") }
+    : null;
   const active = body.activeJob;
   if (active && (active.jobStatus === "pending" || active.jobStatus === "running") && typeof active.requestId === "string") {
     try {
@@ -231,10 +240,11 @@ export async function resumeStoredGeneration(
         rotateSessionId(scope, storage);
         return { ok: false, message: "Сессия истекла. Начни анализ заново." };
       }
-      return { ok: false, message: generationErrorMessage(error) };
+      return previousAfterFailure() ?? { ok: false, message: generationErrorMessage(error) };
     }
   }
   const stored = readGenerationRequest(scope, storage);
+  if (savedResult && (!stored || stored.state === "settled")) return savedResult;
   if (stored) {
     const jobResponse = await fetchImpl(`${API_BASE}/api/recommendations/jobs/${stored.requestId}`, {
       cache: "no-store",
@@ -249,7 +259,7 @@ export async function resumeStoredGeneration(
     }
     if (jobResponse.status === 502) {
       const presented = presentGeneration(502, job.parsedJson ? job.payload : null, job.parsedJson);
-      return { ok: false, message: presented.ok ? "Не удалось собрать рекомендации. Попробуй ещё раз." : presented.message };
+      return previousAfterFailure() ?? { ok: false, message: presented.ok ? "Не удалось собрать рекомендации. Попробуй ещё раз." : presented.message };
     }
     if (
       jobResponse.status === 200 &&
@@ -263,11 +273,7 @@ export async function resumeStoredGeneration(
       if (presented.ok && !presented.pending) return { result: presented.body, notice: presented.notice, ...profile };
     }
   }
-  if (body.recommendation && typeof body.recommendation === "object") {
-    const saved = presentGeneration(201, body.recommendation, true);
-    if (saved.ok && !saved.pending) return { result: saved.body, notice: saved.notice, ...profile };
-  }
-  return null;
+  return savedResult;
 }
 
 export async function generateDemoWithBackend(input: {

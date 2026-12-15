@@ -413,3 +413,22 @@ test("a saved catalog-only recommendation restores its actual notice without gen
  assert.match(restored.notice??"",/ответ модели сейчас не использован/);
  assert.equal(calls.length,1);
 });
+
+
+test("new tab uses authoritative saved recommendation instead of a stale settled job",async()=>{
+ const store=storage([["X-Session-ID",OWN],["vector-generation-request-own",JSON.stringify({requestId:DEMO,state:"settled"})]]);
+ const calls:string[]=[];
+ const restored=await resumeStoredGeneration({mode:"own"},{storage:store,fetchImpl:async(url)=>{
+  calls.push(String(url));assert.ok(String(url).endsWith("/api/session"));
+  return Response.json({profile:{schoolGrade:11},recommendation:{summary:"Актуальный результат",generation:{mode:"llm"}}});
+ }});
+ assert.ok(restored&&"result" in restored);assert.equal(restored.result.summary,"Актуальный результат");assert.equal(restored.schoolGrade,11);assert.equal(calls.length,1);
+});
+test("failed refresh preserves the earlier recommendation and its catalog-only provenance",async()=>{
+ const store=storage([["X-Session-ID",OWN],["vector-generation-request-own",JSON.stringify({requestId:DEMO,state:"open"})]]);
+ const restored=await resumeStoredGeneration({mode:"own"},{storage:store,fetchImpl:async(url)=>{
+  if(String(url).endsWith("/api/session"))return Response.json({profile:{schoolGrade:11},recommendation:{summary:"Предыдущий результат",generation:{mode:"retrieval_only"}}});
+  return Response.json({error:"failed",details:{jobStatus:"failed"}},{status:502});
+ }});
+ assert.ok(restored&&"result" in restored);assert.equal(restored.result.summary,"Предыдущий результат");assert.match(restored.notice??"",/Предыдущий результат сохранён/);assert.match(restored.notice??"",/ответ модели сейчас не использован/);
+});

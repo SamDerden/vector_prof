@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { restrictJuniorAnswer } from '../lib/assistant-policy.ts';
+import { restrictJuniorAnswer, catalogProgramDuration, professionContext } from '../lib/assistant-policy.ts';
+import type { NormalizedProfession } from '../lib/ai/catalog.ts';
 import { classifyAssistant, externalSearchTopic, externalSources } from '../lib/assistant-ai.ts';
 const context={question:'Сколько учиться?',profession_id:'prof_001',grade:9,history:[]};
 test('OOD shadow and unaccepted versions cannot reject a relevant question',async()=>{
@@ -269,4 +270,21 @@ test('closed workshop reports a fixed operational reason without widening its ac
  assert.equal(assistantAccessAllowed(account,{...configured,ASSISTANT_GUARD_APPROVED:'false'}),false);
  assert.equal(assistantAccessBlock(account,{...configured,ASSISTANT_OOD_MODE:'enforce'}),'demo_policy_not_configured');
  assert.equal(assistantAccessBlock(account,{NODE_ENV:'production'}),'scope_not_configured');
+});
+
+
+test('workshop duration uses only explicit catalogue facts and exact quantities',()=>{
+ const p={profession_id:'prof_001',name:'Инженер',description_1_4:'Описание',description_5_8:'Описание',description_9_11:'Описание',skills:[],trials:[],programs:[{program_id:'program_001',name:'Инженерия',duration_years:4},{program_id:'program_002',name:'Другой путь',duration_years:null}]} as unknown as NormalizedProfession;
+ const senior=professionContext(p,11);
+ assert.equal(senior.programs[0].duration,'4 года');
+ assert.equal(senior.programs[1].duration,null);
+ assert.deepEqual(professionContext(p,8).programs,[]);
+ assert.equal(catalogProgramDuration(1),'1 год');
+ assert.equal(catalogProgramDuration(11),'11 лет');
+ assert.equal(catalogProgramDuration(2.5),'2,5 года');
+ for(const value of [null,undefined,0,-1,Infinity,'4'])assert.equal(catalogProgramDuration(value),null);
+ assert.equal(groundingViolation('Инженерия — 4 года.',senior),null);
+ assert.equal(groundingViolation('Инженерия — 14 года.',senior),'unverified_quantity');
+ assert.equal(groundingViolation('Обучение занимает 4 года.',{duration:'14 года'}),'unverified_quantity');
+ assert.equal(groundingViolation('Обучение занимает 7 лет.',senior),'unverified_quantity');
 });

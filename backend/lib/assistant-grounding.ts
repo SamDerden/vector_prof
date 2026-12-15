@@ -12,9 +12,11 @@ export function groundingViolation(answer:string,facts:unknown):"unverified_quan
  const a=canonical(answer);const evidence:string[]=[];collectStrings(facts,evidence);
  // URL and personal contact details must never originate from generated text.
  if(/(?:https?:|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:[a-z0-9-]+\.)+(?:ru|com|org|net|edu|рф)(?![\w])|(?:\+7|8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2})/iu.test(a))return "generated_link_or_contact";
- const quantities=a.matchAll(/\d(?:[\d\s.,–—-]*\d)?\s*(?:₽|руб(?:л[еяйь]{0,4})?\.?|тыс(?:яч[аи]?)?\.?|млн\.?|балл(?:а|ов)?|%|год(?:а|ов)?|лет|месяц(?:а|ев)?|недел(?:я|и|ь)|час(?:а|ов)?)/giu);
+ const quantities=(text:string)=>text.matchAll(/\d(?:[\d\s.,–—-]*\d)?\s*(?:₽|руб(?:л[еяйь]{0,4})?\.?|тыс(?:яч[аи]?)?\.?|млн\.?|балл(?:а|ов)?|%|год(?:а|ов)?|лет|месяц(?:а|ев)?|недел(?:я|и|ь)|час(?:а|ов)?)/giu);
  const compact=(s:string)=>s.replace(/[\s\u00a0]+/g,"").replace(/[–—]/g,"-");
- for(const m of quantities)if(!evidence.some(e=>compact(e).includes(compact(m[0]))))return "unverified_quantity";
+ // Compare whole quantities, never substrings (4 года is not evidence in 14 года).
+ const supported=new Set(evidence.flatMap(e=>Array.from(quantities(e),m=>compact(m[0]))));
+ for(const m of quantities(a))if(!supported.has(compact(m[0])))return "unverified_quantity";
  // Named entities explicitly introduced as a quoted institution/program. Unquoted
  // and paraphrased claims are still evaluated by the semantic judge.
  for(const m of a.matchAll(/(?:университет|колледж|институт|академия|техникум|программа|курс)\s*[«"“]([^»"”]{2,150})[»"”]/giu))

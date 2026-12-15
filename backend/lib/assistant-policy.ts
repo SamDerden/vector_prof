@@ -43,11 +43,20 @@ export function classifyQuestion(question: string, context: RuleContext = {}): "
  }
  return "needs_clarification";
 }
+// Only a duration explicitly present in the versioned catalogue is evidence.
+// No estimates, inferred eligibility or duration for a different program.
+export function catalogProgramDuration(value: unknown): string | null {
+ if(typeof value!=="number"||!Number.isFinite(value)||value<=0)return null;
+ const text=String(value).replace(".",",");
+ if(!/^\d+(?:,\d+)?$/.test(text))return null;
+ const ending=!Number.isInteger(value)?"года":value%100>=11&&value%100<=14?"лет":value%10===1?"год":value%10>=2&&value%10<=4?"года":"лет";
+ return text+" "+ending;
+}
 export function professionContext(p: NormalizedProfession, grade: number) {
  return { profession_id: p.profession_id, name: p.name, grade,
  description: grade <= 4 ? p.description_1_4 : grade <= 8 ? p.description_5_8 : p.description_9_11,
  skills: p.skills.map(s => ({name:s.name, description: grade <= 4 ? s.description_1_4 : grade <= 8 ? s.description_5_8 : s.description_9_11})),
- programs:grade >= 9 ? p.programs.slice(0,15).map(x=>({id:x.program_id,name:x.name})) : [],
+ programs:grade >= 9 ? p.programs.slice(0,15).map(x=>({id:x.program_id,name:x.name,duration:catalogProgramDuration(x.duration_years)})) : [],
  trials:p.trials.slice(0,15).map(x=>({id:x.trial_id,title:x.title})),
  };
 }
