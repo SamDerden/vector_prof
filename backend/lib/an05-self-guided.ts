@@ -18,11 +18,13 @@ const digest=(bytes:string|Buffer)=>createHash("sha256").update(bytes).digest("h
 
 // Preserve original Excel-derived overlay; apply only the two reviewed instruction texts.
 export function applyAn05ReviewPatch(raw:string,patchRaw:string):string {
+  // Accept Windows text transport only. Keep all other bytes covered by the manifest.
+  const canonical = raw.replace(/\r\n/g, "\n");
   const patch=JSON.parse(patchRaw) as {base_overlay_sha256:string;reviewed_overlay_sha256:string;publication_allowed:boolean;methodology_pending:boolean;practical_not_run:boolean;changes:Array<Record<string,unknown>>};
-  if(patch.publication_allowed!==false||patch.methodology_pending!==true||patch.practical_not_run!==true||digest(raw)!==patch.base_overlay_sha256||patch.changes.length!==1)throw new Error("Invalid AN-05 review patch");
+  if(patch.publication_allowed!==false||patch.methodology_pending!==true||patch.practical_not_run!==true||digest(canonical)!==patch.base_overlay_sha256||patch.changes.length!==1)throw new Error("Invalid AN-05 review patch");
   const change=patch.changes[0];
   if(Object.keys(change).sort().join(",")!=="grade_5_8_task,grade_9_11_task,profession_id,step_id"||change.step_id!=="step_029"||change.profession_id!=="prof_127")throw new Error("Invalid AN-05 review patch scope");
-  const overlay=JSON.parse(raw) as {self_guided_steps:Array<Record<string,unknown>>};
+  const overlay=JSON.parse(canonical) as {self_guided_steps:Array<Record<string,unknown>>};
   const target=overlay.self_guided_steps.find(row=>row.step_id===change.step_id&&row.profession_id===change.profession_id);
   if(!target||target.publication_allowed!==false)throw new Error("AN-05 review patch target missing");
   for(const field of ["grade_5_8_task","grade_9_11_task"]){if(typeof change[field]!=="string"||!String(change[field]).trim())throw new Error("Invalid AN-05 instruction");target[field]=change[field];}

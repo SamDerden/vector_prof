@@ -138,9 +138,9 @@ test("all 110 additional AN-05 IDs remain unpublished and cannot be saved in a r
 test("Iteration 5.1 candidate preserves every Freeze link and all 304 instructions without publication", async () => {
   const { readFileSync } = await import("node:fs");
   const { createHash } = await import("node:crypto");
-  const raw = readFileSync(new URL("../../docs/source/an05/iteration-5.1/candidate-overlay.json", import.meta.url));
+  const raw = readFileSync(new URL("../../docs/source/an05/iteration-5.1/candidate-overlay.json", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.equal(createHash("sha256").update(raw).digest("hex"), "61d3408ca9c01f05b73f827e1a4fceab17b2967c1c943ba6c90c1c63b2c21a2b");
-  const overlay = JSON.parse(raw.toString("utf8"));
+  const overlay = JSON.parse(raw);
   const candidate = an05SelfGuidedCatalog();
   const freeze = selfGuidedCatalog();
   assert.equal(candidate.size,152);
@@ -186,4 +186,18 @@ test("approved catalog can contain several distinct steps for one profession wit
   assert.throws(()=>parseSelfGuidedCatalog({...fixture,self_guided_steps:[...fixture.self_guided_steps,{...step}]}),/duplicate step/);
   // No synthetic or candidate record becomes visible in the actual catalog.
   assert.equal(selfGuidedCatalog().byId.has("step_998"),false);
+});
+
+test("AN-05 accepts transported CRLF but rejects other changes to the reviewed bytes and candidate flags", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { applyAn05ReviewPatch } = await import("../lib/an05-self-guided.ts");
+  const dir = new URL("../../docs/source/an05/iteration-5.1/", import.meta.url);
+  const lf = readFileSync(new URL("candidate-overlay.json", dir), "utf8").replace(/\r\n/g, "\n");
+  const patch = readFileSync(new URL("reviewed-patch.json", dir), "utf8");
+  const crlf = lf.replace(/\n/g, "\r\n");
+  const reviewed = applyAn05ReviewPatch(lf, patch);
+  assert.equal(applyAn05ReviewPatch(crlf, patch), reviewed);
+  assert.throws(() => applyAn05ReviewPatch(crlf + " ", patch), /Invalid AN-05 review patch/);
+  assert.throws(() => applyAn05ReviewPatch(lf.replace("\n", "\r"), patch), /Invalid AN-05 review patch/);
+  assert.throws(() => applyAn05ReviewPatch(crlf.replace('"publication_allowed": false', '"publication_allowed": true'), patch), /Invalid AN-05 review patch/);
 });
