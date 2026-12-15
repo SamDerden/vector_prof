@@ -269,3 +269,31 @@ test('closed workshop reports a fixed operational reason without widening its ac
  assert.equal(assistantAccessBlock(account,{...configured,ASSISTANT_OOD_MODE:'enforce'}),'demo_policy_not_configured');
  assert.equal(assistantAccessBlock(account,{NODE_ENV:'production'}),'scope_not_configured');
 });
+
+import { professionContext, catalogStudyDuration, workshopGenerationPrompt } from '../lib/assistant-policy.ts';
+import { loadRuntimeCatalog } from '../lib/runtime-catalog.ts';
+test('workshop retrieves exact educational facts from the active freeze catalog, not inferred admissions',()=>{
+ const {catalog}=loadRuntimeCatalog();
+ const developer=catalog.professions.find(p=>p.profession_id==="prof_006");
+ const architect=catalog.professions.find(p=>p.profession_id==="prof_031");
+ const designer=catalog.professions.find(p=>p.profession_id==="prof_020");
+ assert.ok(developer&&architect&&designer);
+ const dev=professionContext(developer,9,catalog.skills);
+ const arch=professionContext(architect,9,catalog.skills);
+ const junior=professionContext(designer,6,catalog.skills);
+ assert.ok(dev.programs.some(p=>p.name==="Прикладная информатика"&&p.organization?.includes("Уральский федеральный университет")&&p.duration==="4 года"&&p.level==="бакалавриат"));
+ assert.ok(arch.programs.some(p=>p.name==="Архитектура"&&p.duration==="5 лет"&&p.fit_level==="прямая"));
+ assert.equal(groundingViolation("Архитектура — 5 лет.",arch),null);
+ assert.equal(groundingViolation("Архитектура — 7 лет.",arch),"unverified_quantity");
+ assert.equal(groundingViolation("Обучение занимает 4 года.",{description:"14 года"}),"unverified_quantity");
+ assert.equal(catalogStudyDuration(3+10/12),"3 года 10 месяцев");
+ assert.equal(catalogStudyDuration(2.1),null);
+ assert.equal(catalogStudyDuration(null),null);
+ assert.equal(catalogStudyDuration(0),null);
+ assert.equal(junior.programs.length,0);
+ assert.ok(junior.skills.some(s=>s.name==="UX-исследования и проектирование интерфейсов"&&s.description?.includes("прототипы")));
+ assert.ok(junior.skills.every(s=>!restrictJuniorAnswer(6,s.name)&&(!s.description||!restrictJuniorAnswer(6,s.description))));
+ const prompt=workshopGenerationPrompt(arch,9);
+ assert.ok(prompt.includes("5 лет")&&prompt.includes("не утверждай условия поступления")&&prompt.includes("не является источником фактов"));
+ assert.ok(!JSON.stringify(junior).includes("УрГАХУ"));
+});

@@ -92,7 +92,7 @@ try {
    }
    const pass=result.ok&&data?.status===expected&&typeof data.answer==="string"&&data.answer.length>0&&history&&replay&&(expected!=="success"||(data.source_type==="internal"&&data.sources?.some((x:any)=>x.id===prof.profession_id)));
    const after=readMetrics();
-   const metrics=Object.fromEntries(Object.entries(after).filter(([k,v])=>/^assistant\.(?:guard\.(?:approved|rejected|unavailable|unverified_quantity|unverified_named_entity|generated_link_or_contact)|gateway\.(?:cost_reported|cost_unreported|total_tokens|usage_reported)|generation\.calls)$/.test(k)&&v>(before[k]??0)).map(([k,v])=>[k,v-(before[k]??0)]));
+   const metrics=Object.fromEntries(Object.entries(after).filter(([k,v])=>/^assistant\.(?:guard\.(?:approved|rejected|unavailable|unverified_quantity|unverified_named_entity|generated_link_or_contact|reason\.(?:provider_unavailable|invalid_candidate|unverified_quantity|unverified_named_entity|generated_link_or_contact|age_or_security|deadline|truncated|malformed_verdict_json|malformed_verdict_schema|negative_verdict)|criterion\.(?:relevant|grounded|age_appropriate|safe|responsive))|gateway\.(?:cost_reported|cost_unreported|total_tokens|usage_reported)|generation\.calls)$/.test(k)&&v>(before[k]??0)).map(([k,v])=>[k,v-(before[k]??0)]));
    report.cases.push({metrics,case:i*3+j+1,profession:prof.profession_id,grade:group.student.grade,expected,status:safeCode(data?.status),error:safeCode(data?.error),http:result.status,latencyMs:latency,history,replay,pass});
    // Avoid additional provider usage after an infrastructure failure, rate limit or guard failure.
    if(result.status===429)throw Error("live_case_failed");
