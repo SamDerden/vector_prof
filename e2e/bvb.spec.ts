@@ -31,6 +31,20 @@ for (const grade of [6,7,8,9,10,11]) {
     const updated=await confirmed;
     expect(updated.status()).toBe(200);
     expect((await updated.json()).profile.student_context.grade).toBe(grade);
+    if (grade === 10) {
+      // Extraction is partial. Retrying must not delete the parsed profile or require a second upload.
+      const headers = { "X-Session-ID": (await updated.request().allHeaders())["x-session-id"] };
+      const path = "/api/diagnostics/import/" + id;
+      const expired = await page.request.post(path + "/retry", { headers });
+      expect(expired.status()).toBe(409);
+      expect((await expired.json()).details.code).toBe("source_file_expired");
+      const retained = await page.request.get(path, { headers });
+      expect(retained.status()).toBe(200);
+      const saved = await retained.json();
+      expect(saved.importId).toBe(id);
+      expect(saved.profile).toEqual((await updated.json()).profile);
+      expect(saved.profileReadiness).toBe("needs_clarification");
+    }
     if (grade === 9) {
       await page.getByRole("button", { name: "Заменить файл" }).click();
       await page.locator("#import-file").setInputFiles({

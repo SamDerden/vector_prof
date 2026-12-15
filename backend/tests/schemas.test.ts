@@ -260,3 +260,22 @@ test("AI JSON parser accepts fenced responses and default trialIds", () => {
   assert.equal(parsed.trialIds.length, 0);
   assert.equal(parsed.hypotheses[0].title, "Аналитик данных");
 });
+
+test("versioned forms must be unambiguous and fit the diagnostic API limits", async () => {
+  const { validateQuestionnaireSources } = await import("../lib/catalog-data.ts");
+  const original = questionnaireForGrade(5);
+  assert.ok(original);
+  const replacement = { ...original, school_grades: [5], provisional: false, questionnaire_name: "test-grade-five" };
+  const existing = getBiletQuestionnaires();
+  const forms = [...existing, replacement];
+  validateQuestionnaireSources(forms);
+  assert.equal(questionnaireForGrade(5, forms), replacement);
+  assert.equal(questionnaireForGrade(4, forms), original);
+  assert.throws(() => validateQuestionnaireSources([...existing, { ...replacement, questionnaire_name: original.questionnaire_name }]), /duplicate questionnaire name/);
+  assert.throws(() => validateQuestionnaireSources([...forms, { ...replacement, questionnaire_name: "second" }]), /duplicate approved/);
+  assert.throws(() => validateQuestionnaireSources([{ ...replacement, blocks: [] }]), /length/);
+  const block = original.blocks[0], q = block.questions[0];
+  assert.throws(() => validateQuestionnaireSources([{ ...replacement, blocks: [{ ...block, questions: [q, q] }] }]), /duplicate question ID/);
+  const repeated = { ...q, options: ["a", " a "] };
+  assert.throws(() => validateQuestionnaireSources([{ ...replacement, blocks: [{ ...block, questions: [repeated] }] }]), /answer options/);
+});

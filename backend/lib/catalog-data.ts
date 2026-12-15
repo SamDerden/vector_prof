@@ -110,12 +110,49 @@ export function getPrimaryClarificationQuestions(): ClarificationQuestion[] {
   return primaryClarificationCache;
 }
 
+// A published form must remain uniquely identifiable after later replacements.
+// Structural validation cannot grant methodological approval.
+export function validateQuestionnaireSources(forms: BiletQuestionnaire[]): void {
+  const names = new Set<string>();
+  const grades = new Set<number>();
+  for (const form of forms) {
+    const name = form.questionnaire_name.trim();
+    if (!name || names.has(name)) throw new Error("Missing or duplicate questionnaire name");
+    names.add(name);
+    if (form.provisional !== false) continue;
+    if (!form.school_grades?.length) throw new Error("Missing approved questionnaire grades");
+    for (const grade of form.school_grades) {
+      if (!Number.isInteger(grade) || grade < 1 || grade > 11 || grades.has(grade)) {
+        throw new Error("Invalid or duplicate approved questionnaire grade");
+      }
+      grades.add(grade);
+    }
+    const ids = new Set<string>();
+    const questions = form.blocks.flatMap(block => block.questions);
+    if (!questions.length || questions.length > 100) throw new Error("Invalid questionnaire length");
+    for (const q of questions) {
+      if (!q.id || q.id !== q.id.trim() || q.id.length > 100 || ids.has(q.id) || !q.text.trim()) {
+        throw new Error("Invalid question or duplicate question ID");
+      }
+      ids.add(q.id);
+      if (q.options !== undefined) {
+        if (!Array.isArray(q.options)) throw new Error("Invalid answer options");
+        const values = q.options.map(value => value.trim());
+        if (values.some(value => !value || value.length > 500) || new Set(values).size !== values.length) {
+          throw new Error("Invalid answer options");
+        }
+      }
+    }
+  }
+}
+
 export function getBiletQuestionnaires(): BiletQuestionnaire[] {
   if (!questionnairesCache) {
     const data = readJson<{ questionnaires: BiletQuestionnaire[] }>(
       "data/bilet_questions_master.json"
     );
-    questionnairesCache = data.questionnaires ?? [];
+    validateQuestionnaireSources(data.questionnaires);
+    questionnairesCache = data.questionnaires;
   }
   return questionnairesCache;
 }

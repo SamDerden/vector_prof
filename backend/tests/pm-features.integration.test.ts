@@ -215,6 +215,19 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   assert.equal((await feedback(req(fb))).status,201);assert.equal((await feedback(req(fb))).status,200);assert.equal((await q('SELECT * FROM feedback')).rowCount,1);
   assert.equal((await feedback(req({...fb,request_id:randomUUID(),clarity:6}))).status,422);
   assert.equal((await feedback(req({...fb,request_id:randomUUID(),route_id:badRoute}))).status,404);
+  // Persist the selected source on the same connection as the submitted answers.
+  const {POST:submit}=await import('../app/api/diagnostic/submit/route.ts');
+  const {questionnaireForGrade}=await import('../lib/catalog-data.ts');
+  await q("UPDATE sessions SET session_mode='own' WHERE id=$1",[session]);
+  await q("UPDATE profiles SET school_grade=9 WHERE session_id=$1",[session]);
+  const form=questionnaireForGrade(9)!;
+  const question=form.blocks[0].questions[0];
+  const submitted=await submit(req({answers:[{questionId:question.id,answer:question.options![0],questionnaire:"untrusted"}]}, {url:"http://localhost/api/diagnostic/submit"}));
+  assert.ok(submitted.ok, "the owner can submit diagnostic answers");
+  const savedId=(await submitted.json()).diagnosticId;
+  await q("UPDATE profiles SET school_grade=10 WHERE session_id=$1",[session]);
+  const storedSource=await q("SELECT questionnaire FROM diagnostic_answers WHERE diagnostic_id=$1",[savedId]);
+  assert.deepEqual(storedSource.rows,[{questionnaire:form.questionnaire_name}]);
   await q('DELETE FROM accounts WHERE id=$1',[account]);assert.equal((await q('SELECT * FROM assistant_conversations')).rowCount,0);assert.equal((await q('SELECT * FROM assistant_messages')).rowCount,0);
  }finally{OpenAICompatibleClient.prototype.chat=original;delete globals.pgPool;await db.close();}
 });
