@@ -10,7 +10,7 @@
 
 [Документация](docs/README.md) · [Архитектура](docs/architecture-handover.md) · [API](backend/docs/API.md) · [Дизайн-система](docs/frontend/design-system.md) · [GitHub Actions](https://github.com/SamDerden/vector_prof/actions)
 
-Актуализация 15.12.2026. Исходный срез [74e783f](https://github.com/SamDerden/vector_prof/commit/74e783f6f9b30d0e6de94f75c24550582c8c8972); десять завершённых успешных push-workflow на этом SHA. Это не сертификат полной production-приёмки.
+Актуализация 15.12.2026. Исходный срез [74e783f](https://github.com/SamDerden/vector_prof/commit/74e783f6f9b30d0e6de94f75c24550582c8c8972); 
 
 ## Навигация
 
