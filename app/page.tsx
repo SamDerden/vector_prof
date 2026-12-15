@@ -331,7 +331,7 @@ export default function Home(){
    try{
      const updated=await refreshSavedRecommendation(scope,result.recommendationId,{signal:controller.signal});
      if(!controller.signal.aborted){setResult(updated.result);setDemoAiNotice(updated.notice??"Рекомендации обновлены.");}
-   }catch(error){if(!controller.signal.aborted)setDemoAiNotice("Предыдущий результат сохранён. "+generationErrorMessage(error));}
+   }catch(error){if(!controller.signal.aborted)setDemoAiNotice("Предыдущий результат сохранён: рекомендации собраны по каталогу, ответ модели не использован. "+generationErrorMessage(error));}
    finally{refreshLock.current=false;setRefreshBusy(false);}
  }
  function startImport(){

@@ -633,3 +633,13 @@ test("idle worker does not open claim transactions and stops cleanly", async () 
   assert.equal(queries, 1);
   assert.equal(connections, 0);
 });
+
+
+test("refresh source is bound to the frozen input hash without changing legacy hashes",()=>{
+ const original=snapshot();const hash=generationInputHash(original);
+ assert.equal(generationInputHash({...original,refreshRecommendationId:undefined}),hash);
+ const refreshed={...original,refreshRecommendationId:REQUEST_B};
+ assert.notEqual(generationInputHash(refreshed),hash);
+ assert.deepEqual(parseGenerationSnapshot(refreshed),refreshed);
+ assert.equal(parseGenerationSnapshot({...original,refreshRecommendationId:"not-a-uuid"}),null);
+});

@@ -697,6 +697,7 @@ async function finishOwnedGeneration(source: {
   titles: Map<string, string>;
   ownFailure: boolean;
   refreshRecommendationId?: string;
+  refreshSchoolGrade?: number;
 }): Promise<GenerateOutcome> {
   const input = {
     deps: source.deps,
@@ -1036,13 +1037,16 @@ async function finishOwnedGeneration(source: {
         await insertClient.query("ROLLBACK");
       } else {
         if(source.refreshRecommendationId){
+          // Share queue admission's lock only for the short persistence transaction,
+          // never during the model request.
+          await insertClient.query("SELECT pg_advisory_xact_lock(714113, 1)");
           const latest=await insertClient.query(
-            "SELECT id FROM recommendations WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1",
+            "SELECT r.id,p.school_grade FROM recommendations r JOIN profiles p ON p.session_id=r.session_id WHERE r.session_id = $1 ORDER BY r.created_at DESC, r.id DESC LIMIT 1",
             [input.sessionId]);
           const concurrent=await insertClient.query(
             "SELECT id FROM generation_jobs WHERE session_id=$1 AND id<>$2 AND status IN ('pending','running') LIMIT 1",
             [input.sessionId,ownedJob.id]);
-          if(latest.rows[0]?.id!==source.refreshRecommendationId||concurrent.rows.length){
+          if(latest.rows[0]?.id!==source.refreshRecommendationId||latest.rows[0]?.school_grade!==source.refreshSchoolGrade||concurrent.rows.length){
             await insertClient.query("ROLLBACK");
             return {ok:false,status:502,error:"Saved result changed; refresh discarded",details:{jobStatus:"failed",errorCode:"refresh_superseded"}};
           }
@@ -1215,5 +1219,6 @@ export async function runFrozenGeneration(args: {
       : freezeRows.titles,
     ownFailure: false,
     refreshRecommendationId: args.snapshot.refreshRecommendationId,
+    refreshSchoolGrade: args.snapshot.schoolGrade,
   });
 }

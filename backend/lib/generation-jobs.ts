@@ -494,13 +494,14 @@ export async function enqueueGenerationJob(
     }
     if (input.snapshot.refreshRecommendationId) {
       const currentSource = await client.query(
-        "SELECT id, generation_mode FROM recommendations WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1",
+        "SELECT r.id,r.generation_mode,p.school_grade FROM recommendations r JOIN profiles p ON p.session_id=r.session_id WHERE r.session_id = $1 ORDER BY r.created_at DESC,r.id DESC LIMIT 1",
         [input.sessionId]);
       const active = await client.query(
         "SELECT id FROM generation_jobs WHERE session_id = $1 AND status IN ('pending','running') LIMIT 1",
         [input.sessionId]);
       if (currentSource.rows[0]?.id !== input.snapshot.refreshRecommendationId ||
-          currentSource.rows[0]?.generation_mode !== "retrieval_only" || active.rows.length) {
+          currentSource.rows[0]?.generation_mode !== "retrieval_only" ||
+          currentSource.rows[0]?.school_grade !== input.snapshot.schoolGrade || active.rows.length) {
         await client.query("COMMIT");
         return { kind: "unavailable" };
       }
