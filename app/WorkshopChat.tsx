@@ -170,7 +170,7 @@ export default function WorkshopChat({
   }, [messages, open, busy]);
 
   async function ask(questionText: string, requestId: string) {
-    if (sending.current || !restored || exhausted || closed) return;
+    if (sending.current || exhausted || closed || !restored) return;
     const requestScope=scopeEpoch;
     const check = checkQuestion(questionText);
     if (!check.ok) {
