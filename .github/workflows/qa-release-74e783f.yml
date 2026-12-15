@@ -1,0 +1,148 @@
+name: Exact release production acceptance 74e783f
+on:
+  push:
+    branches: [qa/release-74e783f]
+    paths: ['.github/workflows/qa-release-74e783f.yml']
+permissions:
+  contents: read
+concurrency:
+  group: vector-production-synthetic-ai-acceptance
+  cancel-in-progress: false
+jobs:
+  public:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 74e783f6f9b30d0e6de94f75c24550582c8c8972
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Require actual production revision and readiness
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const expected='74e783f6f9b30d0e6de94f75c24550582c8c8972';
+          let matched=false;
+          for(let attempt=0;attempt<30;attempt++){
+            try{
+              const response=await fetch('https://vector-app.up.railway.app/api/health',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+              const h=await response.json();
+              if(response.ok&&h.revision===expected&&h.database==='connected'&&h.aiConfigured===true&&h.readiness?.generationWorker==='external-process'){
+                console.log('RELEASE_RUNTIME '+JSON.stringify({revision:h.revision,status:response.status,database:h.database,ai:h.aiConfigured,worker:h.readiness.generationWorker,smtp:h.readiness.smtpConnectivity}));
+                matched=true;break;
+              }
+            }catch{}
+            await new Promise(r=>setTimeout(r,10000));
+          }
+          assert.ok(matched,'Exact runtime revision not ready');
+          JS
+      - name: Real public browser showcase (same previously verified checks)
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+          const origin='https://vector-app.up.railway.app';
+          const browser=await chromium.launch({headless:true});
+          const page=await browser.newPage({viewport:{width:1440,height:900}});
+          const results=[]; let firstRequest, conversation, sid;
+          const workshop=page.locator('.workshop');
+          const pause=ms=>new Promise(r=>setTimeout(r,ms));
+          const visible=async l=>{try{await l.waitFor({state:'visible',timeout:1000});return true;}catch{return false;}};
+          async function openProfession(){
+            const profile=page.getByRole('button',{name:/Посмотреть профессиональные гипотезы/});
+            const hypothesis=page.getByRole('button',{name:/Изучить профессию/}).first();
+            const hero=page.locator('.vector-profession-hero h1');
+            await Promise.any([profile.waitFor({timeout:90000}),hypothesis.waitFor({timeout:90000}),hero.waitFor({timeout:90000})]);
+            if(await visible(profile))await profile.click();
+            if(await visible(hypothesis))await hypothesis.click();
+            await hero.waitFor({timeout:90000});
+            const opener=workshop.getByRole('button',{name:'Открыть мастерскую'});
+            if(await visible(opener))await opener.click();
+          }
+          async function quota(n){
+            await workshop.getByText('Осталось вопросов по профессии: '+n+' из 5',{exact:true}).waitFor({timeout:25000});
+          }
+          async function ask(question,useChip=false){
+            const out=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/profession-assistant/message',{timeout:65000});
+            if(useChip){
+              const chip=workshop.getByRole('button',{name:question,exact:true});
+              await chip.click({timeout:25000});
+            }else{
+              await workshop.getByRole('textbox',{name:'Твой вопрос'}).fill(question);
+              await workshop.getByRole('button',{name:'Спросить',exact:true}).click();
+            }
+            const response=await out; const data=await response.json(); const body=response.request().postDataJSON();
+            assert.equal(response.status(),200);
+            assert.ok(typeof data.answer==='string'&&data.answer.length>0);
+            if(!firstRequest){firstRequest=body;sid=response.request().headers()['x-session-id'];conversation=data.conversation_id;}
+            else {assert.equal(body.conversation_id,conversation);assert.equal(data.conversation_id,conversation);}
+            await workshop.locator('.workshop-message-assistant').last().getByText(data.answer,{exact:true}).waitFor({timeout:20000});
+            const origin=data.sources?.[0]?.origin??null;
+            if(data.status==='success'){
+              assert.ok(['catalog','gigachat'].includes(origin));
+              const label=origin==='gigachat'?'Ответ GigaChat на основе каталога Вектора':'Ответ из каталога Вектора';
+              await workshop.locator('.workshop-message-assistant').last().getByText(label,{exact:true}).waitFor();
+              await workshop.locator('.workshop-sources').last().waitFor();
+            }
+            results.push({status:data.status,origin,http:response.status()});
+            return data;
+          }
+          try{
+            await page.goto(origin+'/?demo=1',{waitUntil:'domcontentloaded',timeout:60000});
+            await page.locator('.demo-card').first().waitFor({timeout:45000});
+            await page.getByRole('button',{name:/^9–11 классы/}).click();
+            await page.locator('.demo-card').first().click();
+            await page.getByRole('button',{name:/Пройти 6 вопросов/}).click();
+            for(let i=0;i<6;i++){
+              await page.locator('.illustrated-option').first().click({timeout:30000});
+              await page.locator('.demo-quiz-actions').getByRole('button',{name:/Завершить опрос|Далее/}).click();
+            }
+            await openProfession();
+            // Read-only UI availability polling, no repeated generation or extra profiles.
+            const deadline=Date.now()+240000;
+            while(!(await visible(workshop.getByText('Осталось вопросов по профессии: 5 из 5',{exact:true})))){
+              if(Date.now()>deadline)throw Error('Showcase not available on public UI');
+              await pause(12000);
+              await page.reload({waitUntil:'domcontentloaded'});
+              await openProfession();
+            }
+            await quota(5);
+            const chip=workshop.locator('.workshop-chip').first();
+            const initial=await chip.innerText();
+            const a=await ask(initial,true);await quota(4);
+            const b=await ask('Какие навыки нужны?');await quota(3);
+            // Real browser reload, re-open saved profession through public navigation.
+            await page.reload({waitUntil:'domcontentloaded'});
+            await openProfession();await quota(3);
+            for(const answer of [a.answer,b.answer])await workshop.getByText(answer,{exact:true}).waitFor({timeout:25000});
+            await page.setViewportSize({width:390,height:844});
+            assert.ok(await workshop.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'mobile workshop overflow');
+            await ask('Какие есть профессиональные пробы?');await quota(2);
+            await ask('Где учиться?');await quota(1);
+            const ood=await ask('Расскажи анекдот');assert.equal(ood.status,'out_of_domain');await quota(0);
+            assert.ok(await workshop.getByRole('button',{name:'Спросить',exact:true}).isDisabled());
+            await workshop.getByRole('button',{name:'Новый диалог'}).click();await quota(0);
+            assert.ok(await workshop.getByRole('button',{name:'Спросить',exact:true}).isDisabled());
+            assert.ok(results.some(x=>x.origin==='gigachat'&&x.status==='success'),'No live GigaChat response');
+            console.log('WORKSHOP_PUBLIC_ACCEPTANCE '+JSON.stringify({pass:true,results,live:results.filter(x=>x.origin==='gigachat'&&x.status==='success').length,catalog:results.filter(x=>x.origin==='catalog').length,refusals:results.filter(x=>x.status==='out_of_domain').length,reload:true,mobile:true,limit:true}));
+          }finally{await browser.close();}
+          JS
+      - name: Real GigaChat and semantic retrieval for 15 synthetic profiles
+        if: success()
+        run: node tests/p0-live-ai-acceptance.mjs
+        env:
+          VECTOR_CONFIRM_LIVE_AI: 'true'
+          VECTOR_GATEWAY_BUDGET_CONFIRMED: 'true'
+          VECTOR_EXPECTED_RELEASE_SHA: '74e783f6f9b30d0e6de94f75c24550582c8c8972'
+          VECTOR_ACCEPTANCE_SCOPE: diagnostics
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vector-p0-live-ai-74e783f
+          path: test-results/p0-live-ai
+          if-no-files-found: warn
