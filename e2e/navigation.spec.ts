@@ -177,6 +177,7 @@ test("WORKSHOP: delayed history, transient error and idempotent retry preserve t
     await expect(box).toBeEnabled();
     await box.fill(nextQuestion);
     await workshop.getByRole("button",{name:"Спросить",exact:true}).click();
+    await expect(workshop.getByRole("alert")).toContainText("Лимит за этот вопрос не списан");
     await expect(workshop.getByRole("button",{name:"Повторить",exact:true})).toBeVisible();
     await workshop.getByRole("button",{name:"Повторить",exact:true}).click();
     await expect(workshop.getByText(nextAnswer,{exact:true})).toBeVisible();
@@ -193,4 +194,42 @@ test("WORKSHOP: delayed history, transient error and idempotent retry preserve t
       expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.clientWidth+1);
     }
   }finally{releaseList();}
+});
+
+test("WORKSHOP: Retry-After blocks duplicate sends and keeps the original request for manual retry", async ({ page, baseURL }) => {
+  // Synthetic HTTP failures exercise the client only. No provider or production write.
+  const sent: Array<{request_id: string; question: string}> = [];
+  await page.route("**/api/profession-assistant/**", async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.pathname.endsWith("/conversations")) {
+      return route.fulfill({ json: { latest_conversation_id: null, quota: {
+        profession_limit: 3, profession_remaining: 3, daily_limit: null, daily_remaining: null,
+      } } });
+    }
+    if (!url.pathname.endsWith("/message") || req.method() !== "POST") return route.abort();
+    sent.push(req.postDataJSON());
+    if (sent.length === 1) {
+      return route.fulfill({ status: 429, headers: { "Retry-After": "2" }, json: { error: "capacity" } });
+    }
+    return route.fulfill({ status: 503, json: { error: "assistant_request_expired" } });
+  });
+  await fixture(page, baseURL!, 10);
+  const workshop = page.locator(".workshop");
+  const box = workshop.getByRole("textbox", { name: "Твой вопрос" });
+  const send = workshop.getByRole("button", { name: "Спросить", exact: true });
+  const retry = workshop.getByRole("button", { name: "Повторить", exact: true });
+  await box.fill("Что делает специалист?");
+  await send.click();
+  await expect(retry).toBeVisible();
+  await expect(retry).toBeDisabled({ timeout: 1000 });
+  await box.fill("Как этому научиться?");
+  await expect(send).toBeDisabled();
+  await expect(retry).toBeEnabled();
+  expect(sent).toHaveLength(1);
+  await retry.click();
+  await expect(workshop.getByRole("alert")).toContainText("временно недоступна");
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  await expect(box).toHaveValue("Как этому научиться?");
+  await expect(workshop.locator(".workshop-message-user")).toHaveCount(1);
 });

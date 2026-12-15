@@ -65,6 +65,13 @@ export default function WorkshopChat({
   const [messages, setMessages] = useState<WorkshopMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [retryDelayMs, setRetryDelayMs] = useState(0);
+  const coolingDown = retryDelayMs > 0;
+  useEffect(() => {
+    if (!retryDelayMs) return;
+    const timer = window.setTimeout(() => setRetryDelayMs(0), retryDelayMs);
+    return () => window.clearTimeout(timer);
+  }, [retryDelayMs]);
   const [banner, setBanner] = useState<Banner>({ tone: "notice", text: "", retry: false });
   const [fieldError, setFieldError] = useState("");
   const [restored, setRestored] = useState(false);
@@ -98,6 +105,7 @@ export default function WorkshopChat({
     setConversationId(null);
     setAvailability(null);
     setQuotaLoaded(false);
+    setRetryDelayMs(0);
     sending.current=false;
     setBusy(false);
     setMessages([]);
@@ -179,7 +187,7 @@ export default function WorkshopChat({
   }, [messages, open, busy]);
 
   async function ask(questionText: string, requestId: string) {
-    if (sending.current || exhausted || closed || !restored) return;
+    if (coolingDown || sending.current || exhausted || closed || !restored) return;
     const requestScope=scopeEpoch;
     const check = checkQuestion(questionText);
     if (!check.ok) {
@@ -223,6 +231,11 @@ export default function WorkshopChat({
       return;
     }
     const info = workshopError(outcome.status, outcome.code, { authenticated, retryAfterMs: outcome.retryAfterMs });
+    // Honour the server's admission window. Keep the question and its UUID for a
+    // manual retry. Never schedule a second provider call automatically.
+    if (outcome.status === 429 && info.retry && outcome.retryAfterMs) {
+      setRetryDelayMs(outcome.retryAfterMs);
+    }
     if (workshopUnavailable(outcome.status, outcome.code)) {
       setAvailability({ status: "closed" });
       setMessages(current => current.filter(message => message.id !== userMessage.id));
@@ -233,7 +246,7 @@ export default function WorkshopChat({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy || sending.current || !restored || exhausted || closed) return;
+    if (busy || coolingDown || sending.current || !restored || exhausted || closed) return;
     const check = checkQuestion(draft);
     if (!check.ok) {
       setFieldError(check.message);
@@ -246,7 +259,7 @@ export default function WorkshopChat({
   }
 
   function retry() {
-    if (busy || sending.current || !restored || exhausted || closed) return;
+    if (busy || coolingDown || sending.current || !restored || exhausted || closed) return;
     const pending = lastRequest.current;
     if (!pending) return;
     setBanner({ tone: "notice", text: "Повторяем запрос…", retry: false });
@@ -282,8 +295,8 @@ export default function WorkshopChat({
         <div id="workshop-body" className="workshop-body">
           {visibleBanner.text && (
             <div className={`workshop-banner workshop-banner-${visibleBanner.tone}`} role={visibleBanner.tone === "error" ? "alert" : "status"}>
-              <span>{visibleBanner.text}</span>
-              {visibleBanner.retry && <button type="button" className="workshop-inline-action" onClick={retry} disabled={busy}>Повторить</button>}
+              <span>{coolingDown && !closed ? "Мастерская занята. Кнопка повтора станет доступна после паузы." : visibleBanner.text}</span>
+              {visibleBanner.retry && <button type="button" className="workshop-inline-action" onClick={retry} disabled={busy || coolingDown || exhausted}>Повторить</button>}
             </div>
           )}
 
@@ -297,8 +310,8 @@ export default function WorkshopChat({
           {!closed && !messages.length && !busy && (
             <div className="workshop-suggestions" aria-label="Рекомендованные вопросы">
               {questions.map(question => (
-                <button type="button" key={question} className="workshop-chip" disabled={!restored || exhausted} onClick={() => {
-                  if(sending.current||!restored||exhausted||closed)return;
+                <button type="button" key={question} className="workshop-chip" disabled={coolingDown || !restored || exhausted} onClick={() => {
+                  if(coolingDown||sending.current||!restored||exhausted||closed)return;
                   const requestId = crypto.randomUUID();
                   lastRequest.current = { fingerprint: question, requestId };
                   void ask(question, requestId);
@@ -350,11 +363,11 @@ export default function WorkshopChat({
                       setDraft(event.target.value);
                       if (fieldError) setFieldError("");
                     }} aria-invalid={Boolean(fieldError)} aria-describedby={fieldError ? "workshop-field-error" : undefined} />
-                  <button type="submit" className="pill primary small" disabled={busy || !restored || exhausted || !draft.trim()}>Спросить</button>
+                  <button type="submit" className="pill primary small" disabled={busy || coolingDown || !restored || exhausted || !draft.trim()}>Спросить</button>
                 </div>
                 {fieldError && <p className="workshop-field-error" id="workshop-field-error" role="alert">{fieldError}</p>}
               </form>
-              {messages.length > 0 && <button type="button" className="workshop-inline-action" onClick={resetConversation} disabled={busy || !restored}>Новый диалог</button>}
+              {messages.length > 0 && <button type="button" className="workshop-inline-action" onClick={resetConversation} disabled={busy || coolingDown || !restored}>Новый диалог</button>}
             </>
           )}
 
