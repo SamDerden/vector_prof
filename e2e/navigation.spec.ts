@@ -128,3 +128,69 @@ test("NAV-06: все задания доступны, второе сохран�
   await expect.poll(()=>routes.get("prof_001")?.saved).toEqual([]);
   await expect(saved).toHaveCount(0);
 });
+
+
+test("WORKSHOP: delayed history, transient error and idempotent retry preserve the original dialog",async({page,baseURL})=>{
+  // Synthetic intercepted responses only. This is not a real Gateway acceptance.
+  const id="a1234567-1234-4234-8234-123456789012";
+  const oldQuestion="Чем занимается специалист?",oldAnswer="Синтетический сохранённый ответ.";
+  const nextQuestion="Какие навыки мне пригодятся?",nextAnswer="Синтетический ответ на продолжение.";
+  let releaseList!:()=>void;
+  const listGate=new Promise<void>(resolve=>{releaseList=resolve;});
+  let listRequests=0,historyRequests=0;
+  const sent:Array<{conversation_id:string;request_id:string;question:string}>=[];
+  await page.route("**/api/profession-assistant/**",async route=>{
+    const req=route.request(),url=new URL(req.url());
+    const json=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
+    if(url.pathname.endsWith("/conversations")){
+      if(url.searchParams.has("profession_id"))return json({quota:{profession_limit:3,profession_remaining:2,daily_limit:null,daily_remaining:null}});
+      if(url.searchParams.has("conversation_id")){
+        historyRequests++;
+        if(historyRequests===1)return json({error:"temporary_error"},503);
+        return json({data:[{question:oldQuestion,answer:oldAnswer,status:"success",sources:[{id:"prof_001",title:"Каталог Вектора"}],created_at:"2026-12-15T00:00:00Z"}]});
+      }
+      listRequests++;
+      await listGate;
+      return json({data:[{id,profession_id:"prof_001"}]});
+    }
+    if(url.pathname.endsWith("/message")&&req.method()==="POST"){
+      sent.push(req.postDataJSON());
+      if(sent.length===1)return json({error:"assistant_provider_unavailable"},502);
+      return json({conversation_id:id,status:"success",answer:nextAnswer,sources:[{id:"prof_001",title:"Каталог Вектора"}],source_type:"internal",replayed:true});
+    }
+    return route.abort();
+  });
+  try {
+    await fixture(page,baseURL!,10);
+    const workshop=page.locator(".workshop");
+    const box=workshop.getByRole("textbox",{name:"Твой вопрос"});
+    await expect.poll(()=>listRequests).toBeGreaterThan(0);
+    await expect(box).toBeDisabled();
+    await expect(workshop.getByRole("button",{name:"Спросить",exact:true})).toBeDisabled();
+    expect(sent).toHaveLength(0);
+    releaseList();
+    const retryHistory=workshop.getByRole("button",{name:"Повторить загрузку"});
+    await expect(retryHistory).toBeVisible();
+    await expect(box).toBeDisabled();
+    await retryHistory.click();
+    await expect(workshop.getByText(oldAnswer,{exact:true})).toBeVisible();
+    await expect(box).toBeEnabled();
+    await box.fill(nextQuestion);
+    await workshop.getByRole("button",{name:"Спросить",exact:true}).click();
+    await expect(workshop.getByRole("button",{name:"Повторить",exact:true})).toBeVisible();
+    await workshop.getByRole("button",{name:"Повторить",exact:true}).click();
+    await expect(workshop.getByText(nextAnswer,{exact:true})).toBeVisible();
+    expect(sent).toHaveLength(2);
+    expect(sent[0].conversation_id).toBe(id);
+    expect(sent[1]).toEqual(sent[0]);
+    await expect(workshop.locator(".workshop-message-user").filter({hasText:nextQuestion})).toHaveCount(1);
+    await expect(workshop.getByText(oldAnswer,{exact:true})).toBeVisible();
+    await expect(workshop.locator(".workshop-sources").last()).toContainText("Каталог Вектора");
+    for(const width of [1440,768,390,320]){
+      await page.setViewportSize({width,height:900});
+      await expect(workshop.getByText(nextAnswer,{exact:true})).toBeVisible();
+      const bounds=await workshop.evaluate(el=>({width:el.getBoundingClientRect().width,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth}));
+      expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.clientWidth+1);
+    }
+  }finally{releaseList();}
+});
