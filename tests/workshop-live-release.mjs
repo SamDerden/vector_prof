@@ -25,11 +25,16 @@ async function context(grade,studentId){
 }
 const global=await playwrightRequest.newContext({baseURL:origin,timeout:15000,maxRedirects:0});
 let browser;
-try{
+async function requireExpectedRevision(stage){
  const health=await global.get("/api/health"), h=await decode(health);
- report.health={http:health.status(),revision:safeCode(h?.revision),database:safeCode(h?.database),aiConfigured:h?.aiConfigured===true};
- assert.ok(health.ok()&&h?.database==="connected"&&h?.aiConfigured===true);
- assert.equal(h.revision,approval.revision,"Unexpected production revision; no workshop requests sent");
+ const checkpoint={stage,http:health.status(),revision:safeCode(h?.revision),database:safeCode(h?.database),aiConfigured:h?.aiConfigured===true};
+ (report.revisionChecks??=[]).push(checkpoint);
+ if(stage==="start")report.health=checkpoint;
+ assert.ok(health.ok()&&h?.database==="connected"&&h?.aiConfigured===true,`Unhealthy production at ${stage}`);
+ assert.equal(h.revision,approval.revision,`Production revision changed at ${stage}; no further workshop requests`);
+}
+try{
+ await requireExpectedRevision("start");
  const catalog=await global.get("/api/professions"), c=await decode(catalog);
  assert.ok(catalog.ok()&&Array.isArray(c?.data),"Catalog unavailable");
  const patterns=[/^биотехнолог$/iu,/программист|разработчик/iu,/инженер/iu,/архитектор/iu,/дизайнер|художник/iu];
@@ -56,6 +61,7 @@ try{
    const owned=new Set();
    try {
    for(const [question,expected] of group.questions){
+    await requireExpectedRevision(`api-${report.api.length+1}`);
     const reqId=randomUUID(), started=Date.now();
     if(!conversation)owned.add(reqId);
     const res=await ctx.post("/api/profession-assistant/message",{data:{profession_id:prof.profession_id,session_id:session,request_id:reqId,conversation_id:conversation,question}});
@@ -83,12 +89,14 @@ try{
  }
  assert.equal(report.api.length,15,"15 sequential checks required");
  assert.ok(report.api.every(x=>x.pass),"One or more API cases failed");
+ await requireExpectedRevision("before-browser");
  browser=await chromium.launch();
  const ctx=await browser.newContext({viewport:{width:1440,height:900}});
  await ctx.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
  const page=await ctx.newPage();
  report.browser={turns:[],desktop:false,mobile:false,history:false,verified:false};
- let browserSession=null;const browserOwned=new Set();
+ let browserSession=null, browserConversation=null;
+ const browserOwned=new Set();
  try{
   await page.goto(origin+"/",{waitUntil:"domcontentloaded",timeout:30000});
   await page.getByRole("button",{name:/Демо-версия/}).click({timeout:20000});
@@ -118,6 +126,7 @@ try{
   await workshop.getByRole("textbox",{name:"Твой вопрос"}).waitFor({timeout:15000});
   for(const [i,question] of ["Чем занимается специалист?","Какие навыки мне пригодятся?"].entries()){
    if(i===1)await page.setViewportSize({width:390,height:844});
+   await requireExpectedRevision(`browser-turn-${i+1}`);
    const box=workshop.getByRole("textbox",{name:"Твой вопрос"});
    await box.fill(question);
    const pending=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/profession-assistant/message"&&r.request().method()==="POST",{timeout:65000});
@@ -127,12 +136,20 @@ try{
    if(!sent?.conversation_id&&typeof sent?.request_id==="string")browserOwned.add(sent.request_id);
    if(reply.ok()&&typeof j?.conversation_id==="string")browserOwned.add(j.conversation_id);
    assert.ok(reply.ok()&&j?.status==="success"&&j?.source_type==="internal"&&j.sources?.length>0&&typeof j.answer==="string"&&j.answer.trim().length>0,"Live browser response");
+   assert.ok(typeof j.conversation_id==="string","Saved browser conversation required");
+   if(i===0)browserConversation=j.conversation_id;
+   else{
+    assert.equal(sent?.conversation_id,browserConversation,"Follow-up must send the original conversation ID");
+    assert.equal(j.conversation_id,browserConversation,"Follow-up must stay in the original conversation");
+   }
    const displayed=workshop.locator(".workshop-message-assistant").last();
    await displayed.waitFor({timeout:15000});
    assert.ok((await displayed.innerText()).replace(/\s+/g," ").includes(j.answer.replace(/\s+/g," ")),"Actual response rendered");
    const hist=await ctx.request.get(origin+"/api/profession-assistant/conversations?conversation_id="+encodeURIComponent(j.conversation_id),{headers:headers(session),timeout:15000});
    const data=await decode(hist);
-   report.browser.history=hist.ok()&&Array.isArray(data?.data)&&data.data.length>=i+1;
+   const saved=hist.ok()&&Array.isArray(data?.data)&&data.data.some(x=>x.question===question&&x.answer===j.answer);
+   assert.ok(saved,"The exact browser question and answer must persist");
+   report.browser.history=i===0?saved:report.browser.history&&saved;
    report.browser.turns.push({http:reply.status(),status:j.status,characters:j.answer.length,digest:hash(j.answer),sources:j.sources.length});
    if(i===0)report.browser.desktop=true;else report.browser.mobile=true;
    // Screenshot only the static page shell with live answer text covered to avoid publishing generated content.
@@ -147,6 +164,7 @@ try{
   }catch{report.cleanup=false;}
   await ctx.close();
  }
+ await requireExpectedRevision("finish");
  report.complete=report.api.every(x=>x.pass)&&report.browser.verified&&report.cleanup;
 }finally{await global.dispose();if(browser)await browser.close();await save();console.log(JSON.stringify(report))}
 assert.ok(report.complete,"Workshop acceptance incomplete");
