@@ -188,3 +188,17 @@ test("approved catalog can contain several distinct steps for one profession wit
   // No synthetic or candidate record becomes visible in the actual catalog.
   assert.equal(selfGuidedCatalog().byId.has("step_998"),false);
 });
+
+test("AN-05 accepts transported CRLF but rejects other changes to the reviewed bytes and candidate flags", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { applyAn05ReviewPatch } = await import("../lib/an05-self-guided.ts");
+  const dir = new URL("../../docs/source/an05/iteration-5.1/", import.meta.url);
+  const lf = readFileSync(new URL("candidate-overlay.json", dir), "utf8").replace(/\r\n/g, "\n");
+  const patch = readFileSync(new URL("reviewed-patch.json", dir), "utf8");
+  const crlf = lf.replace(/\n/g, "\r\n");
+  const reviewed = applyAn05ReviewPatch(lf, patch);
+  assert.equal(applyAn05ReviewPatch(crlf, patch), reviewed);
+  assert.throws(() => applyAn05ReviewPatch(crlf + " ", patch), /Invalid AN-05 review patch/);
+  assert.throws(() => applyAn05ReviewPatch(lf.replace("\n", "\r"), patch), /Invalid AN-05 review patch/);
+  assert.throws(() => applyAn05ReviewPatch(crlf.replace('"publication_allowed": false', '"publication_allowed": true'), patch), /Invalid AN-05 review patch/);
+});

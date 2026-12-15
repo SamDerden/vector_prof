@@ -147,7 +147,22 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   assert.equal((await q('SELECT * FROM assistant_request_leases')).rowCount,0);
   assert.equal((await q('SELECT used FROM assistant_profession_usage WHERE session_id=$1 AND profession_id=$2',[session,profession])).rows[0].used,3,'provider failure refunded; OOD counts');
   const quotaRequest=req(undefined,{method:'GET',url:`http://localhost/api/profession-assistant/conversations?profession_id=${profession}`});
+  // An unsuccessful generation reserves a conversation before calling the
+  // provider. Empty, expired and foreign rows must never mask the last reply.
+  const newer = randomUUID(), foreignDialog = randomUUID();
+  await q(`INSERT INTO assistant_conversations(id,account_id,profession_id,session_id,updated_at)
+    VALUES ($1,$2,$3,$4,now()+interval '1 minute'), ($5,$6,$3,$7,now()+interval '2 minutes')`,
+    [newer,account,profession,session,foreignDialog,other,foreign]);
+  await q(`INSERT INTO assistant_messages(conversation_id,request_id,question,answer,status,created_at)
+    VALUES ($1,gen_random_uuid(),'old','old','success',now()-interval '31 days'),
+           ($2,gen_random_uuid(),'other','other','success',now())`,[newer,foreignDialog]);
   const quotaResponse=await assistantHistory(quotaRequest);assert.equal(quotaResponse.status,200);
+  assert.equal((await quotaResponse.clone().json()).latest_conversation_id,searchBody.request_id);
+  const recent = await assistantHistory(req(undefined,{method:'GET',url:'http://localhost/api/profession-assistant/conversations'}));
+  const recentIds = (await recent.json()).data.map((r:{id:string})=>r.id);
+  assert.equal(recentIds[0],searchBody.request_id);
+  assert.ok(!recentIds.includes(newer) && !recentIds.includes(foreignDialog));
+  await q('DELETE FROM assistant_conversations WHERE id IN ($1,$2)', [newer,foreignDialog]);
   assert.deepEqual((await quotaResponse.json()).quota,{profession_limit:15,profession_remaining:12,daily_limit:60,daily_remaining:57});
   // Crash fixture: a charged reservation survives process death, with no message.
   const day=String((await q("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day);
@@ -200,6 +215,19 @@ test('PM features: migrations, owner isolation, retries, quotas, provider errors
   assert.equal((await feedback(req(fb))).status,201);assert.equal((await feedback(req(fb))).status,200);assert.equal((await q('SELECT * FROM feedback')).rowCount,1);
   assert.equal((await feedback(req({...fb,request_id:randomUUID(),clarity:6}))).status,422);
   assert.equal((await feedback(req({...fb,request_id:randomUUID(),route_id:badRoute}))).status,404);
+  // Persist the selected source on the same connection as the submitted answers.
+  const {POST:submit}=await import('../app/api/diagnostic/submit/route.ts');
+  const {questionnaireForGrade}=await import('../lib/catalog-data.ts');
+  await q("UPDATE sessions SET session_mode='own' WHERE id=$1",[session]);
+  await q("UPDATE profiles SET school_grade=9 WHERE session_id=$1",[session]);
+  const form=questionnaireForGrade(9)!;
+  const question=form.blocks[0].questions[0];
+  const submitted=await submit(req({answers:[{questionId:question.id,answer:question.options![0],questionnaire:"untrusted"}]}, {url:"http://localhost/api/diagnostic/submit"}));
+  assert.ok(submitted.ok, "the owner can submit diagnostic answers");
+  const savedId=(await submitted.json()).diagnosticId;
+  await q("UPDATE profiles SET school_grade=10 WHERE session_id=$1",[session]);
+  const storedSource=await q("SELECT questionnaire FROM diagnostic_answers WHERE diagnostic_id=$1",[savedId]);
+  assert.deepEqual(storedSource.rows,[{questionnaire:form.questionnaire_name}]);
   const settings=["ASSISTANT_ACCESS_SCOPE","ASSISTANT_GUARD_APPROVED","ASSISTANT_OOD_MODE","ASSISTANT_EXTERNAL_SEARCH"].map(k=>[k,process.env[k]] as const);
   Object.assign(process.env,{ASSISTANT_ACCESS_SCOPE:"showcase",ASSISTANT_GUARD_APPROVED:"true",ASSISTANT_OOD_MODE:"rules",ASSISTANT_EXTERNAL_SEARCH:"false"});
   try {

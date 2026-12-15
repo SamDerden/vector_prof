@@ -19,6 +19,8 @@ const ERROR_CODES = new Set([
   "attempts_exhausted",
   "input_unavailable",
   "input_mismatch",
+  "refresh_no_llm",
+  "refresh_superseded",
 ]);
 
 export const RETRYABLE_ERROR_CODES = new Set(["pipeline_failed"]);
@@ -159,6 +161,7 @@ LIMIT 1`;
 
 export type GenerationInputSnapshot = {
   schemaVersion: 1;
+  refreshRecommendationId?: string;
   schoolGrade: number;
   municipality: string;
   trackType: string;
@@ -227,6 +230,7 @@ function stamp(value: unknown): string {
 }
 
 export function generationInputHash(input: {
+  refreshRecommendationId?: string;
   schoolGrade: number;
   municipality: string;
   trackType: string;
@@ -249,6 +253,7 @@ export function generationInputHash(input: {
     .map((item) => ({ questionId: item.questionId, answer: item.answer }))
     .sort((left, right) => left.questionId.localeCompare(right.questionId));
   return digest({
+    ...(input.refreshRecommendationId ? { refreshRecommendationId: input.refreshRecommendationId } : {}),
     schoolGrade: input.schoolGrade,
     municipality: input.municipality,
     trackType: input.trackType,
@@ -291,6 +296,7 @@ function decideExisting(job: GenerationJob, inputHash: string): ClaimResult {
 
 export function parseGenerationSnapshot(value: unknown): GenerationInputSnapshot | null {
   if (!isRecord(value) || value.schemaVersion !== INPUT_SCHEMA_VERSION) return null;
+  if (value.refreshRecommendationId !== undefined && (typeof value.refreshRecommendationId !== "string" || !UUID_PATTERN.test(value.refreshRecommendationId))) return null;
   if (typeof value.schoolGrade !== "number" || !Number.isFinite(value.schoolGrade)) return null;
   if (typeof value.municipality !== "string" || typeof value.trackType !== "string") return null;
   if (typeof value.diagnosticId !== "string" || typeof value.diagnosticSubmittedAt !== "string") return null;
@@ -485,6 +491,20 @@ export async function enqueueGenerationJob(
       await client.query("COMMIT");
       const job = mapJob(current.rows[0]);
       return job ? decideExisting(job, input.inputHash) : { kind: "unavailable" };
+    }
+    if (input.snapshot.refreshRecommendationId) {
+      const currentSource = await client.query(
+        "SELECT r.id,r.generation_mode,p.school_grade FROM recommendations r JOIN profiles p ON p.session_id=r.session_id WHERE r.session_id = $1 ORDER BY r.created_at DESC,r.id DESC LIMIT 1",
+        [input.sessionId]);
+      const active = await client.query(
+        "SELECT id FROM generation_jobs WHERE session_id = $1 AND status IN ('pending','running') LIMIT 1",
+        [input.sessionId]);
+      if (currentSource.rows[0]?.id !== input.snapshot.refreshRecommendationId ||
+          currentSource.rows[0]?.generation_mode !== "retrieval_only" ||
+          currentSource.rows[0]?.school_grade !== input.snapshot.schoolGrade || active.rows.length) {
+        await client.query("COMMIT");
+        return { kind: "unavailable" };
+      }
     }
     const capacity = await client.query("SELECT count(*)::int AS waiting FROM generation_jobs WHERE status = 'pending'");
     if (Number(capacity.rows[0]?.waiting ?? 0) >= generationCapacity().queueLimit) {

@@ -72,7 +72,7 @@
 | GET | `/api/account` | cookie аккаунта | — | `user`, `sessions`, `profile`, `limits` | 200 | `backend/app/api/account/route.ts` | `lib/auth-api.ts` `fetchAccount` |
 | DELETE | `/api/account` | cookie аккаунта + CSRF | JSON: `password` | `{ status: deleted }` | 200 | `backend/app/api/account/route.ts` | `lib/auth-api.ts` `deleteAccount` |
 | POST | `/api/feedback` | `X-Session-ID`; proof при флаге | JSON: четыре оценки, `request_id` | `{ status: saved, replayed }` | 201 или 200 | `backend/app/api/feedback/route.ts` | `app/RouteActions.tsx` |
-| GET | `/api/profession-assistant/conversations` | cookie аккаунта либо подтверждённая анонимная сессия | query `conversation_id` или `profession_id` для квоты | `{ data }` или `{ quota }` | 200 | `backend/app/api/profession-assistant/conversations/route.ts` | `app/WorkshopChat.tsx`, `lib/workshop.ts` |
+| GET | `/api/profession-assistant/conversations` | cookie аккаунта либо подтверждённая анонимная сессия | query `conversation_id` или `profession_id` для квоты | `{ data }` или `{ quota, latest_conversation_id }` | 200 | `backend/app/api/profession-assistant/conversations/route.ts` | `app/WorkshopChat.tsx`, `lib/workshop.ts` |
 | DELETE | `/api/profession-assistant/conversations` | cookie аккаунта + CSRF | query `conversation_id` обязателен | пустое тело | 204 | `backend/app/api/profession-assistant/conversations/route.ts` | вызова из `app/` и `lib/` нет |
 | POST | `/api/profession-assistant/message` | cookie аккаунта + CSRF | JSON: `profession_id`, `session_id`, `request_id`, `question` | `conversation_id`, `status`, `answer`, `sources`, `source_type` | 200 | `backend/app/api/profession-assistant/message/route.ts` | вызова из `app/` и `lib/` нет |
 | GET | `/api/route/export/pdf` | cookie аккаунта | query `route_id` обязателен, `version` необязателен | байты PDF | 200 | `backend/app/api/route/export/pdf/route.ts` | `app/RouteActions.tsx` |
@@ -471,7 +471,7 @@ PDF собирается на сервере из уже сохранённых 
 
 `status` также бывает `out_of_domain`, `needs_clarification`, `insufficient_data`. Провайдер не ответил: `502 assistant_provider_unavailable`. Нет квот в окружении: `503 assistant_policy_not_configured`. Лимит: `429`.
 
-`GET /api/profession-assistant/conversations` — до 50 диалогов. С `conversation_id` — до 100 сообщений. `DELETE` с этим query и CSRF: `204`. Без id у DELETE: `400 conversation_id_required`.
+`GET /api/profession-assistant/conversations` возвращает до 50 непустых диалогов в пределах срока хранения. С `profession_id` сервер возвращает квоту и `latest_conversation_id` для указанной профессии. Учитываются только доступные владельцу сообщения в пределах срока хранения, даже если у аккаунта больше 50 диалогов. Если переписки нет, поле равно `null`. При передаче UUID сервер сначала находит соответствующий `prof_…`. С `conversation_id` возвращаются до 100 сообщений. `DELETE` с этим query и CSRF: `204`. Без id у DELETE: `400 conversation_id_required`.
 
 ## Запланированные маршруты, которых в коде нет
 

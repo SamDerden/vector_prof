@@ -4,23 +4,33 @@ import { chromium } from "playwright";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 const origin="https://vector-app.up.railway.app";
-if(process.env.VECTOR_CONFIRM_LIVE_AI!=="true")throw Error("Explicit authorization required");
+if(process.env.VECTOR_CONFIRM_LIVE_AI!=="true"||process.env.VECTOR_GATEWAY_BUDGET_CONFIRMED!=="true")throw Error("Explicit live-test and Gateway budget authorization required");
+const expectedRevision=process.env.VECTOR_EXPECTED_RELEASE_SHA??"";
+assert.match(expectedRevision,/^[a-f0-9]{40}$/,"Exact deployed Backend SHA required");
+const acceptanceScope=process.env.VECTOR_ACCEPTANCE_SCOPE??"diagnostics";
+assert.ok(["diagnostics","full"].includes(acceptanceScope),"Unknown acceptance scope");
 const students=JSON.parse(await readFile(new URL("../backend/data/mock_students_data.json",import.meta.url),"utf8"));
 assert.ok(Array.isArray(students)&&students.length===15);
 const out="test-results/p0-live-ai";
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch();
 const rows=[];
-const report={origin,workflowSha:process.env.GITHUB_SHA??null,health:null,rows,workshop:null,complete:false};
+const report={origin,workflowSha:process.env.GITHUB_SHA??null,expectedRevision,acceptanceScope,health:null,healthAfter:null,rows,workshop:null,complete:false};
 let stop=false;
 const safeCode=x=>typeof x==="string"&&/^[a-zA-Z0-9_.-]{1,80}$/.test(x)?x:null;
-try{
- const health=await fetch(origin+"/api/health",{redirect:"error",signal:AbortSignal.timeout(15000)});
+async function checkRevision(){
+ const health=await fetch(origin+"/api/health",{redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)});
  const h=await health.json();
- report.health={status:health.status,revision:safeCode(h.revision),database:safeCode(h.database),aiConfigured:h.aiConfigured===true,worker:safeCode(h.readiness?.generationWorker)};
- assert.ok(health.ok&&h.database==="connected"&&h.aiConfigured===true,"Production AI configuration or database unavailable");
+ const snapshot={status:health.status,revision:safeCode(h.revision),database:safeCode(h.database),aiConfigured:h.aiConfigured===true,worker:safeCode(h.readiness?.generationWorker)};
+ assert.ok(health.ok&&snapshot.database==="connected"&&snapshot.aiConfigured&&snapshot.worker==="external-process","Production AI configuration, database or external worker not ready");
+ assert.equal(snapshot.revision,expectedRevision,"Backend deployment changed or is not the expected release");
+ return snapshot;
+}
+try{
+ report.health=await checkRevision();
  for(const [index,student] of students.entries()){
   if(stop)break;
+  await checkRevision();
   const row={demo:index+1,grade:student.grade,status:"started",generation:null,history:null};
   rows.push(row);
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
@@ -58,8 +68,26 @@ try{
     const saved=await read.json().catch(()=>null);
     row.saved=read.ok()&&saved?.recommendationId===body?.recommendationId&&saved?.generation?.mode===g?.mode;
    }
-   row.status=g?.mode==="llm"&&d?.responses>0&&!d?.cacheHit&&row.saved?"live_llm":g?.mode==="llm"&&d?.cacheHit?"cached_llm":g?.mode==="retrieval_only"&&d?.fallbackReason==="low_signal"?"expected_low_signal":"not_verified";
-   if(student.grade>=9&&!report.workshop){
+   phase="restore";
+   if(row.saved&&session){
+    const heading=page.getByRole("heading",{name:student.grade<=5?"Тебе интересно многое!":"Мой профиль интересов"});
+    await heading.waitFor({timeout:20000});
+    await page.reload({waitUntil:"domcontentloaded"});
+    await heading.waitFor({timeout:30000});
+    const restored=await context.request.get(origin+"/api/session",{headers:{"X-Session-ID":session},timeout:15000});
+    const state=await restored.json().catch(()=>null);
+    row.restored=restored.ok()&&state?.recommendation?.recommendationId===body?.recommendationId&&state?.recommendation?.generation?.mode===g?.mode;
+   }
+   const outcome=safeCode(body?.recommendationStatus);
+   const hypotheses=Array.isArray(body?.hypotheses)?body.hypotheses:[];
+   const ids=hypotheses.map(h=>safeCode(h?.catalogProfessionId??h?.professionId));
+   const interestCount=Array.isArray(body?.interestTags)?body.interestTags.length:0;
+   const validIds=ids.every(Boolean)&&new Set(ids).size===ids.length;
+   const positive=student.grade<=5?interestCount>0&&interestCount<=3&&ids.length===0:validIds&&ids.length>0&&ids.length<=5;
+   row.matching={outcome,hypothesisIds:ids,mainCount:Math.min(3,ids.length),alternativeCount:Math.max(0,ids.length-3),interestCount,validIds};
+   const explicitEmpty=(outcome==="low_signal"||outcome==="no_match")&&ids.length===0&&interestCount===0;
+   row.status=g?.mode==="llm"&&d?.responses>0&&!d?.cacheHit&&outcome==="ok"&&positive&&row.saved&&row.restored?"live_llm":g?.mode==="llm"&&d?.cacheHit?"cached_llm":g?.mode==="retrieval_only"&&d?.fallbackReason==="low_signal"&&outcome==="low_signal"&&explicitEmpty&&row.saved&&row.restored?"expected_low_signal":"not_verified";
+   if(acceptanceScope==="full"&&student.grade>=9&&!report.workshop){
     phase="workshop";
     try{
      await page.getByRole("heading",{name:"Мой профиль интересов"}).waitFor({timeout:15000});
@@ -96,7 +124,8 @@ try{
   finally{await context.close();await writeFile(out+"/report.json",JSON.stringify(report,null,2));}
   if(!stop)await new Promise(r=>setTimeout(r,4000));
  }
+ report.healthAfter=await checkRevision();
  report.complete=rows.length===15;
 }finally{await browser.close();await writeFile(out+"/report.json",JSON.stringify(report,null,2));}
 console.log(JSON.stringify(report));
-assert.ok(report.complete&&rows.every(r=>["live_llm","expected_low_signal"].includes(r.status))&&report.workshop?.verified,"Live AI acceptance not complete; inspect sanitized report and screenshots");
+assert.ok(report.complete&&rows.every(r=>["live_llm","expected_low_signal"].includes(r.status))&&(acceptanceScope==="diagnostics"||report.workshop?.verified),"Live AI acceptance not complete; inspect sanitized report and screenshots");

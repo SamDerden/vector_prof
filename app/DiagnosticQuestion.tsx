@@ -16,6 +16,7 @@ type Props = {
   index: number;
   count: number;
   grade: number;
+  provisional: boolean;
   selected: string[];
   onChoose: (value: string) => void;
   onText: (value: string) => void;
@@ -23,7 +24,7 @@ type Props = {
   onNext: () => void;
 };
 
-export default function DiagnosticQuestion({ question, index, count, grade, selected, onChoose, onText, onBack, onNext }: Props) {
+export default function DiagnosticQuestion({ question, index, count, grade, provisional, selected, onChoose, onText, onBack, onNext }: Props) {
   const text = question.text.replace(/\s*\([^)]*(?:выбрать|вариант|ответ)[^)]*\)\s*$/i, "").trim();
   const guide = index % 2 === 0 ? support : focus;
   const final = index + 1 === count;
@@ -31,6 +32,7 @@ export default function DiagnosticQuestion({ question, index, count, grade, sele
     <section className="demo-quiz-screen diagnostic-panel" aria-labelledby="diagnostic-question">
       <header className="question-header">
         <div>
+          {provisional && <p className="muted">Временная анкета об интересах</p>}
           <div className="question-progress">
             <span>Вопрос {index + 1} из {count}</span>
             <progress aria-label="Прогресс анкеты" value={index + 1} max={count} />

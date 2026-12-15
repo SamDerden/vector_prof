@@ -51,6 +51,17 @@ test("bilet questionnaires cover grades 1-11", () => {
   assert.ok(questionnaireForGrade(11)?.questionnaire_name.includes("11"));
 });
 
+test("an approved questionnaire can replace the provisional one for grade 5 alone", () => {
+  const temporary = questionnaireForGrade(5);
+  assert.ok(temporary?.provisional);
+  const approved = { ...temporary, school_grades: [5], provisional: false };
+  const questionnaires = [...getBiletQuestionnaires(), approved];
+  assert.equal(questionnaireForGrade(4, questionnaires), temporary);
+  assert.equal(questionnaireForGrade(5, questionnaires), approved);
+  assert.equal(questionnaireForGrade(6, questionnaires), questionnaireForGrade(6));
+  assert.throws(() => questionnaireForGrade(5, [...questionnaires, approved]), /Multiple approved questionnaires/);
+});
+
 test("mock students file has 15 records with answers", () => {
   const students = getMockStudents();
   assert.equal(students.length, 15);
@@ -248,4 +259,23 @@ test("AI JSON parser accepts fenced responses and default trialIds", () => {
 \`\`\``);
   assert.equal(parsed.trialIds.length, 0);
   assert.equal(parsed.hypotheses[0].title, "Аналитик данных");
+});
+
+test("versioned forms must be unambiguous and fit the diagnostic API limits", async () => {
+  const { validateQuestionnaireSources } = await import("../lib/catalog-data.ts");
+  const original = questionnaireForGrade(5);
+  assert.ok(original);
+  const replacement = { ...original, school_grades: [5], provisional: false, questionnaire_name: "test-grade-five" };
+  const existing = getBiletQuestionnaires();
+  const forms = [...existing, replacement];
+  validateQuestionnaireSources(forms);
+  assert.equal(questionnaireForGrade(5, forms), replacement);
+  assert.equal(questionnaireForGrade(4, forms), original);
+  assert.throws(() => validateQuestionnaireSources([...existing, { ...replacement, questionnaire_name: original.questionnaire_name }]), /duplicate questionnaire name/);
+  assert.throws(() => validateQuestionnaireSources([...forms, { ...replacement, questionnaire_name: "second" }]), /duplicate approved/);
+  assert.throws(() => validateQuestionnaireSources([{ ...replacement, blocks: [] }]), /length/);
+  const block = original.blocks[0], q = block.questions[0];
+  assert.throws(() => validateQuestionnaireSources([{ ...replacement, blocks: [{ ...block, questions: [q, q] }] }]), /duplicate question ID/);
+  const repeated = { ...q, options: ["a", " a "] };
+  assert.throws(() => validateQuestionnaireSources([{ ...replacement, blocks: [{ ...block, questions: [repeated] }] }]), /answer options/);
 });

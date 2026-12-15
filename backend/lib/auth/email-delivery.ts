@@ -291,8 +291,18 @@ export async function smtpExchange(socket: SmtpSocket, plan: Extract<EmailPlan, 
   );
   const reportBody = reportDataPayload(message);
   const text = (message.text ?? message.code).replace(/\r?\n/g, "\r\n").replace(/^\./gm, "..");
-  const payload = reportBody ?? `Content-Type: text/plain; charset=utf-8\r\n\r\n${text}`;
-  socket.write(`Subject: ${headerValue(subject)}\r\n${payload}\r\n.\r\n`);
+  const payload = reportBody ?? `MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n${text}`;
+  // RFC message identity and envelope/header alignment. The validated mailbox is
+  // used in both MAIL FROM and From; never derive sender from user text.
+  const senderDomain = plan.from.slice(plan.from.lastIndexOf("@") + 1);
+  const headers = [
+    `From: <${plan.from}>`,
+    `To: <${message.to}>`,
+    `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
+    `Message-ID: <${randomBytes(16).toString("hex")}@${senderDomain}>`,
+    `Subject: ${headerValue(subject)}`,
+  ].join("\r\n");
+  socket.write(`${headers}\r\n${payload}\r\n.\r\n`);
   await expect((line) => line.startsWith("250"));
   socket.write("QUIT\r\n");
 }

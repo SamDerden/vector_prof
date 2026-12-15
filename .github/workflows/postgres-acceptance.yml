@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
         env:
           POSTGRES_DB: vector_prof_clean_20261125
           POSTGRES_USER: generation_stand
@@ -77,7 +77,7 @@ jobs:
           set -o pipefail
           mkdir -p /tmp/vector-pg-results
           failed=0
-          for name in account-auth-pg account-delete-catalog bvb-import report-email-pg freeze-profession-sync self-guided-steps; do
+          for name in account-auth-pg account-delete-catalog bvb-import report-email-pg freeze-profession-sync clean-stand self-guided-steps; do
             timeout --kill-after=5s 90s node --experimental-strip-types --import ./tests/register-app-alias.mjs --test --test-timeout=75000 "tests/${name}.integration.test.ts" 2>&1 | tee "/tmp/vector-pg-results/${name}.txt" || failed=1
             grep -q '^# skipped 0$' "/tmp/vector-pg-results/${name}.txt" || failed=1
           done

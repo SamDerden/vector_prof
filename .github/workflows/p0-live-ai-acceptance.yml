@@ -1,13 +1,26 @@
 name: P0 live AI acceptance (authorized synthetic)
 on:
-  pull_request:
-    types: [opened]
   workflow_dispatch:
     inputs:
       confirm_live:
-        description: 'Authorize sequential synthetic production diagnostics on the current Railway domain'
+        description: 'Authorize sequential synthetic production diagnostics'
         type: boolean
         default: false
+      gateway_budget_confirmed:
+        description: 'Gateway owner confirmed remaining budget and quota for this test (including verifier calls in full scope)'
+        type: boolean
+        default: false
+      expected_revision:
+        description: 'Exact 40-character deployed Backend SHA'
+        type: string
+        required: true
+      acceptance_scope:
+        description: 'Diagnostics only or additionally approved public workshop'
+        type: choice
+        options:
+          - diagnostics
+          - full
+        default: diagnostics
 permissions:
   contents: read
 concurrency:
@@ -15,7 +28,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   live:
-    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/vector-p0-ai-recovery-2026-12-14') || (github.event_name == 'workflow_dispatch' && inputs.confirm_live == true)
+    if: inputs.confirm_live == true && inputs.gateway_budget_confirmed == true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -25,10 +38,14 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - run: node --check tests/p0-live-ai-acceptance.mjs
       - run: npx playwright install --with-deps chromium
       - run: node tests/p0-live-ai-acceptance.mjs
         env:
           VECTOR_CONFIRM_LIVE_AI: 'true'
+          VECTOR_GATEWAY_BUDGET_CONFIRMED: 'true'
+          VECTOR_EXPECTED_RELEASE_SHA: ${{ inputs.expected_revision }}
+          VECTOR_ACCEPTANCE_SCOPE: ${{ inputs.acceptance_scope }}
       - uses: actions/upload-artifact@v6
         if: always()
         with:

@@ -27,6 +27,8 @@ import {
   isTransportFailure,
   inProgressBody,
   loadOwnedRecommendation,
+  parseGenerationSnapshot,
+  snapshotMatchesJob,
   readGenerationJob,
   type GenerationInputSnapshot,
   type GenerationJob,
@@ -294,6 +296,37 @@ export function freezeProfessionRows(professions: Array<{ profession_id: string;
   };
 }
 
+// Refresh only a session-owned recommendation with a verified frozen input.
+// Never re-submit diagnostic answers or reinterpret a historical import as an own questionnaire.
+async function enqueueSavedRefresh(input: {
+  sessionId: string; idempotencyKey?: string | null; queueEnabled?: boolean; deps: GenerateDeps;
+}, recommendationId: string): Promise<GenerateOutcome> {
+  const requestId = input.idempotencyKey;
+  if (!requestId || !input.queueEnabled) return { ok:false,status:409,error:"Refresh requires the generation queue",details:{code:"refresh_queue_required"} };
+  const source = await input.deps.query(
+    `SELECT j.input_snapshot, j.input_hash, r.generation_mode
+     FROM recommendations r JOIN generation_jobs j
+       ON j.id = r.generation_job_id AND j.session_id = r.session_id AND j.recommendation_id = r.id
+     WHERE r.session_id = $1 AND r.id = $2 AND j.status = 'completed'`,
+    [input.sessionId,recommendationId]);
+  const row=source.rows[0];
+  const snapshot=parseGenerationSnapshot(row?.input_snapshot);
+  if (!row || row.generation_mode!=="retrieval_only" || !snapshot || !snapshotMatchesJob(snapshot,String(row.input_hash)))
+    return {ok:false,status:409,error:"Saved diagnostic input is unavailable for refresh",details:{code:"refresh_input_unavailable"}};
+  const frozen={...snapshot,refreshRecommendationId:recommendationId};
+  const claim=await enqueueGenerationJob(input.deps.connect,input.deps.query,{
+    sessionId:input.sessionId,clientRequestId:requestId,inputHash:generationInputHash(frozen),snapshot:frozen});
+  if(claim.kind==="owned"||claim.kind==="in_progress")return {ok:true,status:202,body:inProgressBody(claim.job)};
+  if(claim.kind==="replay"){
+    const saved=await loadOwnedRecommendation(input.deps.query,claim.job.recommendationId??"",input.sessionId);
+    if(saved)return {ok:true,status:201,body:replayBody(saved,claim.job)};
+  }
+  if(claim.kind==="full")return {ok:false,status:429,error:"Generation queue is full",details:{code:"queue_full"}};
+  if(claim.kind==="conflict")return {ok:false,status:409,error:"Idempotency conflict",details:{code:"idempotency_conflict",jobStatus:"conflict"}};
+  if(claim.kind==="unavailable")return {ok:false,status:409,error:"Saved result changed or generation is already running",details:{code:"refresh_superseded"}};
+  return {ok:false,status:502,error:"Refresh failed; saved result retained",details:{jobStatus:"failed",errorCode:"refresh_no_llm"}};
+}
+
 export async function executeGenerate(input: {
   sessionId: string;
   body: unknown;
@@ -311,6 +344,7 @@ export async function executeGenerate(input: {
     };
   }
 
+  if (parsedBody.data.refreshRecommendationId) return enqueueSavedRefresh(input,parsedBody.data.refreshRecommendationId);
   const bvbMode = Boolean(parsedBody.data.importId);
   const diagnostic = bvbMode ? { rowCount: 0, rows: [] as Array<Record<string, unknown>> } : await input.deps.query(
     `SELECT
@@ -662,6 +696,8 @@ async function finishOwnedGeneration(source: {
   tier: AgeTier;
   titles: Map<string, string>;
   ownFailure: boolean;
+  refreshRecommendationId?: string;
+  refreshSchoolGrade?: number;
 }): Promise<GenerateOutcome> {
   const input = {
     deps: source.deps,
@@ -712,6 +748,9 @@ async function finishOwnedGeneration(source: {
     };
   }
   const pipelineDurationMs = Date.now() - pipelineStarted;
+  if (source.refreshRecommendationId && sofiResult.generation?.mode !== "llm") {
+    return {ok:false,status:502,error:"No validated AI result; saved result retained",details:{jobStatus:"failed",errorCode:"refresh_no_llm"}};
+  }
 
   // Resolve missing legacy DB graph IDs only through unique, exact source-catalog titles.
   // Never write to the professions table or invent profession identifiers.
@@ -844,11 +883,11 @@ async function finishOwnedGeneration(source: {
   // catalog that the AI pipeline used, preserving the profession relationship.
   const graphTrialsById = new Map<string, Record<string, unknown>>();
   const graphProfessionsById = new Map<string, Record<string, unknown>>();
-  let catalogActivities: Array<{ id: string; title: string; description?: string; durationMinutes?: number | null; format?: string | null; municipality?: string | null; cost?: string | null; sourceUrl?: string | null; organization?: unknown }> = [];
+  let catalogActivities: Array<{ id: string; title: string; description?: string; durationMinutes?: number | null; format?: string | null; municipality?: string | null; cost?: string | null; sourceUrl?: string | null; availabilityStatus?: string | null; organization?: unknown }> = [];
   try {
     const catalog = runtimeCatalog.catalog as unknown as {
       professions?: Array<Record<string, unknown>>;
-      trials?: Array<{ trial_id?: unknown; title?: unknown; age_min?: unknown; age_max?: unknown; description_1_4?: unknown; duration_minutes?: unknown; format?: unknown; municipality?: unknown; cost?: unknown; source_url?: unknown; organization?: unknown }>;
+      trials?: Array<{ trial_id?: unknown; title?: unknown; age_min?: unknown; age_max?: unknown; description_1_4?: unknown; duration_minutes?: unknown; format?: unknown; municipality?: unknown; cost?: unknown; source_url?: unknown; availability_status?: unknown; organization?: unknown }>;
     };
     if (junior) {
       const resolved = resolveCatalogActivities(catalog.trials ?? [], payload.activityIds);
@@ -856,7 +895,7 @@ async function finishOwnedGeneration(source: {
       const estimatedAge = prepared.student.school_grade + 6;
       catalogActivities = resolved.flatMap(item => {
         const trial = byId.get(item.id);
-        if (!trial) return [];
+        if (!trial || trial.availability_status === "прошло") return [];
         const min = typeof trial.age_min === "number" ? trial.age_min : null;
         const max = typeof trial.age_max === "number" ? trial.age_max : null;
         if ((min !== null && estimatedAge < min) || (max !== null && estimatedAge > max)) return [];
@@ -868,6 +907,7 @@ async function finishOwnedGeneration(source: {
           municipality: typeof trial.municipality === "string" ? trial.municipality : null,
           cost: typeof trial.cost === "string" ? trial.cost : null,
           sourceUrl: typeof trial.source_url === "string" ? trial.source_url : null,
+          availabilityStatus: typeof trial.availability_status === "string" ? trial.availability_status : null,
           organization: trial.organization && typeof trial.organization === "object" ? trial.organization : null,
         }];
       });
@@ -905,7 +945,7 @@ async function finishOwnedGeneration(source: {
   // Include verified graph records not present in the SQL UUID catalog.
   const dbTrialIds = new Set(trials.map((trial) => String(trial.id)));
   for (const [id, trial] of graphTrialsById) {
-    if (dbTrialIds.has(id)) continue;
+    if (dbTrialIds.has(id) || trial.availability_status === "прошло") continue;
     trials.push({
       id, title: trial.title ?? "",
       description: (tier === "5-8" ? trial.description_5_8 : trial.description_9_11) ?? "",
@@ -914,6 +954,7 @@ async function finishOwnedGeneration(source: {
       municipality: trial.municipality ?? null,
       cost: trial.cost ?? null,
       source_url: trial.source_url ?? null,
+      availability_status: trial.availability_status ?? null,
       organization: trial.organization ?? null,
       skills_checked: (Array.isArray(trial.skills_checked) ? trial.skills_checked : []).map(publicSkill).filter((name): name is string => Boolean(name)),
       fit_level: trial.fit_level ?? null,
@@ -997,6 +1038,21 @@ async function finishOwnedGeneration(source: {
         lostOwnership = true;
         await insertClient.query("ROLLBACK");
       } else {
+        if(source.refreshRecommendationId){
+          // Share queue admission's lock only for the short persistence transaction,
+          // never during the model request.
+          await insertClient.query("SELECT pg_advisory_xact_lock(714113, 1)");
+          const latest=await insertClient.query(
+            "SELECT r.id,p.school_grade FROM recommendations r JOIN profiles p ON p.session_id=r.session_id WHERE r.session_id = $1 ORDER BY r.created_at DESC, r.id DESC LIMIT 1",
+            [input.sessionId]);
+          const concurrent=await insertClient.query(
+            "SELECT id FROM generation_jobs WHERE session_id=$1 AND id<>$2 AND status IN ('pending','running') LIMIT 1",
+            [input.sessionId,ownedJob.id]);
+          if(latest.rows[0]?.id!==source.refreshRecommendationId||latest.rows[0]?.school_grade!==source.refreshSchoolGrade||concurrent.rows.length){
+            await insertClient.query("ROLLBACK");
+            return {ok:false,status:502,error:"Saved result changed; refresh discarded",details:{jobStatus:"failed",errorCode:"refresh_superseded"}};
+          }
+        }
         saved = await insertClient.query(KEYED_RECOMMENDATION_INSERT_SQL, [
           ...recommendationParams,
           ownedJob.id,
@@ -1164,5 +1220,7 @@ export async function runFrozenGeneration(args: {
       ? new Map(loaded.rows.map((row) => [String(row.id), String(row.title ?? "")]))
       : freezeRows.titles,
     ownFailure: false,
+    refreshRecommendationId: args.snapshot.refreshRecommendationId,
+    refreshSchoolGrade: args.snapshot.schoolGrade,
   });
 }

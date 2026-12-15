@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { generateDemoWithBackend, generationErrorMessage, generationScreenFromResume, resumeStoredGeneration } from "../lib/demo-backend.ts";
+import { generateDemoWithBackend, generationErrorMessage, generationScreenFromResume, resumeStoredGeneration, refreshSavedRecommendation } from "../lib/demo-backend.ts";
 import { presentGeneration } from "../lib/generation-result.ts";
 import { openGenerationRequest, readGenerationRequest, requestStorageKey } from "../lib/session-store.ts";
 
@@ -412,4 +412,81 @@ test("a saved catalog-only recommendation restores its actual notice without gen
  assert.ok(restored&&"result" in restored);
  assert.match(restored.notice??"",/ответ модели сейчас не использован/);
  assert.equal(calls.length,1);
+});
+
+
+test("new tab uses authoritative saved recommendation instead of a stale settled job",async()=>{
+ const store=storage([["X-Session-ID",OWN],["vector-generation-request-own",JSON.stringify({requestId:DEMO,state:"settled"})]]);
+ const calls:string[]=[];
+ const restored=await resumeStoredGeneration({mode:"own"},{storage:store,fetchImpl:async(url)=>{
+  calls.push(String(url));assert.ok(String(url).endsWith("/api/session"));
+  return Response.json({profile:{schoolGrade:11},recommendation:{summary:"Актуальный результат",generation:{mode:"llm"}}});
+ }});
+ assert.ok(restored&&"result" in restored);assert.equal(restored.result.summary,"Актуальный результат");assert.equal(restored.schoolGrade,11);assert.equal(calls.length,1);
+});
+test("failed refresh preserves the earlier recommendation and its catalog-only provenance",async()=>{
+ const store=storage([["X-Session-ID",OWN],["vector-generation-request-own",JSON.stringify({requestId:DEMO,state:"open"})]]);
+ const restored=await resumeStoredGeneration({mode:"own"},{storage:store,fetchImpl:async(url)=>{
+  if(String(url).endsWith("/api/session"))return Response.json({profile:{schoolGrade:11},recommendation:{summary:"Предыдущий результат",generation:{mode:"retrieval_only"}}});
+  return Response.json({error:"failed",details:{jobStatus:"failed"}},{status:502});
+ }});
+ assert.ok(restored&&"result" in restored);assert.equal(restored.result.summary,"Предыдущий результат");assert.match(restored.notice??"",/Предыдущий результат сохранён/);assert.match(restored.notice??"",/ответ модели сейчас не использован/);
+});
+
+
+test("refresh uses the saved result and owned session only, with a new idempotent request",async()=>{
+ const store=storage([["X-Session-ID",OWN]]);
+ const calls:string[]=[];
+ const result=await refreshSavedRecommendation({mode:"own"},DIAGNOSTIC,{storage:store,fetchImpl:async(url,init)=>{
+  calls.push(String(url));assert.ok(String(url).endsWith("/api/recommendations/generate"));
+  assert.deepEqual(JSON.parse(String(init?.body)),{refreshRecommendationId:DIAGNOSTIC});
+  const headers=new Headers(init?.headers);assert.equal(headers.get("X-Session-ID"),OWN);assert.equal(headers.get("Idempotency-Key"),readGenerationRequest({mode:"own"},store)?.requestId);
+  return Response.json({recommendationId:DEMO,generation:{mode:"llm"}},{status:201});
+ }});
+ assert.equal(result.result.recommendationId,DEMO);assert.equal(calls.length,1);assert.equal(readGenerationRequest({mode:"own"},store)?.state,"settled");assert.equal(store.getItem("X-Session-ID"),OWN);
+});
+test("failed refresh does not rotate session or submit diagnosis",async()=>{
+ const store=storage([["X-Session-ID",OWN]]);
+ await assert.rejects(refreshSavedRecommendation({mode:"own"},DIAGNOSTIC,{storage:store,fetchImpl:async(url)=>{
+  assert.ok(String(url).endsWith("/api/recommendations/generate"));return Response.json({details:{jobStatus:"failed"}},{status:502});
+ }}));assert.equal(store.getItem("X-Session-ID"),OWN);assert.equal(readGenerationRequest({mode:"own"},store)?.state,"settled");
+});
+
+test("network failure while checking an interrupted refresh preserves the saved recommendation", async () => {
+  const scope = { mode: "own" } as const;
+  const store = storage([["X-Session-ID", OWN], [requestStorageKey(scope), JSON.stringify({ requestId: DEMO, state: "open" })]]);
+  const calls: string[] = [];
+  const restored = await resumeStoredGeneration(scope, { storage: store, fetchImpl: async (url, init) => {
+    calls.push(String(url));
+    assert.equal(init?.method ?? "GET", "GET");
+    if (String(url).endsWith("/api/session")) return Response.json({
+      profile: { schoolGrade: 9 },
+      recommendation: { recommendationId: DIAGNOSTIC, summary: "Сохранённый профиль", generation: { mode: "retrieval_only" } },
+    });
+    throw new TypeError("Network connection lost");
+  } });
+  assert.ok(restored && "result" in restored);
+  assert.equal(restored.result.recommendationId, DIAGNOSTIC);
+  assert.equal(restored.schoolGrade, 9);
+  assert.match(restored.notice ?? "", /Предыдущий результат сохранён/);
+  assert.match(restored.notice ?? "", /ответ модели сейчас не использован/);
+  assert.equal(readGenerationRequest(scope, store)?.state, "open");
+  assert.equal(store.getItem("X-Session-ID"), OWN);
+  assert.deepEqual(calls.map(url => new URL(url, "http://localhost").pathname), ["/api/session", `/api/recommendations/jobs/${DEMO}`]);
+});
+
+test("empty matching outcomes are distinct from invalid successful generation",()=>{
+ for(const tier of ["5-8","9-11","1-4"]){
+  for(const recommendationStatus of ["ok","fallback"]){
+   const invalid=presentGeneration(201,{recommendationStatus,generation:{mode:"retrieval_only",tier},hypotheses:[],interestTags:[]},true);
+   assert.equal(invalid.ok,false);
+  }
+  for(const recommendationStatus of ["no_match","low_signal"]){
+   const honest=presentGeneration(201,{recommendationStatus,generation:{mode:"retrieval_only",tier},hypotheses:[],interestTags:[]},true);
+   assert.ok(honest.ok&&!honest.pending);
+   assert.match(honest.notice??"",recommendationStatus==="no_match"?/не найдены подходящие/:/недостаточно ответов/);
+  }
+ }
+ const valid=presentGeneration(201,{recommendationStatus:"ok",generation:{mode:"llm",tier:"1-4"},interestTags:[{tag:"Природа"}],hypotheses:[]},true);
+ assert.ok(valid.ok);
 });

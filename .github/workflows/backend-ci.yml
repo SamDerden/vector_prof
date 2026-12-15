@@ -22,10 +22,19 @@ jobs:
         run: node scripts/audit-excel-v3-vs-graph.mjs
       - name: Detect active v1 Excel references
         run: node scripts/audit-v1-references.mjs
+      - name: Backend lint
+        run: npm run lint
       - name: Backend typecheck
         run: npm run typecheck
       - name: Backend session and API tests
         run: npm test
+      - name: RAG, Gateway and recovery contracts
+        run: >-
+          node --experimental-strip-types --import ./tests/register-app-alias.mjs --test
+          tests/catalog-rag-contract.test.mjs tests/fallback-outage.test.ts
+          tests/fault-proxy.test.mjs tests/llm-gateway-integration.test.ts
+          tests/llm-timeout-budget.test.ts tests/recommendation-persistence-contract.test.ts
+          tests/retrieval-only-api-contract.test.ts
       - name: PM API and database integration tests
         run: npm run test:pm
       - name: Backend production build

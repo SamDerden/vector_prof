@@ -905,6 +905,54 @@ test("a real database client commits one keyed recommendation and replays it", a
     assert.equal(job.rows[0].status, "completed");
     assert.equal(job.rows[0].error_code, null);
 
+    // Explicit refresh of a catalog-only result must use the original frozen
+    // answers. A failed refresh must not create another recommendation.
+    const sourceId=String(first.body.recommendationId);
+    const refreshRequest=id("000000000727");
+    const wrongOwner=await executeGenerate({sessionId:id("000000000728"),body:{refreshRecommendationId:sourceId},idempotencyKey:refreshRequest,queueEnabled:true,deps});
+    assert.equal(wrongOwner.status,409);
+    const refresh=await executeGenerate({sessionId,body:{refreshRecommendationId:sourceId},idempotencyKey:refreshRequest,queueEnabled:true,deps});
+    assert.equal(refresh.status,202);
+    const retry=await executeGenerate({sessionId,body:{refreshRecommendationId:sourceId},idempotencyKey:refreshRequest,queueEnabled:true,deps});
+    assert.equal(retry.status,202);
+    const concurrent=await executeGenerate({sessionId,body:{refreshRecommendationId:sourceId},idempotencyKey:id("000000000729"),queueEnabled:true,deps});
+    assert.equal(concurrent.status,409);
+    const queued=await pool.query("SELECT input_snapshot FROM generation_jobs WHERE session_id=$1 AND client_request_id=$2",[sessionId,refreshRequest]);
+    assert.equal(queued.rows[0].input_snapshot.diagnosticId,diagnostic.rows[0].id);
+    assert.equal(queued.rows[0].input_snapshot.refreshRecommendationId,sourceId);
+    assert.equal(await runGenerationOnce({...deps,workerId:"refresh-test-worker"}),true);
+    const failedRefresh=await pool.query("SELECT status,error_code FROM generation_jobs WHERE session_id=$1 AND client_request_id=$2",[sessionId,refreshRequest]);
+    assert.equal(failedRefresh.rows[0].status,"failed");
+    assert.equal(failedRefresh.rows[0].error_code,"refresh_no_llm");
+    const retained=await pool.query("SELECT id,generation_mode FROM recommendations WHERE session_id=$1",[sessionId]);
+    assert.deepEqual(retained.rows,[{id:sourceId,generation_mode:"retrieval_only"}]);
+    const originalAnswers=await pool.query("SELECT count(*)::int AS n FROM diagnostics WHERE session_id=$1",[sessionId]);
+    assert.equal(originalAnswers.rows[0].n,1);
+
+    // Changing the active school grade cannot expose a historical older-tier
+    // recommendation by regenerating it under a younger current profile.
+    await pool.query("UPDATE profiles SET school_grade=6 WHERE session_id=$1",[sessionId]);
+    const changedGrade=await executeGenerate({sessionId,body:{refreshRecommendationId:sourceId},idempotencyKey:id("000000000730"),queueEnabled:true,deps});
+    assert.equal(changedGrade.status,409);
+    await pool.query("UPDATE profiles SET school_grade=7 WHERE session_id=$1",[sessionId]);
+
+    const successId=id("000000000731");
+    const fresh=await executeGenerate({sessionId,body:{refreshRecommendationId:sourceId},idempotencyKey:successId,queueEnabled:true,deps});
+    assert.equal(fresh.status,202);
+    assert.equal(await runGenerationOnce({...deps,workerId:"refresh-success-worker",pipeline:async()=>({
+      status:"ok",summary:"Синтетический ответ изолированного теста",next_step:"Изучи профессии",hypotheses:[{profession_id:"prof_006",why:"Синтетическое обоснование",match_strength:"strong"}],
+      generation:{mode:"llm",tier:"5-8",promptVersion:"test",catalogVersion:"stand",configVersion:"stand",attempts:1}
+    })}),true);
+    const successRow=await pool.query("SELECT status,recommendation_id FROM generation_jobs WHERE session_id=$1 AND client_request_id=$2",[sessionId,successId]);
+    assert.equal(successRow.rows[0].status,"completed");
+    assert.notEqual(successRow.rows[0].recommendation_id,sourceId);
+    const allSaved=await pool.query("SELECT id,generation_mode FROM recommendations WHERE session_id=$1 ORDER BY created_at,id",[sessionId]);
+    assert.deepEqual(allSaved.rows.map(r=>r.generation_mode),["retrieval_only","llm"]);
+    const successReplay=await executeGenerate({sessionId,body:{refreshRecommendationId:sourceId},idempotencyKey:successId,queueEnabled:true,deps});
+    assert.equal(successReplay.status,201);
+    assert.equal(successReplay.body.recommendationId,successRow.rows[0].recommendation_id);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM diagnostics WHERE session_id=$1",[sessionId])).rows[0].n,1);
+
     const abortSession = id("000000000723");
     const abortRequest = id("000000000724");
     await session(pool, abortSession);

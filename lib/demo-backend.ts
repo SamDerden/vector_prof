@@ -44,6 +44,7 @@ function reportQueueProgress(body: Record<string, unknown>, callback?: (progress
 export type GeneratedRecommendation = {
   result: Record<string, unknown>;
   notice: string | null;
+  schoolGrade?: number;
 };
 
 export function generationScreenFromResume(
@@ -212,28 +213,59 @@ export async function resumeStoredGeneration(
     return { ok: false, message: "Срок действия сессии истёк. Начни анализ заново — ответы можно выбрать повторно." };
   }
   if (!response.ok || !parsedJson || !payload || typeof payload !== "object") return null;
-  const body = payload as { activeJob?: { requestId?: string; jobStatus?: string }; recommendation?: Record<string, unknown> | null };
+  const body = payload as {
+    activeJob?: { requestId?: string; jobStatus?: string };
+    profile?: { schoolGrade?: number } | null;
+    recommendation?: Record<string, unknown> | null;
+  };
+  const grade = body.profile?.schoolGrade;
+  const profile = typeof grade === "number" && Number.isInteger(grade) && grade >= 1 && grade <= 11 ? { schoolGrade: grade } : {};
+  // The server's latest saved recommendation is authoritative. A failed
+  // refresh must not hide a previously saved result or revive an older job.
+  const saved = body.recommendation && typeof body.recommendation === "object"
+    ? presentGeneration(201, body.recommendation, true) : null;
+  const savedResult = saved?.ok && !saved.pending
+    ? { result: saved.body, notice: saved.notice, ...profile } : null;
+  const previousAfterFailure = (): GeneratedRecommendation | null => savedResult
+    ? { ...savedResult, notice: ["Не удалось обновить рекомендации. Предыдущий результат сохранён.", savedResult.notice].filter(Boolean).join(" ") }
+    : null;
   const active = body.activeJob;
   if (active && (active.jobStatus === "pending" || active.jobStatus === "running") && typeof active.requestId === "string") {
     try {
-      return await pollGenerationJob(headers["X-Session-ID"], active.requestId, options.signal, fetchImpl, options.onProgress);
+      const completed = await pollGenerationJob(headers["X-Session-ID"], active.requestId, options.signal, fetchImpl, options.onProgress);
+      if (readGenerationRequest(scope,storage)?.requestId===active.requestId)settleGenerationRequest(scope,storage);
+      return { ...completed, ...profile };
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return null;
       if (error instanceof Error && (error as Error & { status?: number }).status === 410 && !options.signal?.aborted) {
         rotateSessionId(scope, storage);
         return { ok: false, message: "Сессия истекла. Начни анализ заново." };
       }
-      return { ok: false, message: generationErrorMessage(error) };
+      if(error instanceof GenerationRequestError&&error.terminalJob&&readGenerationRequest(scope,storage)?.requestId===active.requestId)settleGenerationRequest(scope,storage);
+      return previousAfterFailure() ?? { ok: false, message: generationErrorMessage(error) };
     }
   }
   const stored = readGenerationRequest(scope, storage);
+  if (savedResult && (!stored || stored.state === "settled")) return savedResult;
   if (stored) {
-    const jobResponse = await fetchImpl(`${API_BASE}/api/recommendations/jobs/${stored.requestId}`, {
-      cache: "no-store",
-      headers,
-      signal: options.signal,
-    });
-    const jobRaw = await jobResponse.text();
+    let jobResponse: Response;
+    let jobRaw: string;
+    try {
+      jobResponse = await fetchImpl(`${API_BASE}/api/recommendations/jobs/${stored.requestId}`, {
+        cache: "no-store",
+        headers,
+        signal: options.signal,
+      });
+      jobRaw = await jobResponse.text();
+    } catch (error) {
+      if (options.signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) return null;
+      // The session already returned a saved recommendation. A transient
+      // failure reading the job must not send the pupil back to the start.
+      const previous = previousAfterFailure();
+      if (previous) return previous;
+      throw error;
+    }
+    if (options.signal?.aborted) return null;
     const job = readPayload(jobRaw);
     if (jobResponse.status === 410) {
       if (!options.signal?.aborted) rotateSessionId(scope, storage);
@@ -241,7 +273,8 @@ export async function resumeStoredGeneration(
     }
     if (jobResponse.status === 502) {
       const presented = presentGeneration(502, job.parsedJson ? job.payload : null, job.parsedJson);
-      return { ok: false, message: presented.ok ? "Не удалось собрать рекомендации. Попробуй ещё раз." : presented.message };
+      if(terminalJobFailure(502,job.payload)&&readGenerationRequest(scope,storage)?.requestId===stored.requestId)settleGenerationRequest(scope,storage);
+      return previousAfterFailure() ?? { ok: false, message: presented.ok ? "Не удалось собрать рекомендации. Попробуй ещё раз." : presented.message };
     }
     if (
       jobResponse.status === 200 &&
@@ -252,14 +285,43 @@ export async function resumeStoredGeneration(
       (job.payload as { status?: unknown }).status === "generated"
     ) {
       const presented = presentGeneration(201, job.payload, true);
-      if (presented.ok && !presented.pending) return { result: presented.body, notice: presented.notice };
+      if (presented.ok && !presented.pending) {
+        if(readGenerationRequest(scope,storage)?.requestId===stored.requestId)settleGenerationRequest(scope,storage);
+        return { result: presented.body, notice: presented.notice, ...profile };
+      }
     }
   }
-  if (body.recommendation && typeof body.recommendation === "object") {
-    const saved = presentGeneration(201, body.recommendation, true);
-    if (saved.ok && !saved.pending) return { result: saved.body, notice: saved.notice };
-  }
-  return null;
+  return savedResult;
+}
+
+// Explicit user action: do not create or rotate a session, or re-submit a questionnaire.
+export async function refreshSavedRecommendation(scope:SessionScope,recommendationId:string,options:{
+ signal?:AbortSignal;storage?:Pick<Storage,"getItem"|"setItem">;fetchImpl?:typeof fetch;onProgress?:(progress:GenerationQueueUpdate)=>void;
+}={}):Promise<GeneratedRecommendation>{
+ const storage=options.storage??browserStorage(scope),fetchImpl=options.fetchImpl??fetch;
+ const headers=sessionHeader(scope,storage);
+ if(!headers)throw new GenerationRequestError("Сохранённая сессия недоступна.");
+ const requestId=openGenerationRequest(scope,storage);
+ const response=await fetchImpl(`${API_BASE}/api/recommendations/generate`,{
+  method:"POST",cache:"no-store",headers:{...headers,"Content-Type":"application/json","Idempotency-Key":requestId},
+  body:JSON.stringify({refreshRecommendationId:recommendationId}),signal:options.signal
+ });
+ const payload=readPayload(await response.text());
+ const shown=presentGeneration(response.status,payload.payload,payload.parsedJson);
+ if(!shown.ok){
+  if(response.status===409||terminalJobFailure(response.status,payload.payload))settleGenerationRequest(scope,storage);
+  throw new GenerationRequestError(shown.message);
+ }
+ try{
+  const result=shown.pending?await pollGenerationJob(headers["X-Session-ID"],shown.requestId,options.signal,fetchImpl,options.onProgress):{result:shown.body,notice:shown.notice};
+  settleGenerationRequest(scope,storage);
+  if(presentGeneration(201,result.result,true).ok && (result.result.generation as {mode?:unknown}|undefined)?.mode!=="llm")
+    throw new GenerationRequestError("Модель пока не вернула подтверждённый результат. Предыдущий результат сохранён.");
+  return result;
+ }catch(error){
+  if(error instanceof GenerationRequestError&&error.terminalJob)settleGenerationRequest(scope,storage);
+  throw error;
+ }
 }
 
 export async function generateDemoWithBackend(input: {

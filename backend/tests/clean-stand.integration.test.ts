@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { createRequire } from "node:module";
 
@@ -130,8 +131,8 @@ test("account registration, login and isolation persist in PostgreSQL", async ()
   const again = await api.login(request("http://127.0.0.1/api/auth/login", { body: { email, password } }));
   const live = cookieHeader(again);
   const liveCsrf = again.headers.getSetCookie().find((cookie) => cookie.startsWith("vector_csrf="))!.split(";")[0].split("=")[1];
-  const ownId = "11111111-1111-4111-8111-111111111111";
-  const foreignId = "22222222-2222-4222-8222-222222222222";
+  const ownId = randomUUID();
+  const foreignId = randomUUID();
   await pool.query(
     "INSERT INTO sessions (id, track_type, session_mode) VALUES ($1, 'explore', 'own'), ($2, 'explore', 'own')",
     [ownId, foreignId]
@@ -186,8 +187,8 @@ test("account registration, login and isolation persist in PostgreSQL", async ()
 
   const accountId = (await pool.query("SELECT id FROM accounts WHERE email = $1", [email])).rows[0].id;
   await pool.query("DELETE FROM accounts WHERE id = $1", [accountId]);
-  const remaining = await pool.query("SELECT account_id::text AS account_id FROM sessions WHERE id = $1", [ownId]);
-  assert.equal(remaining.rows[0].account_id, null);
+  const remaining = await pool.query("SELECT id FROM sessions WHERE id = ANY($1::uuid[]) ORDER BY id", [[ownId, foreignId]]);
+  assert.deepEqual(remaining.rows.map((row: { id: string }) => row.id), [foreignId]);
   const authRows = await pool.query("SELECT count(*)::int AS n FROM auth_sessions WHERE account_id = $1", [accountId]);
   assert.equal(authRows.rows[0].n, 0);
   await pool.query("DELETE FROM accounts WHERE email = $1", [other]);
@@ -202,20 +203,14 @@ test("profession API returns the freeze catalog while PostgreSQL is connected", 
   assert.equal(response.status, 200);
   assert.equal(body.source, "data_freeze_1");
   assert.equal(body.count, 152);
-  const stored = await pool.query("SELECT id::text AS id, external_id FROM professions");
-  assert.equal(stored.rows.length, 30);
-  const uuids = new Map(stored.rows.map((row: { id: string; external_id: string }) => [row.external_id, row.id]));
-  const linked = body.data.filter((row) => row.id !== null);
-  assert.equal(linked.length, 27);
+  const stored = await pool.query("SELECT id::text AS id, graph_profession_id FROM professions");
+  assert.equal(stored.rows.length, 152);
+  const uuids = new Map(stored.rows.map((row: { id: string; graph_profession_id: string }) => [row.graph_profession_id, row.id]));
+  assert.equal(uuids.size, 152);
+  assert.deepEqual(new Set(body.data.map(row => row.profession_id)), new Set(uuids.keys()));
   for (const row of body.data) {
-    assert.equal(row.id, uuids.get(row.profession_id) ?? null);
+    assert.equal(row.id, uuids.get(row.profession_id));
   }
-  const publicIds = new Set(body.data.map((row) => row.profession_id));
-  const outsideFreeze = stored.rows
-    .map((row: { external_id: string }) => row.external_id)
-    .filter((id: string) => !publicIds.has(id))
-    .sort();
-  assert.deepEqual(outsideFreeze, ["prof_016", "prof_028", "prof_029"]);
 });
 
 test.after(async () => {

@@ -5,7 +5,7 @@ import validationPatterns from "@/config/validation_patterns.json" with { type: 
 import promptManifest from "@/prompts/manifest.json" with { type: "json" };
 import { estimateAgeFromGrade, isTrialEligibleForGrade } from "@/lib/ai/age";
 import { readChatGateway } from "@/lib/ai/gateway-env";
-import { getFromCache, makeCacheKey, setCache } from "@/lib/ai/cache";
+import { getFromCache, hasCacheableRecommendations, makeCacheKey, setCache } from "@/lib/ai/cache";
 import { type NormalizedCatalog, type NormalizedProfession } from "@/lib/ai/catalog";
 import { buildDossier, careerAnswers } from "@/lib/ai/dossier";
 import { buildFallbackResponse } from "@/lib/ai/fallback";
@@ -153,7 +153,7 @@ export async function runSofiPipeline(
     configVersion
   );
   const cached = getFromCache(cacheKey);
-  if (!audit && isSofiResult(cached) && (tier === "1-4" || (cached.hypotheses?.length ?? 0) > 0)) {
+  if (!audit && isSofiResult(cached) && hasCacheableRecommendations(cached, tier)) {
     const diagnostics=cached.generation?.diagnostics;
     return diagnostics && cached.generation ? {...cached, generation:{...cached.generation, diagnostics:{...diagnostics,cacheHit:true,requests:0,responses:0,validationErrors:0,lastRequestError:null,reportedTokens:null,usageComplete:false,reportedCostUsd:null,costComplete:false,embeddingDurationMs:retrieval.embeddingDurationMs??null,pipelineDurationMs:Date.now()-pipelineStartedAt}}} : cached;
   }
@@ -412,18 +412,20 @@ export async function runSofiPipeline(
     }
   }
 
-  // A structurally valid but empty LLM result is not a successful recommendation
-  // if the evidence-backed retrieval path can supply actual catalog hypotheses.
-  // Never invent IDs to meet a target count; a genuine no_match stays explicit.
-  if (tier !== "1-4" && mode === "llm" && (result.hypotheses?.length ?? 0) === 0) {
+  // Compare incomplete model output with the evidence-backed catalogue path
+  // after its bounded correction attempt. Never merge generated and fallback
+  // hypotheses under an LLM label or invent IDs to satisfy a numerical target.
+  const finalCount = result.hypotheses?.length ?? 0;
+  const targetCount = agePolicy.tiers.find(policy => policy.id === tier)?.max_items ?? 5;
+  if (tier !== "1-4" && mode === "llm" && finalCount < targetCount) {
     const fallback = await buildFallbackResponse({ dossier, retrieval, ctx: postprocessContext, catalogVersion });
-    if (fallback.hypotheses.length > 0 || fallback.status === "fallback") {
+    if (fallback.hypotheses.length > finalCount || (finalCount === 0 && fallback.status === "fallback")) {
       result = fallback;
       mode = "retrieval_only";
       fallbackReason = "validation";
-      audit?.onGeneration?.({ status: "fallback", reason: "empty_professional_result" });
-      console.warn("[AI] empty professional result; evidence-backed fallback", { tier, hypotheses: fallback.hypotheses.length });
-    } else {
+      audit?.onGeneration?.({ status: "fallback", reason: finalCount === 0 ? "empty_professional_result" : "short_professional_result" });
+      console.warn("[AI] incomplete professional result; evidence-backed fallback", { tier, previousHypotheses: finalCount, hypotheses: fallback.hypotheses.length });
+    } else if (finalCount === 0) {
       result = { ...result, status: fallback.status, summary: fallback.summary, next_step: fallback.next_step };
     }
   }
@@ -446,7 +448,24 @@ export async function runSofiPipeline(
     result.interest_tags = mappedTags;
     result.activity_ids = selectedIds;
     result.warnings = [...new Set([...(result.warnings ?? []),...elementary.warnings])];
-    if (!mappedTags.length) result.status = "no_match";
+    if (!mappedTags.length) {
+      // The elementary catalog mapping is authoritative, not the LLM's
+      // optional explanations. Do not retain a success summary without tags.
+      if (result.status === "ok" || result.status === "fallback") {
+        result.summary = "Пока не нашли близкое направление. Давай попробуем что-то новое.";
+        result.next_step = "Обсуди со взрослым, что хочется попробовать.";
+      }
+      result.status = "no_match";
+    } else if (result.status !== "ok" && result.status !== "fallback") {
+      // A genuine catalog match after an empty model reply is fallback,
+      // not a successful live-model response.
+      result.status = "fallback";
+      result.summary = "Вот направления, которые можно исследовать.";
+      result.next_step = "Обсуди со взрослым, что из этого хочется попробовать.";
+      mode = "retrieval_only";
+      fallbackReason = "validation";
+      result.warnings = [...new Set([...(result.warnings ?? []), "llm_fallback_used"])];
+    }
   }
   result.generation = {
     retrievalMode: retrieval.mode,
@@ -466,7 +485,7 @@ export async function runSofiPipeline(
   };
   // Do not cache degraded retrieval-only responses: a transient gateway outage
   // must not keep masking a recovered LLM or semantic retrieval service.
-  if (!audit && mode === "llm" && retrieval.mode === "semantic" && (tier === "1-4" || (result.hypotheses?.length ?? 0) > 0)) {
+  if (!audit && mode === "llm" && retrieval.mode === "semantic" && hasCacheableRecommendations(result, tier)) {
     setCache(cacheKey, result);
   }
   return result;

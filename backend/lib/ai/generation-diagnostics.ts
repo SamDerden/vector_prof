@@ -116,7 +116,7 @@ export function safeValidationReasons(errors: unknown): string[] {
       /^содержит цифры/.test(msg)?"digits":
       /^предложение превышает/.test(msg)?"sentence_length":
       /^выдуманный ref/.test(msg)?"unknown_evidence":
-      /^укажи хотя бы одну ссылку/.test(msg)?"profession_evidence":
+      /^(?:укажи хотя бы одну ссылку|evidence_refs не подтверждают выбранную профессию)/.test(msg)?"profession_evidence":
       /^evidence_refs не подтверждают/.test(msg)?"industry_evidence":
       /^повторяющийся profession_id/.test(msg)?"duplicate_profession":
       /^повторяющийся industry_id/.test(msg)?"duplicate_industry":

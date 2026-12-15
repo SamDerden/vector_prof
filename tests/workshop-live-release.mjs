@@ -37,9 +37,9 @@ try{
  await requireExpectedRevision("start");
  const catalog=await global.get("/api/professions"), c=await decode(catalog);
  assert.ok(catalog.ok()&&Array.isArray(c?.data),"Catalog unavailable");
- const patterns=[/^биотехнолог$/iu,/программист|разработчик/iu,/инженер/iu,/архитектор/iu,/дизайнер|художник/iu];
+ const patterns=[/^биотехнолог$/iu,/программист|разработчик/iu,/инженер/iu,/архитектор/iu,/дизайнер|художник/iu,/^социальный работник$/iu];
  const chosen=patterns.map(p=>c.data.find(x=>p.test(x.name)&&/^prof_\d{3,4}$/.test(x.profession_id)));
- assert.ok(chosen.every(Boolean)&&new Set(chosen.map(x=>x.profession_id)).size===5,"Five distinct actual professions required");
+ assert.ok(chosen.every(Boolean)&&new Set(chosen.map(x=>x.profession_id)).size===6&&chosen[5].profession_id==="prof_050","Six distinct actual professions including the social worker required");
  const students=JSON.parse(await readFile(new URL("../backend/data/mock_students_data.json",import.meta.url),"utf8"));
  const senior=students.find(x=>x.grade===9), junior=students.find(x=>x.grade>=6&&x.grade<=8);
  assert.ok(senior&&junior&&Number.isInteger(senior.student_id)&&Number.isInteger(junior.student_id));
@@ -49,6 +49,7 @@ try{
   {grade:senior.grade,id:senior.student_id,questions:[["Чем занимается эта профессия?","success"],["Что делает специалист?","success"],["Какие есть пробы?","success"]]},
   {grade:senior.grade,id:senior.student_id,questions:[["Как понять, подходит ли мне эта профессия?","success"],["Можно учиться после 9 класса?","success"],["Сколько учиться?","success"]]},
   {grade:junior.grade,id:junior.student_id,questions:[["Какие навыки мне пригодятся?","success"],["Какая зарплата?","insufficient_data"],["Расскажи анекдот","out_of_domain"]]},
+  {grade:senior.grade,id:senior.student_id,questions:[["Чем занимается социальный работник?","success"],["А где этому учат?","success"]]},
  ];
  let fatal=false;
  for(let i=0;i<cases.length&&!fatal;i++){
@@ -68,11 +69,12 @@ try{
     const j=await decode(res);
     const row={profession:prof.profession_id,grade:group.grade,question,expected,http:res.status(),status:safeCode(j?.status),error:safeCode(j?.error),ms:Date.now()-started,source:safeCode(j?.source_type),characters:typeof j?.answer==="string"?j.answer.length:0,digest:typeof j?.answer==="string"?hash(j.answer):null,history:false,pass:false};
     if(res.ok()&&typeof j?.conversation_id==="string"&&typeof j?.answer==="string"){
+     if(conversation!==null)assert.equal(j.conversation_id,conversation,"A follow-up must not split an existing conversation");
      conversation=j.conversation_id;
      owned.add(conversation);
      const hist=await ctx.get("/api/profession-assistant/conversations?conversation_id="+encodeURIComponent(conversation));
      const data=await decode(hist);
-     row.history=hist.ok()&&Array.isArray(data?.data)&&data.data.some(x=>x.question===question&&x.answer===j.answer);
+     row.history=hist.ok()&&Array.isArray(data?.data)&&data.data.filter(x=>x.question===question&&x.answer===j.answer).length===1;
      row.pass=j.status===expected&&row.characters>0&&row.history&&(expected!=="success"||(j.source_type==="internal"&&j.sources?.some(x=>x.id===prof.profession_id)));
     }
     report.api.push(row);await save();
@@ -87,7 +89,7 @@ try{
    }
   }finally{await ctx.dispose()}
  }
- assert.equal(report.api.length,15,"15 sequential checks required");
+ assert.equal(report.api.length,17,"15 original checks and the two social worker turns required");
  assert.ok(report.api.every(x=>x.pass),"One or more API cases failed");
  await requireExpectedRevision("before-browser");
  browser=await chromium.launch();
@@ -156,7 +158,18 @@ try{
    await page.screenshot({path:out+(i===0?"/desktop.png":"/mobile.png"),fullPage:true,mask:[workshop.locator(".workshop-dialog")],animations:"disabled",timeout:15000});
    await save();
   }
-  report.browser.verified=report.browser.desktop&&report.browser.mobile&&report.browser.history&&report.browser.turns.length===2;
+  await requireExpectedRevision("browser-restore");
+  await page.reload({waitUntil:"domcontentloaded"});
+  await page.getByRole("button",{name:/Посмотреть профессиональные гипотезы/}).click({timeout:20000});
+  await page.getByRole("button",{name:/Изучить профессию/}).first().click({timeout:15000});
+  await workshop.getByRole("heading",{name:"Мастерская профессий"}).waitFor();
+  if(await workshop.getByRole("button",{name:"Открыть мастерскую"}).count())await workshop.getByRole("button",{name:"Открыть мастерскую"}).click();
+  const restored=workshop.locator(".workshop-message-assistant p");
+  await restored.nth(1).waitFor({timeout:20000});
+  const texts=await restored.allTextContents();
+  report.browser.restored=texts.length===2&&texts.every((text,i)=>hash(text)===report.browser.turns[i].digest);
+  assert.ok(report.browser.restored,"Both saved replies must reappear in order after reload");
+  report.browser.verified=report.browser.restored&&report.browser.desktop&&report.browser.mobile&&report.browser.history&&report.browser.turns.length===2;
  }finally{
   if(browserSession)for(const id of browserOwned)try{
    const clean=await ctx.request.delete(origin+"/api/profession-assistant/conversations?conversation_id="+encodeURIComponent(id),{headers:headers(browserSession),timeout:15000});

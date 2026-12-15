@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { questionnaireForGrade } from "@/lib/catalog-data";
 import { abuseGuard } from "@/lib/abuse-guard";
 import {
   saveClarificationAnswers,
@@ -58,12 +59,23 @@ export async function POST(request: NextRequest) {
 
       const diagnosticId = result.rows[0].id as string;
 
+      // Resolve the form from the stored grade while it is locked. No user-supplied
+      // source names and no relabelling of demos or historical rows.
+      const source = await client.query(
+        `SELECT p.school_grade FROM profiles p JOIN sessions s ON s.id = p.session_id
+         WHERE p.session_id = $1 AND s.session_mode = 'own' FOR SHARE OF p`,
+        [validSessionId]
+      );
+      const grade = source.rows[0]?.school_grade;
+      const form = Number.isInteger(grade) ? questionnaireForGrade(grade) : null;
+      const formIds = new Set(form?.blocks.flatMap(block => block.questions.map(q => q.id)));
       for (const item of answers) {
         await client.query(
           `INSERT INTO diagnostic_answers
-           (diagnostic_id, question_id, answer)
-           VALUES ($1, $2, $3::jsonb)`,
-          [diagnosticId, item.questionId, JSON.stringify(item.answer)]
+           (diagnostic_id, question_id, answer, questionnaire)
+           VALUES ($1, $2, $3::jsonb, $4)`,
+          [diagnosticId, item.questionId, JSON.stringify(item.answer),
+            form && formIds.has(item.questionId) ? form.questionnaire_name : null]
         );
       }
 

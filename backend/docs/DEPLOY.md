@@ -1,5 +1,7 @@
 # Развёртывание «Вектора»
 
+Для Railway сверить [ограничения выпуска от 15 декабря](../../docs/PRODUCTION-RELEASE-CONTROL-2026-12-15.md) и [переменные окружения](../../docs/deployment-variables.md). Актуализация кода чтения диалогов и названия анкеты не добавляет миграций.
+
 **Актуальный публичный адрес Railway (с 14.12.2026):** https://vector-app.up.railway.app/ Проверки текущего Railway: `/` и `/api/health` через этот HTTPS-origin.
 
 [Переменные](../../docs/deployment-variables.md) · [Перенос и возврат](../../docs/MIGRATION.md) · [Backup и восстановление](../../docs/DISASTER_RECOVERY.md) · [Расходы](../../docs/COST_OPTIMIZATION.md)

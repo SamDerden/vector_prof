@@ -1,5 +1,7 @@
 # Вектор
 
+Мастерская входит в обязательный состав релиза от 15 декабря. Живая приёмка остаётся открытой. [Срез production, проверки кандидата и сценарий защиты](docs/PRODUCTION-RELEASE-CONTROL-2026-12-15.md).
+
 **Актуальный публичный адрес Railway (с 14.12.2026):** https://vector-app.up.railway.app/ — `vector-production / production`, Frontend. Старые адреса в датированных отчётах относятся к историческим проверкам; новый домен сам по себе не подтверждает приёмку конкретного релиза.
 
 [Интерфейс и сценарии](docs/frontend/README.md) · [Дизайн-система](docs/frontend/design-system.md) · [Маскоты и иллюстрации](docs/frontend/illustrations.md)

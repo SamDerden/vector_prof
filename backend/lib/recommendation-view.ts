@@ -131,6 +131,12 @@ export function sofiPublicFields(row: Record<string, unknown>): Record<string, u
     warnings: Array.isArray(payload.warnings) ? payload.warnings : [],
     disclaimer: typeof payload.disclaimer === "string" ? payload.disclaimer : null,
   };
+  // The HTTP/job status describes persistence, not the outcome of matching.
+  // Keep the outcome explicit on generate, replay and read-back.
+  if (payload.status === "ok" || payload.status === "fallback" ||
+      payload.status === "no_match" || payload.status === "low_signal") {
+    fields.recommendationStatus = payload.status;
+  }
   if (generation) {
     fields.generation = generation;
   }

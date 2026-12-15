@@ -7,7 +7,7 @@ export const categories=["Профессиональные пробы","Круж
 
 // Tests the actual browser bundle, using ONLY synthetic API replies. No API
 // request, session UUID, cookie, AI request or database write reaches production.
-export async function fixture(page:Page, baseURL:string, grade:number, extraPrograms: unknown[] = [], extraSteps: unknown[] = []) {
+export async function fixture(page:Page, baseURL:string, grade:number, extraPrograms: unknown[] = [], extraSteps: unknown[] = [], extraHypotheses: typeof first[] = []) {
   const origin=new URL(baseURL).origin;
   const routes=new Map<string,{professionKey:string;completed:number[];saved:string[];version:number;updatedAt:string}>();
   const writes:string[]=[];
@@ -15,7 +15,7 @@ export async function fixture(page:Page, baseURL:string, grade:number, extraProg
     const req=route.request(), url=new URL(req.url()), path=url.pathname;
     if(path.startsWith("/api/")){
       const json=(data:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(data)});
-      if(path==="/api/session")return json({recommendation:{summary:"Синтетический профиль",hypotheses:[{...first,programs:[...first.programs,...extraPrograms]},second],interestTags:["техника"],activities:[]}});
+      if(path==="/api/session")return json({recommendation:{summary:"Синтетический профиль",hypotheses:[{...first,programs:[...first.programs,...extraPrograms]},second,...extraHypotheses],interestTags:["техника"],activities:[]}});
       if(path==="/api/auth/me")return json({authenticated:false,user:null});
       if(path==="/api/education-route"){
         if(req.method()==="GET"){

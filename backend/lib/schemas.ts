@@ -91,11 +91,14 @@ export const clarificationSubmitSchema = z.object({
 });
 
 export const generateRecommendationsSchema = z.object({
+  refreshRecommendationId: z.string().uuid().optional(),
   diagnosticId: z.string().uuid().optional(),
   importId: z.string().uuid().optional(),
   clarificationAnswers: clarificationSubmitSchema.shape.answers.optional(),
 }).refine(value => !value.importId || (!value.diagnosticId && !value.clarificationAnswers), {
   message: "Select either diagnosticId or importId; save import clarifications separately",
+}).refine(value => !value.refreshRecommendationId || (!value.importId && !value.diagnosticId && !value.clarificationAnswers), {
+  message: "Refresh must use only the saved recommendation input",
 });
 
 export const reflectionSchema = z.object({

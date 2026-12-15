@@ -46,6 +46,7 @@
 }
 .nav-inner a:hover, .demo-pill:hover { color: var(--vx-accent); text-decoration: underline; }
 .account-entry, .nav-about { white-space: nowrap; }
+.home-nav-inner nav .mobile-nav-link { display: none; }
 
 .project-demo-return {
   display: flex;
@@ -172,6 +173,9 @@ main > :is(.hero, .how, .ages) {
     justify-content: flex-start;
     min-height: var(--vx-control);
   }
+  .home-nav-inner nav .mobile-nav-link { display: flex; }
+  .home-nav-inner .nav-actions .account-entry { display: none; }
+  #about, #ages { scroll-margin-top: 72px; }
   .home-nav-inner .nav-actions { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 }
 @media (max-width: 760px) {

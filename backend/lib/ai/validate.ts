@@ -221,6 +221,8 @@ export function validateResponse(rawText: string, ctx: ValidationContext): Valid
       const candidateRefs = ctx.candidateEvidenceRefs?.[hypothesis.profession_id];
       if (candidateRefs && !hypothesis.evidence_refs.some((ref) => candidateRefs.has(ref))) {
         errors.push(`${field}: укажи хотя бы одну ссылку из evidence_refs этой профессии`);
+      } else if (candidateRefs && !hypothesis.evidence_refs.every((ref) => candidateRefs.has(ref))) {
+        errors.push(`${field}: evidence_refs не подтверждают выбранную профессию`);
       }
       checkText(hypothesis.why, `${field}.why`);
       checkText(hypothesis.what_to_try, `${field}.what_to_try`);

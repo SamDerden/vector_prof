@@ -45,7 +45,23 @@ export function presentGeneration(
   const body = payload as Record<string, unknown>;
   if (status === 201) {
     const fallback = generationMode(body) === "retrieval_only";
-    return { ok: true, fallback, body, notice: fallback ? CATALOG_NOTICE : null };
+    const outcome = body.recommendationStatus;
+    const generation = body.generation;
+    const tier = generation && typeof generation === "object" && "tier" in generation ? generation.tier : undefined;
+    // Do not turn a malformed successful response into a completed profile.
+    // Older persisted results without an explicit outcome retain compatibility.
+    if (outcome === "ok" || outcome === "fallback") {
+      const items = tier === "1-4" ? body.interestTags : body.hypotheses;
+      if ((tier === "1-4" || tier === "5-8" || tier === "9-11") && (!Array.isArray(items) || items.length === 0)) {
+        return {ok:false,message:DEFAULT_GENERATION_ERROR};
+      }
+    }
+    const notice = outcome === "low_signal"
+      ? "Пока недостаточно ответов для подбора. Можно продолжить диагностику."
+      : outcome === "no_match"
+        ? "По этим ответам пока не найдены подходящие варианты в проверенном каталоге."
+        : fallback ? CATALOG_NOTICE : null;
+    return { ok: true, fallback, body, notice };
   }
   if (status === 202 && typeof body.requestId === "string") {
     const retryAfterMs = typeof body.retryAfterMs === "number" ? body.retryAfterMs : 2000;

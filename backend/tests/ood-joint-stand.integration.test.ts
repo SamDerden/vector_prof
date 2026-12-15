@@ -6,6 +6,9 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Pool } from "pg";
 import { assertStandInvocation, applyStandMigrations } from "../scripts/generation-stand-lib.mjs";
+import { GET as readSession } from "../app/api/session/route.ts";
+import { GET as readRoute } from "../app/api/education-route/unified/route.ts";
+import { POST as selectTrack } from "../app/api/track/select/route.ts";
 import { assistantPost } from "../lib/assistant-api.ts";
 import { issueSessionProof, sessionProofCookieName } from "../lib/session-proof.ts";
 import { OpenAICompatibleClient } from "../lib/ai/llm/openaiCompatible.ts";
@@ -38,12 +41,66 @@ test("isolated mixed workload: real OOD shadow and PostgreSQL, worker and stubbe
   assert.equal(identity.rows[0].usr,"generation_stand");
   assert.match(identity.rows[0].db,/^vector_prof_(generation_stand|clean_20261125)$/);
   await applyStandMigrations(pool);
+  // Exercise the trusted school ingress policy on the same isolated database.
+  // Synthetic test address only. The production NAT and proxy must be verified separately.
+  const pilot=Array.from({length:50},()=>randomUUID());
+  const token=randomUUID().replaceAll("-","")+randomUUID().replaceAll("-","");
+  const address="192.0.2.50";
+  Object.assign(process.env,{VECTOR_INGRESS_TOKEN:token,VECTOR_PILOT_NAT_IPS:address,VECTOR_PILOT_TRACK_LIMIT:"50"});
+  try {
+   const admission=await Promise.all(pilot.map(async id=>{
+    const start=performance.now();
+    const res=await selectTrack(new NextRequest("http://127.0.0.1/api/track/select",{
+     method:"POST",headers:{"X-Session-ID":id,"Content-Type":"application/json","x-vector-client-ip":address,"x-vector-proxy-token":token},
+     body:JSON.stringify({trackType:"explore",schoolGrade:9}),
+    }));
+    assert.equal(res.status,200);
+    assert.ok(res.headers.get("set-cookie")?.includes(sessionProofCookieName(id)));
+    return performance.now()-start;
+   }));
+   assert.equal((await q("SELECT count(*)::int AS n FROM profiles WHERE session_id=ANY($1::uuid[]) AND school_grade=9",[pilot])).rows[0].n,50);
+   console.log("PILOT_ADMISSION "+JSON.stringify({scope:"isolated trusted ingress handlers",accepted:admission.length,latencyMs:stats(admission)}));
+  } finally {
+   for(const key of ["VECTOR_INGRESS_TOKEN","VECTOR_PILOT_NAT_IPS","VECTOR_PILOT_TRACK_LIMIT"])delete process.env[key];
+   await q("DELETE FROM sessions WHERE id=ANY($1::uuid[])",[pilot]);
+  }
+  async function activeVisitors(ids:string[],waiting:number) {
+   const usage=process.cpuUsage(),started=performance.now();
+   const counts:Record<string,number>={};
+   let connections=0, peakRss=process.memoryUsage().rss;
+   const sample=()=>{
+    connections=Math.max(connections,getPool().totalCount+pool.totalCount);
+    peakRss=Math.max(peakRss,process.memoryUsage().rss);
+   };
+   const latencies=await Promise.all(ids.map(async(id,i)=>{
+    const start=performance.now();
+    const headers={"X-Session-ID":id,cookie:sessionProofCookieName(id)+"="+issueSessionProof(id)};
+    const loadRoute=i%2===1;
+    const res=loadRoute ? await readRoute(new NextRequest("http://127.0.0.1/api/education-route/unified",{headers}))
+      : await readSession(new NextRequest("http://127.0.0.1/api/session",{headers}));
+    counts[res.status]=(counts[res.status]??0)+1;
+    const data=await res.json();
+    if(res.ok) {
+     if(loadRoute)assert.ok(Array.isArray(data.items));
+     else {assert.equal(data.sessionId,id);assert.equal(data.profile.schoolGrade,9);}
+    }
+    sample();
+    return performance.now()-start;
+   }));
+   const cpu=process.cpuUsage(usage);
+   console.log("ACTIVE_VISITORS "+JSON.stringify({scope:"isolated backend handlers, PG; no browser, network or live LLM",
+    users:ids.length,latencyMs:stats(latencies),counts,errors:ids.length-(counts[200]??0),elapsedMs:performance.now()-started,
+    nodeCpuMs:(cpu.user+cpu.system)/1000,peakRssBytes:peakRss,peakPoolConnections:connections,waiting}));
+   assert.equal(counts[200],ids.length,"each application visitor must get valid data");
+  }
   for(const users of [1,5,15,20,30,50,100,200,500,1000]){
    // Number of simultaneous visitors is not number of AI requests.
    const sessions=Array.from({length:users},()=>randomUUID());
    await q("INSERT INTO sessions(id,track_type) SELECT unnest($1::uuid[]),'explore'",[sessions]);
    await q("INSERT INTO profiles(session_id,school_grade) SELECT unnest($1::uuid[]),9",[sessions]);
    // 20% admission, capped by current queue design. Real worker consumes one independent job.
+   if(users===50 || users===100)await activeVisitors(sessions,0);
+   if(users===500)await activeVisitors(sessions.slice(0,250),0);
    const workerSession=sessions[0],jobRequest=randomUUID();
    const snapshot={schemaVersion:1 as const,schoolGrade:9,municipality:"Стенд",trackType:"explore",diagnosticId:randomUUID(),diagnosticSubmittedAt:"2026-11-29T00:00:00Z",clarificationId:"",clarificationSubmittedAt:"",diagnosticAnswers:[],clarificationAnswers:[],professionIds:[]};
    const enqueued=await enqueueGenerationJob(()=>pool.connect(),q,{sessionId:workerSession,clientRequestId:jobRequest,inputHash:generationInputHash(snapshot),snapshot});
@@ -99,6 +156,8 @@ test("isolated mixed workload: real OOD shadow and PostgreSQL, worker and stubbe
    assert.equal(admitted,180);assert.equal(full,1);
    const count=await q("SELECT status,count(*)::int AS n FROM generation_jobs WHERE session_id=ANY($1::uuid[]) GROUP BY status",[sessions]);
    assert.deepEqual(Object.fromEntries(count.rows.map(x=>[x.status,x.n])),{pending:180,running:20});
+   // All 500 visitors actually read state while 20 jobs hold leases and 180 wait.
+   await activeVisitors(sessions,180);
    const wsStart=performance.now();const wsTimes:number[]=[],wsCounts:Record<string,number>={};
    await Promise.all(sessions.slice(250,300).map(async(sessionId,i)=>{
     const start=performance.now();

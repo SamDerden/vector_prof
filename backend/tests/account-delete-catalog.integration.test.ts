@@ -425,7 +425,18 @@ test("account deletion and freeze sync keep the catalog and remove only personal
   } finally {
     if (endAppPool) await endAppPool();
     if (tempPool) await tempPool.end();
-    await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", [dbName]);
+    // Both pools have been ended. The server may still be processing the
+    // closing TCP connections; killing them here races pg's socket shutdown
+    // and can emit an uncaught 57P01 after the business assertions succeeded.
+    // Wait for this newly-created, isolated fixture's connections to drain.
+    // Unexpected lingering connections remain a test failure, not a forced kill.
+    const drainDeadline = Date.now() + 5000;
+    for (;;) {
+      const remaining = await admin.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1", [dbName]);
+      if (Number(remaining.rows[0].n) === 0) break;
+      assert.ok(Date.now() < drainDeadline, "Isolated fixture connections did not close");
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
     await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
     const afterDatabases = new Set((await admin.query("SELECT datname FROM pg_database")).rows.map((row: { datname: string }) => row.datname));
     assert.deepEqual([...afterDatabases].sort(), [...beforeDatabases].sort());

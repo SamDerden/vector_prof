@@ -838,3 +838,13 @@ test("a pipeline error after a lost lease does not fail the new owner", async ()
   assert.equal(world.jobs()[0].locked_by, "worker-b");
   assert.equal(world.jobs()[0].error_code ?? null, null);
 });
+
+
+test("refresh cannot use a different session or an absent frozen diagnostic input",async()=>{
+ const calls:Array<{sql:string;params:unknown[]|undefined}>=[];
+ const deps={query:async(sql:string,params?:unknown[])=>{calls.push({sql,params});return empty();},connect:async()=>{throw Error("must not enqueue");},pipeline:async()=>{throw Error("must not call model");}} as GenerateDeps;
+ const result=await executeGenerate({sessionId:SESSION_A,body:{refreshRecommendationId:DIAGNOSTIC_ID},idempotencyKey:REQUEST_ID,queueEnabled:true,deps});
+ assert.equal(result.ok,false);assert.equal(result.status,409);assert.equal(calls.length,1);assert.match(calls[0].sql,/r.session_id = \$1 AND r.id = \$2/);assert.deepEqual(calls[0].params,[SESSION_A,DIAGNOSTIC_ID]);
+ const mixed=await executeGenerate({sessionId:SESSION_A,body:{refreshRecommendationId:DIAGNOSTIC_ID,diagnosticId:DIAGNOSTIC_ID},idempotencyKey:REQUEST_ID,queueEnabled:true,deps});
+ assert.equal(mixed.status,422);assert.equal(calls.length,1);
+});

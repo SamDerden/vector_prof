@@ -25,6 +25,8 @@ export type BiletQuestion = {
 };
 
 export type BiletQuestionnaire = {
+  school_grades?: number[];
+  provisional?: boolean;
   questionnaire_name: string;
   note?: string;
   blocks: Array<{
@@ -76,6 +78,7 @@ let primaryClarificationCache: ClarificationQuestion[] | null = null;
 let questionnairesCache: BiletQuestionnaire[] | null = null;
 let mockStudentsCache: MockStudent[] | null = null;
 let graphCache: GraphProfession[] | null | undefined;
+let questionTextByForm: Map<string, Map<string, string>> | null = null;
 let questionTextCache: Map<string, string> | null = null;
 
 export function getClarificationQuestions(): ClarificationQuestion[] {
@@ -108,12 +111,49 @@ export function getPrimaryClarificationQuestions(): ClarificationQuestion[] {
   return primaryClarificationCache;
 }
 
+// A published form must remain uniquely identifiable after later replacements.
+// Structural validation cannot grant methodological approval.
+export function validateQuestionnaireSources(forms: BiletQuestionnaire[]): void {
+  const names = new Set<string>();
+  const grades = new Set<number>();
+  for (const form of forms) {
+    const name = form.questionnaire_name.trim();
+    if (!name || names.has(name)) throw new Error("Missing or duplicate questionnaire name");
+    names.add(name);
+    if (form.provisional !== false) continue;
+    if (!form.school_grades?.length) throw new Error("Missing approved questionnaire grades");
+    for (const grade of form.school_grades) {
+      if (!Number.isInteger(grade) || grade < 1 || grade > 11 || grades.has(grade)) {
+        throw new Error("Invalid or duplicate approved questionnaire grade");
+      }
+      grades.add(grade);
+    }
+    const ids = new Set<string>();
+    const questions = form.blocks.flatMap(block => block.questions);
+    if (!questions.length || questions.length > 100) throw new Error("Invalid questionnaire length");
+    for (const q of questions) {
+      if (!q.id || q.id !== q.id.trim() || q.id.length > 100 || ids.has(q.id) || !q.text.trim()) {
+        throw new Error("Invalid question or duplicate question ID");
+      }
+      ids.add(q.id);
+      if (q.options !== undefined) {
+        if (!Array.isArray(q.options)) throw new Error("Invalid answer options");
+        const values = q.options.map(value => value.trim());
+        if (values.some(value => !value || value.length > 500) || new Set(values).size !== values.length) {
+          throw new Error("Invalid answer options");
+        }
+      }
+    }
+  }
+}
+
 export function getBiletQuestionnaires(): BiletQuestionnaire[] {
   if (!questionnairesCache) {
     const data = readJson<{ questionnaires: BiletQuestionnaire[] }>(
       "data/bilet_questions_master.json"
     );
-    questionnairesCache = data.questionnaires ?? [];
+    validateQuestionnaireSources(data.questionnaires);
+    questionnairesCache = data.questionnaires;
   }
   return questionnairesCache;
 }
@@ -160,7 +200,15 @@ export function getNavigatorGraph(): GraphProfession[] | null {
   return graphCache;
 }
 
-export function lookupQuestionText(questionId: string): string | null {
+export function lookupQuestionText(questionId: string, questionnaireName?: string): string | null {
+  if (questionnaireName !== undefined) {
+    // IDs repeat across grades. An unknown source must never fall back to another grade.
+    questionTextByForm ??= new Map(getBiletQuestionnaires().map(form => [
+      form.questionnaire_name.trim(),
+      new Map(form.blocks.flatMap(block => block.questions).map(q => [q.id, q.text])),
+    ]));
+    return questionTextByForm.get(questionnaireName.trim())?.get(questionId) ?? null;
+  }
   if (!questionTextCache) {
     questionTextCache = new Map();
 
@@ -180,8 +228,13 @@ export function lookupQuestionText(questionId: string): string | null {
   return questionTextCache.get(questionId) ?? null;
 }
 
-export function questionnaireForGrade(grade: number): BiletQuestionnaire | null {
-  const questionnaires = getBiletQuestionnaires();
+export function questionnaireForGrade(grade: number, questionnaires = getBiletQuestionnaires()): BiletQuestionnaire | null {
+  const tagged = questionnaires.filter(item => item.school_grades?.includes(grade));
+  const approved = tagged.filter(item => item.provisional === false);
+  if (approved.length > 1) throw new Error(`Multiple approved questionnaires for grade ${grade}`);
+  if (approved[0]) return approved[0];
+  const provisional = tagged.find(item => item.provisional === true);
+  if (provisional) return provisional;
   if (grade >= 1 && grade <= 5) {
     return (
       questionnaires.find((item) => /1-5 класс/.test(item.questionnaire_name)) ??

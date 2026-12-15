@@ -33,7 +33,7 @@ function Guides({message, snow="snegurochka_pointing", lesh="leshii_gesture"}:{m
 }
 
 export default function PrimaryExperience({result, grade, scope, notice, plan, savedIds, routeNotice, routeConflict,
-  onToggleSaved, onRecoverSaved, onRetrySave, onKeepMyRoute, onKeepServerRoute, onRestart}:{
+  onToggleSaved, onRecoverSaved, onRetrySave, onKeepMyRoute, onKeepServerRoute, onRestart,onRefresh,refreshBusy}:{
   result: Record<string, unknown> | null; grade: number; scope: SessionScope; notice?: string;
   plan: ReturnType<typeof useUnifiedRoute>;
   savedIds: string[];
@@ -45,6 +45,8 @@ export default function PrimaryExperience({result, grade, scope, notice, plan, s
   onKeepMyRoute: () => void;
   onKeepServerRoute: () => void;
   onRestart: () => void;
+  onRefresh?:()=>void;
+  refreshBusy?:boolean;
 }) {
   const [stage,setStage]=useState<Stage>("interests");
   const [hydratedKey,setHydratedKey]=useState<string|null>(null);
@@ -149,7 +151,7 @@ export default function PrimaryExperience({result, grade, scope, notice, plan, s
     </>}
     {stage==="interests"&&<><div className="primary-world-hero">
       <Image src="/assets/mascots/snegurochka/snegurochka_checkpoint.webp" alt="" width={512} height={512} sizes="(max-width: 700px) 40vw, 260px" />
-      <div><span className="primary-kicker">✓ Результаты диагностики</span><h1>Тебе интересно многое!</h1><p>{typeof result?.summary==="string"?result.summary:"Ты исследовал свои интересы. Теперь можно попробовать разные занятия и узнать о себе ещё больше."}</p>{notice&&<p className="primary-note">{notice}</p>}</div>
+      <div><span className="primary-kicker">✓ Результаты диагностики</span><h1>Тебе интересно многое!</h1><p>{typeof result?.summary==="string"?result.summary:"Ты исследовал свои интересы. Теперь можно попробовать разные занятия и узнать о себе ещё больше."}</p>{notice&&<p className="primary-note" role="status">{notice}</p>}{onRefresh&&<button className="pill outline" type="button" disabled={refreshBusy} onClick={onRefresh}>{refreshBusy?"Обновляем рекомендации…":"Обновить рекомендации"}</button>}</div>
       <Image src="/assets/mascots/leshii/leshii_surprise.webp" alt="" width={512} height={512} sizes="(max-width: 700px) 40vw, 260px" />
     </div><Guides message="Твои интересы — это подсказки, а не оценки. Можно попробовать разные занятия!" snow="snegurochka_idea_left" lesh="leshii_gesture"/><div className="primary-panel"><h2>♡ Твои интересы</h2>{interests.length?<div className="primary-interest-grid">{interests.map((item,i)=><article key={item} className="primary-interest-card"><span aria-hidden="true">{icons[i%icons.length]}</span><h3>{item}</h3><p>Это направление можно исследовать через занятия и игры.</p></article>)}</div>:<p>AI пока не выделил подтверждённые интересы. Можно выбрать занятие для свободного исследования — это не персональная рекомендация.</p>}</div><div className="primary-actions"><button className="primary-cta" onClick={()=>go("activities")}>Что можно попробовать →</button></div></>}
     {stage==="activities"&&<><div className="primary-page-heading"><Image src="/assets/mascots/leshii/leshii_map.png" alt="Леший с картой" width={1312} height={1199} sizes="(max-width: 700px) 40vw, 260px" /><div><span className="primary-kicker">Следующий шаг</span><h1>Выбери приключение!</h1><p>{hasCatalogActivities?"Здесь активности, полученные из каталога рекомендаций.":"Пока AI не подобрал подходящие занятия из каталога. Попробуй вернуться к вопросам или обсуди интересы со взрослым."}</p></div></div>
