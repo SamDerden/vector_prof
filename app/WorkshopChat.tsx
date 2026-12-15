@@ -47,7 +47,7 @@ const statusBadge: Record<AssistantStatus, { label: string; tone: string } | nul
   success: null,
   out_of_domain: { label: "Вне темы профессии", tone: "warn" },
   needs_clarification: { label: "Нужно уточнение", tone: "info" },
-  insufficient_data: { label: "Нет подтверждённых данных", tone: "warn" },
+  insufficient_data: { label: "В каталоге недостаточно информации", tone: "warn" },
   safety_support: {label:"Помощь при угрозе безопасности",tone:"info"},
 };
 
@@ -325,6 +325,9 @@ export default function WorkshopChat({
               {messages.map(message => (
                 <article key={message.id} className={`workshop-message workshop-message-${message.role}`} aria-label={message.role === "assistant" ? "Ответ мастерской" : "Твой вопрос"}>
                   <div className="workshop-bubble">
+                    {message.role === "assistant" && message.status==="success" && message.sources?.[0]?.origin && (
+                      <span className="workshop-status workshop-status-info">{message.sources[0].origin==="catalog"?"Ответ из каталога Вектора":"Ответ GigaChat на основе каталога Вектора"}</span>
+                    )}
                     {message.role === "assistant" && message.status && statusBadge[message.status] && (
                       <span className={`workshop-status workshop-status-${statusBadge[message.status]!.tone}`}>
                         {statusBadge[message.status]!.label}
@@ -354,7 +357,8 @@ export default function WorkshopChat({
 
           {!closed && (
             <>
-              {exhausted && <p className="workshop-limit" role="status">Лимит вопросов исчерпан. {authenticated ? "Продолжи знакомство с профессией в карточке." : "Войди, чтобы увеличить лимит."}</p>}
+              {exhausted && <p className="workshop-limit" role="status">Лимит вопросов исчерпан. {authenticated || quota?.profession_limit===5 ? "Продолжи знакомство с профессией в карточке." : "Войди, чтобы увеличить лимит."}</p>}
+              {quota?.profession_limit===5 && <p role="status">Осталось вопросов по профессии: {quota.profession_remaining} из 5</p>}
               <form className="workshop-form" onSubmit={submit} noValidate>
                 <label htmlFor="workshop-question">Твой вопрос</label>
                 <div className="workshop-composer">
@@ -375,7 +379,7 @@ export default function WorkshopChat({
             <summary>Источники, лимиты и безопасность</summary>
             <p>Мастерская отвечает о выбранной профессии. Ссылки вне каталога помечены как непроверенные.</p>
             <p>Не указывай имя, контакты и другие личные данные. История диалога доступна в этой диагностике.</p>
-            {!closed && <p>{authenticated ? questionAllowance(true).label : `${questionAllowance(false).label}. С аккаунтом ${questionAllowance(true).label}.`}{quota && ` Осталось вопросов по профессии: ${quota.profession_remaining}.`}</p>}
+            {!closed && <p>{quota?.profession_limit===5 ? "До 5 вопросов по каждой из 5 профессий, всего до 25 вопросов." : authenticated ? questionAllowance(true).label : `${questionAllowance(false).label}. С аккаунтом ${questionAllowance(true).label}.`}{quota && ` Осталось вопросов по профессии: ${quota.profession_remaining}.`}</p>}
             <p>Если тебе угрожает опасность, обратись к взрослому, которому доверяешь. В экстренной ситуации позвони 112. Мастерская не может вызвать помощь за тебя.</p>
           </details>
         </div>

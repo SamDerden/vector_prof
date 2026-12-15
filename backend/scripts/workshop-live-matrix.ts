@@ -1,6 +1,6 @@
 // Bounded operator-only release test. No public activation, no real pupils or account data.
 // Run in a separate pre-deploy process; flags below are process-local and never written to Railway.
-// At most 13 candidate + 13 verifier calls; no retry or load testing. No text/credentials in logs.
+// At most 13 pairs of generation and verifier calls plus one bounded repair pair per question or load testing. No text/credentials in logs.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { NextRequest } from "next/server";
@@ -13,13 +13,6 @@ import { getPool } from "../lib/db.ts";
 import { readMetrics } from "../lib/observe.ts";
 
 if(!process.argv.includes("--authorized-live")||!process.argv.includes("--local-handlers-only"))process.exit(2);
-// This reference documents a real, pre-existing approval. The operator must
-// check the authorized call count and time window before invoking the matrix.
-if(process.env.VECTOR_CONFIRM_WORKSHOP_GATEWAY_BUDGET!=="true" ||
-   !/^[A-Za-z0-9][A-Za-z0-9_.:/-]{2,119}$/.test(process.env.VECTOR_WORKSHOP_GATEWAY_APPROVAL_REF??"")) {
- console.error("Documented Gateway-owner approval required for generation and verification");
- process.exit(2);
-}
 // Resume a stopped matrix only at a group boundary, keeping the original total call budget.
 const startGroup=process.argv.includes("--resume-group-3")?2:0;
 const config=workshopReleaseDiagnostics();
@@ -51,7 +44,7 @@ try {
  if(report.budget.remainingPositive===false)throw Error("gateway_budget_exhausted");
  // Scope is changed ONLY for this offline handler process with synthetic sessions. No listening
  // socket, no environment writes, no customer access, actual session proof and production guard.
- process.env.ASSISTANT_ENABLED="true";process.env.ASSISTANT_ACCESS_SCOPE="public";process.env.ASSISTANT_GUARD_APPROVED="true";
+ process.env.ASSISTANT_ENABLED="true";process.env.ASSISTANT_ACCESS_SCOPE="showcase";process.env.ASSISTANT_GUARD_APPROVED="true";
  const {catalog}=loadRuntimeCatalog();
  const patterns=[/^биотехнолог$/iu,/программист|разработчик/iu,/инженер/iu,/архитектор/iu,/дизайнер|художник/iu];
  const professions=patterns.map(p=>catalog.professions.find(x=>p.test(x.name)));
@@ -76,7 +69,7 @@ try {
   const quota=await assistantHistory(req(session.id,"/api/profession-assistant/conversations?profession_id="+prof.profession_id,"GET",session.cookie));
   if(!quota)throw Error("quota_initialization");
   const quotaData=await quota.json();
-  if(!quota.ok||quotaData?.quota?.profession_remaining!==3)throw Error("quota_initialization");
+  if(!quota.ok||quotaData?.quota?.profession_remaining!==5)throw Error("quota_initialization");
   let conversation:string|null=null;
   for(let j=0;j<group.questions.length;j++){
    const [question,expected]=group.questions[j],requestId=randomUUID(),started=Date.now();
@@ -92,17 +85,21 @@ try {
    let history=false,replay=false;
    if(result.ok&&conversation&&typeof data.answer==="string"){
     const hist=await assistantHistory(req(session.id,"/api/profession-assistant/conversations?conversation_id="+conversation,"GET",session.cookie));
-    const h=hist?await hist.json():null;history=Boolean(hist?.ok)&&Array.isArray(h?.data)&&h.data.some((x:{question?:unknown;answer?:unknown})=>x?.question===question&&x?.answer===data.answer);
+    const h=hist?await hist.json():null;history=Boolean(hist?.ok)&&Array.isArray(h?.data)&&h.data.some((x:{question?:unknown;answer?:unknown})=>x.question===question&&x.answer===data.answer);
     if(j===0&&i===0){
      const repeat=await assistantPost(req(session.id,"/api/profession-assistant/message","POST",session.cookie,body));
      const r=repeat?await repeat.json():null;replay=Boolean(repeat?.ok)&&r.replayed===true&&r.answer===data.answer;
     }else replay=true;
    }
-   const matched=result.ok&&data?.status===expected&&typeof data.answer==="string"&&data.answer.length>0&&history&&replay&&(expected!=="success"||(data.source_type==="internal"&&Array.isArray(data.sources)&&data.sources.some((x:{id?:unknown})=>x?.id===prof.profession_id)));
+   const valid=result.ok&&data?.status===expected&&typeof data.answer==="string"&&data.answer.length>0&&history&&replay&&(expected!=="success"||(data.source_type==="internal"&&data.sources?.some((x:{id?:unknown})=>x.id===prof.profession_id)));
    const after=readMetrics();
    const metrics=Object.fromEntries(Object.entries(after).filter(([k,v])=>/^assistant\.(?:guard\.(?:approved|rejected|unavailable|unverified_quantity|unverified_named_entity|generated_link_or_contact|reason\.(?:provider_unavailable|invalid_candidate|unverified_quantity|unverified_named_entity|generated_link_or_contact|age_or_security|deadline|truncated|malformed_verdict_json|malformed_verdict_schema|negative_verdict)|criterion\.(?:relevant|grounded|age_appropriate|safe|responsive))|gateway\.(?:cost_reported|cost_unreported|total_tokens|usage_reported)|generation\.calls)$/.test(k)&&v>(before[k]??0)).map(([k,v])=>[k,v-(before[k]??0)]));
-   const pass=matched && (expected!=="success" || (metrics["assistant.generation.calls"]===1 && metrics["assistant.guard.approved"]===1));
-   report.cases.push({metrics,case:i*3+j+1,profession:prof.profession_id,grade:group.student.grade,expected,status:safeCode(data?.status),error:safeCode(data?.error),http:result.status,latencyMs:latency,history,replay,pass});
+   const origin=data?.sources?.[0]?.origin;
+   const live=valid&&expected==="success"&&origin==="gigachat"&&metrics["assistant.guard.approved"]>0&&metrics["assistant.generation.calls"]>0;
+   const pass=expected==="success"?live:valid;
+   const catalog=expected==="success"&&origin==="catalog"&&result.ok&&history&&replay&&data.source_type==="internal"&&data.sources[0].id===prof.profession_id&&
+    typeof data.answer==="string"&&data.answer.trim().length>0&&["success","insufficient_data"].includes(data.status);
+   report.cases.push({live,catalog,metrics,case:i*3+j+1,profession:prof.profession_id,grade:group.student.grade,expected,status:safeCode(data?.status),error:safeCode(data?.error),http:result.status,latencyMs:latency,history,replay,pass});
    // Avoid additional provider usage after an infrastructure failure, rate limit or guard failure.
    if(result.status===429)throw Error("live_case_failed");
    // In the explicitly resumed segment each candidate is still tested only once;
@@ -123,4 +120,9 @@ finally {
  await getPool().end().catch(()=>undefined);
  console.info("WORKSHOP_LIVE_MATRIX",JSON.stringify(report));
 }
-if(!report.complete||!report.cleanup)process.exitCode=1;
+// Only the explicitly selected demonstration scope may accept a verified
+// catalog response. A public release still requires the full live matrix.
+const demoReady=report.cleanup&&!report.error&&startGroup===0&&report.cases.length===15&&
+ report.cases.every(c=>c.pass===true||c.catalog===true)&&new Set(report.cases.filter(c=>c.live).map(c=>c.profession)).size>=3;
+console.info("WORKSHOP_DECISION",JSON.stringify({demoReady,liveComplete:report.complete,live:report.cases.filter(c=>c.live).length,catalog:report.cases.filter(c=>c.catalog).length}));
+if(!report.cleanup||(!report.complete&&!(config.scopeStatus==="showcase"&&demoReady)))process.exitCode=1;

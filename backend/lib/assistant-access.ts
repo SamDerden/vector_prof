@@ -4,6 +4,11 @@
 export type AssistantAccessBlock = "scope_not_configured" | "guard_not_approved" | "demo_policy_not_configured" | "demo_allowlist_not_configured" | "demo_account_required" | "demo_account_not_allowed";
 export function assistantAccessBlock(accountId: string | null, env: NodeJS.ProcessEnv = process.env): AssistantAccessBlock | null {
   const scope = env.ASSISTANT_ACCESS_SCOPE;
+  // Only for server-owned demo sessions. Handlers enforce session_mode and grade.
+  if (scope === "showcase") {
+    if (env.ASSISTANT_OOD_MODE !== "rules" || env.ASSISTANT_EXTERNAL_SEARCH !== "false") return "demo_policy_not_configured";
+    return env.ASSISTANT_GUARD_APPROVED === "true" ? null : "guard_not_approved";
+  }
   if (scope === "demo") {
     if (env.ASSISTANT_OOD_MODE !== "rules" || env.ASSISTANT_EXTERNAL_SEARCH !== "false") return "demo_policy_not_configured";
     if (env.ASSISTANT_GUARD_APPROVED !== "true") return "guard_not_approved";

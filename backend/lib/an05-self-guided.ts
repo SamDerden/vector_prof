@@ -18,9 +18,9 @@ const digest=(bytes:string|Buffer)=>createHash("sha256").update(bytes).digest("h
 
 // Preserve original Excel-derived overlay; apply only the two reviewed instruction texts.
 export function applyAn05ReviewPatch(raw:string,patchRaw:string):string {
-  // Accept Windows text transport only. Keep all other bytes covered by the manifest.
-  const canonical = raw.replace(/\r\n/g, "\n");
   const patch=JSON.parse(patchRaw) as {base_overlay_sha256:string;reviewed_overlay_sha256:string;publication_allowed:boolean;methodology_pending:boolean;practical_not_run:boolean;changes:Array<Record<string,unknown>>};
+  // The pin is the LF file. A Windows checkout rewrites the same JSON with CRLF.
+  const canonical=raw.replace(/\r\n/g,"\n");
   if(patch.publication_allowed!==false||patch.methodology_pending!==true||patch.practical_not_run!==true||digest(canonical)!==patch.base_overlay_sha256||patch.changes.length!==1)throw new Error("Invalid AN-05 review patch");
   const change=patch.changes[0];
   if(Object.keys(change).sort().join(",")!=="grade_5_8_task,grade_9_11_task,profession_id,step_id"||change.step_id!=="step_029"||change.profession_id!=="prof_127")throw new Error("Invalid AN-05 review patch scope");
