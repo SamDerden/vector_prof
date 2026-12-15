@@ -8,7 +8,7 @@ type Hypothesis = {professionId?:string;catalogProfessionId?:string;title?:strin
 type Progress = {status:"planned"|"in_progress"|"done"|"skipped";reflection:"useful"|"unsure"|"not_useful"|null;completedAt:string|null;updatedAt:string|null};
 const initialProgress:Progress={status:"planned",reflection:null,completedAt:null,updatedAt:null};
 export const statusLabels={planned:"Запланировано",in_progress:"В процессе",done:"Выполнено",skipped:"Пропущено"};
-type Item = {key:string;kind:"program"|"trial"|"step"|"unknown";id:string;title?:string|null;sourceUrl?:string|null;progress?:Progress;sources:{routeId?:string;professionKey:string;savedId:string;version:number}[]};
+type Item = {key:string;kind:"program"|"trial"|"step"|"unknown";id:string;title?:string|null;sourceUrl?:string|null;instructions?:{task:string;materials:string;safety:string;result:string}|null;progress?:Progress;sources:{routeId?:string;professionKey:string;savedId:string;version:number}[]};
 export function routeItemAnchor(key:string) { return `route-item-${key}`; }
 type State = {sessionId:string;kind:"error"} | {sessionId:string;kind:"ready";items:Item[]};
 
@@ -109,6 +109,9 @@ export default function UnifiedRouteOverview({plan,hypotheses,grade,onOpenProfes
     {current?.kind==="ready"&&current.items.filter(item=>["planned","in_progress"].includes((item.progress??initialProgress).status)).length>7&&<p role="status">Маршрут перегружен: в нём больше семи активных возможностей. Можно продолжать добавление, но выбери ближайшие шаги.</p>}
     {!current?<p role="status">Загружаем общий список…</p>:current.kind==="error"?<><p role="status">Не удалось загрузить общий список.</p><button className="pill outline" type="button" onClick={refresh}>Обновить общий список</button></>:current.items.length===0?<p>Пока нет синхронизированных возможностей.</p>:<div className="vector-journey-recommendations">{current.items.map(item=>{const progress=item.progress??initialProgress;const title=titleFor(item,hypotheses,grade);return <article id={routeItemAnchor(item.key)} className="vector-journey-recommendation" key={item.key}>
       <h3>{title}</h3>
+      {item.title && item.instructions && <details><summary>Как выполнить задание</summary><p>{item.instructions.task}</p><p><strong>Материалы:</strong> {item.instructions.materials}</p><p><strong>Безопасность:</strong> {item.instructions.safety}</p><p><strong>Результат:</strong> {item.instructions.result}</p></details>}
+      {item.title && typeof item.sourceUrl==="string" && /^https?:\/\//i.test(item.sourceUrl) && <a className="pill outline small" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">{item.kind==="program"?"Сайт образовательной организации":"Открыть источник"}</a>}
+      {item.title && !item.instructions && !item.sourceUrl && <p className="muted">Ссылка на источник пока не указана в каталоге.</p>}
       {[...new Set(item.sources.map(source=>source.professionKey))].map(professionKey=>{
         const hypothesis=hypotheses.find(h=>String(h.professionId)===professionKey||String(h.catalogProfessionId)===professionKey);
         return <div key={professionKey}><p>{hypothesis?.title||"Ранее исследованное направление"}</p>{hypothesis?.professionId&&<button type="button" className="pill outline small" onClick={()=>onOpenProfession(String(hypothesis.professionId))}>Открыть направление</button>}</div>;

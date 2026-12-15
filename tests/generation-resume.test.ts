@@ -474,3 +474,19 @@ test("network failure while checking an interrupted refresh preserves the saved 
   assert.equal(store.getItem("X-Session-ID"), OWN);
   assert.deepEqual(calls.map(url => new URL(url, "http://localhost").pathname), ["/api/session", `/api/recommendations/jobs/${DEMO}`]);
 });
+
+test("empty matching outcomes are distinct from invalid successful generation",()=>{
+ for(const tier of ["5-8","9-11","1-4"]){
+  for(const recommendationStatus of ["ok","fallback"]){
+   const invalid=presentGeneration(201,{recommendationStatus,generation:{mode:"retrieval_only",tier},hypotheses:[],interestTags:[]},true);
+   assert.equal(invalid.ok,false);
+  }
+  for(const recommendationStatus of ["no_match","low_signal"]){
+   const honest=presentGeneration(201,{recommendationStatus,generation:{mode:"retrieval_only",tier},hypotheses:[],interestTags:[]},true);
+   assert.ok(honest.ok&&!honest.pending);
+   assert.match(honest.notice??"",recommendationStatus==="no_match"?/не найдены подходящие/:/недостаточно ответов/);
+  }
+ }
+ const valid=presentGeneration(201,{recommendationStatus:"ok",generation:{mode:"llm",tier:"1-4"},interestTags:[{tag:"Природа"}],hypotheses:[]},true);
+ assert.ok(valid.ok);
+});

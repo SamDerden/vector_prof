@@ -228,3 +228,18 @@ test("short output is reported without adding unsupported professions", async ()
   assert.equal(result.hypotheses.length, 1);
   assert.ok(result.warnings.includes("insufficient_profession_hypotheses"));
 });
+
+
+test("alternative slots prefer a similarly ranked different occupation profile without moving the top three", async () => {
+  const ids = ["prof_001","prof_002","prof_003","prof_004","prof_005","prof_006"];
+  const ctx = context({
+    candidatesMap:Object.fromEntries(ids.map((id,index)=>[id,{...candidate(id,id),riasec_profile:index===5?{A:1}:{R:1}}])),
+    retrievalScores:Object.fromEntries(ids.map((id,index)=>[id,[1,.98,.96,.94,.92,.9][index]])),
+  });
+  const result=await postprocess(ids.map(hypothesis),ctx);
+  assert.deepEqual(result.hypotheses.map(h=>h.profession_id),[...ids.slice(0,3),ids[5],ids[3]]);
+  assert.deepEqual(result.hypotheses.map(h=>h.rank),[1,2,3,4,5]);
+  ctx.retrievalScores![ids[5]]=0.1;
+  const weaker=await postprocess(ids.map(hypothesis),ctx);
+  assert.deepEqual(weaker.hypotheses.map(h=>h.profession_id),ids.slice(0,5));
+});
