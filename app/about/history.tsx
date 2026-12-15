@@ -3,6 +3,7 @@ import Link from "next/link";
 import { imageSize } from "@/lib/image-sizes";
 import { demoHref } from "./content";
 import styles from "./about.module.css";
+import StageInfographic from "./stage-infographic";
 
 const stages = [
  {number:"01",date:"Первоначальная концепция · октябрь 2026",title:"От идеи — к своему профориентационному сервису",text:"Сначала мы проектировали самостоятельную платформу: собственная диагностика интересов, профессиональные гипотезы на основе ИИ и рефлексия школьника.",result:"Определили ценность продукта: помогать исследовать профессии, а не выбирать за ребёнка.",art:"/assets/mascots/snegurochka/snegurochka_idea_left.png"},
@@ -22,6 +23,7 @@ export default function History() {
    {stages.map(stage=><article key={stage.number} className={styles.historyStage}>
     <div className={styles.historyArt}><Image src={stage.art} alt="" {...imageSize(stage.art)} sizes="(max-width: 600px) 140px, 185px"/></div>
     <div className={styles.historyCopy}><span className={styles.eyebrow}>ЭТАП {stage.number} · {stage.date}</span><h3>{stage.title}</h3><p>{stage.text}</p><p className={styles.historyResult}>{stage.result}</p></div>
+    <StageInfographic stage={Number(stage.number) as 1|2|3|4}/>
    </article>)}
   </div>
   <div className={styles.conceptShift}>
@@ -47,5 +49,6 @@ export function NextStage(){
  return <div className={styles.nextStage}>
   <Image src="/assets/mascots/snegurochka/snegurochka_goal.webp" alt="" {...imageSize("/assets/mascots/snegurochka/snegurochka_goal.webp")} sizes="(max-width: 600px) 140px, 210px"/>
   <div><span className={styles.eyebrow}>СЛЕДУЮЩАЯ ИТЕРАЦИЯ</span><h3>От обратной связи экспертов — к школьникам</h3><p>Доработки по трём замечаниям реализованы в обновлённом кандидате. Следующий шаг — организованное тестирование со школьниками: пройти диагностику, изучить рекомендации, сохранить возможность в маршрут и рассказать, насколько понятен и полезен этот путь.</p><p>Планируем собрать обратную связь пользователей и использовать её для следующей итерации. Демонстрацию можно начать с синтетического профиля. Запуск школьного пилота согласуется отдельно после проверки рабочих интеграций.</p><Link className="pill primary" href={demoHref}>Попробовать демопрофиль</Link></div>
+  <StageInfographic stage={5}/>
  </div>;
 }

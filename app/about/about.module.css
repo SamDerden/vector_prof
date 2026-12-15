@@ -601,3 +601,11 @@
 .nextStage {grid-template-columns:minmax(0,1fr);}
 .nextStage img {max-width:150px;justify-self:center;}
 }
+
+/* Approved project-stage diagrams. Full width, with original-size view for small screens. */
+.stageInfographic {grid-column:1/-1;min-width:0;margin:6px 0 0;}
+.stageInfographic>a {display:block;border:1px solid #d5e7eb;border-radius:12px;overflow:hidden;background:#fff;}
+.stageInfographic img {display:block;width:100%;height:auto;max-width:100%;max-height:none;object-fit:contain;}
+.stageInfographic figcaption {margin:8px 0 0;color:var(--vx-muted);font-size:.84rem;line-height:1.5;}
+.stageInfographic figcaption a {white-space:normal;}
+@media(max-width:600px){.stageInfographic img{max-width:100%;max-height:none;justify-self:auto;}.stageInfographic figcaption{font-size:.78rem;}}
