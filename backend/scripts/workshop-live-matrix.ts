@@ -38,7 +38,8 @@ try {
  if(!config.gatewayConfigured||!config.expectedModel||!config.corporateEndpoint||!config.retentionValid||!config.rulesMode||!config.externalSearchDisabled||!gateway)throw Error("config_gate");
  // Read only the current key's limits from the same authorized gateway. No key query parameter,
  // no admin route, no raw response or identifiers in logs; never follow redirects.
- try{
+ if(process.argv.includes("--owner-confirmed-budget")) report.budget={status:"owner_attested",metadataChecked:false};
+ else try{
   const res=await fetch(gateway.baseUrl+"/key/info",{headers:{Authorization:"Bearer "+gateway.apiKey},redirect:"error",signal:AbortSignal.timeout(6000)});
   report.budget={http:res.status,status:res.ok?"read":"unavailable"};
   if(res.ok){
@@ -106,7 +107,7 @@ try {
    if(result.status===429)throw Error("live_case_failed");
    // In the explicitly resumed segment each candidate is still tested only once;
    // record failures without retrying, preserving the original 15-case call ceiling.
-   if(result.status>=500&&startGroup===0)throw Error("live_case_failed");
+   if(result.status>=500&&startGroup===0&&(!process.argv.includes("--owner-confirmed-budget")||result.status!==502||!metrics["assistant.guard.rejected"]))throw Error("live_case_failed");
   }
  }
  report.complete=report.cases.length===15-startGroup*3&&report.cases.every(x=>x.pass===true);

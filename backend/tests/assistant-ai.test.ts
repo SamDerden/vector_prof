@@ -298,3 +298,14 @@ test('workshop retrieves exact educational facts from the active freeze catalog,
  assert.ok(prompt.includes("5 лет")&&prompt.includes("не утверждай условия поступления")&&prompt.includes("не является источником фактов"));
  assert.ok(!JSON.stringify(junior).includes("УрГАХУ"));
 });
+
+test('workshop generation distinguishes admission eligibility from duration and restricts skills to catalog evidence',()=>{
+ const {catalog}=loadRuntimeCatalog();
+ const architect=catalog.professions.find(p=>p.profession_id==='prof_031');
+ const designer=catalog.professions.find(p=>p.profession_id==='prof_020');
+ assert.ok(architect&&designer);
+ const senior=workshopGenerationPrompt(professionContext(architect,9,catalog.skills),9);
+ const junior=workshopGenerationPrompt(professionContext(designer,6,catalog.skills),6);
+ assert.ok(senior.includes('не называй длительность обучения')&&senior.includes('каталог не содержит условий приёма')&&senior.includes('не утверждай условия поступления'));
+ assert.ok(junior.includes('точные названия из skills')&&junior.includes('которых нет в facts')&&junior.includes('если список пуст'));
+});
