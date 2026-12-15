@@ -67,3 +67,13 @@ test("junior plans recover saved catalog activities without revealing older-tier
   assert.equal(grade2.find(item=>item.id==="trial_9999")?.title,null);
   assert.equal(decorateUnifiedRoute(items,5).find(item=>item.id==="trial_102")?.title,null);
 });
+
+test("saved trials outside the current school age remain removable without exposing their content",()=>{
+ const items=projectUnifiedRoute([row("none",["trial_102"])]);
+ assert.ok(decorateUnifiedRoute(items,2)[0].title);
+ const older=decorateUnifiedRoute(items,10)[0];
+ assert.equal(older.title,null);
+ assert.equal(older.key,items[0].key);
+ assert.deepEqual(older.sources,items[0].sources);
+ assert.ok(removeUnifiedItemSchema.safeParse({key:older.key,sources:older.sources}).success);
+});

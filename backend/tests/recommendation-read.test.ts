@@ -301,3 +301,13 @@ test("POST and GET JSON omit an undefined whatToTry and keep a real one", () => 
   assert.equal(items[1].whatToTry, "Посмотреть одну пробу");
   assert.equal(JSON.stringify(items).includes('"whatToTry":null'), false);
 });
+
+test("recommendation outcome is explicit on generation, saved replay and session read",()=>{
+ for(const status of ["ok","fallback","no_match","low_signal"]){
+  const row=baseRow({ai_payload:{status}});
+  assert.equal(sofiPublicFields(row).recommendationStatus,status);
+  assert.equal(savedRecommendationBody(row,[]).recommendationStatus,status);
+  assert.equal(sessionRecommendationBody(row).recommendationStatus,status);
+ }
+ assert.equal("recommendationStatus" in sofiPublicFields(baseRow({ai_payload:{status:"unexpected"}})),false);
+});

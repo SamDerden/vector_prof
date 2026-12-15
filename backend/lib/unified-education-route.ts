@@ -89,7 +89,10 @@ export function decorateUnifiedRoute(items: UnifiedRouteItem[], grade: number | 
         if (program && (grade >= 9 || program.level === "дополнительное образование")) title = program.name;
       } else if (item.kind === "trial") {
         const trial = catalog.trials.find(t => t.trial_id === item.id);
-        if (trial && trial.availability_status !== "прошло") title = trial.title;
+        const age = grade + 6;
+        if (trial && trial.availability_status !== "прошло" &&
+            (trial.age_min == null || age >= trial.age_min) &&
+            (trial.age_max == null || age <= trial.age_max)) title = trial.title;
       } else if (item.kind === "step") {
         title = findSelfGuidedStep(item.id)?.title ?? null;
       }

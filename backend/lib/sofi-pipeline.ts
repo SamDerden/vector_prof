@@ -448,7 +448,24 @@ export async function runSofiPipeline(
     result.interest_tags = mappedTags;
     result.activity_ids = selectedIds;
     result.warnings = [...new Set([...(result.warnings ?? []),...elementary.warnings])];
-    if (!mappedTags.length) result.status = "no_match";
+    if (!mappedTags.length) {
+      // The elementary catalog mapping is authoritative, not the LLM's
+      // optional explanations. Do not retain a success summary without tags.
+      if (result.status === "ok" || result.status === "fallback") {
+        result.summary = "Пока не нашли близкое направление. Давай попробуем что-то новое.";
+        result.next_step = "Обсуди со взрослым, что хочется попробовать.";
+      }
+      result.status = "no_match";
+    } else if (result.status !== "ok" && result.status !== "fallback") {
+      // A genuine catalog match after an empty model reply is fallback,
+      // not a successful live-model response.
+      result.status = "fallback";
+      result.summary = "Вот направления, которые можно исследовать.";
+      result.next_step = "Обсуди со взрослым, что из этого хочется попробовать.";
+      mode = "retrieval_only";
+      fallbackReason = "validation";
+      result.warnings = [...new Set([...(result.warnings ?? []), "llm_fallback_used"])];
+    }
   }
   result.generation = {
     retrievalMode: retrieval.mode,
