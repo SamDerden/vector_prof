@@ -46,3 +46,19 @@ Total 11/15 expected outcomes: 9/13 generated answers approved, 2/2 safety/rules
 6. All temporary pre-deploy commands were restored to npm run db:migrate; no new environments/services/volumes, no destructive migrations, no alteration to existing user data. Provider requests were made under the existing authorized key; actual monetary cost unknown. Synthetic demo sessions expire normally.
 
 Do not describe the workshop as publicly launched or all 16 WORKSHOP tasks as closed. Historical handoff and decision documents remain unmodified. Final runtime SHA and CI must be checked against the current Railway deployment after the clean build.
+
+## Repair pass after the 11/15 matrix
+
+The table above is the last live run. It was not repeated in the local repair: this environment has no `backend/.env`, no `DATABASE_URL`, and no `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`. The live script writes synthetic sessions and was not pointed at production PostgreSQL. All 15 cases of this pass are SKIPPED. The previous live result remains 11 PASS, 4 FAIL (cases 6, 11, 12, 13). `insufficient_data` is not counted as a full answer.
+
+What changed in code, without weakening the guard:
+
+- A rejected or truncated candidate gets one more model call. The repair prompt names the guard rule and may include a catalog-only hint. The stored answer is still the model text that passed `verifyAssistantAnswer`.
+- The catalog hint is not saved as `success` and is not relabeled `insufficient_data`.
+- Guard rejection after that retry returns HTTP 422 `assistant_answer_rejected`. The quota lease is released because no message row is inserted.
+- Gateway authentication (`FATAL_LLM_ERROR: 401|403`) returns 502 `assistant_provider_auth_failed`. Network and rate-limit failures return 502 `assistant_provider_network`. A malformed provider or judge payload returns 502 `assistant_provider_malformed`. Other upstream failures stay 502 `assistant_provider_unavailable`.
+- Public flags were not turned on. Required names, without values: `ASSISTANT_ENABLED`, `ASSISTANT_ACCESS_SCOPE`, `ASSISTANT_GUARD_APPROVED`, `ASSISTANT_RETENTION_DAYS`, plus the gateway trio above.
+
+The workshop evidence path is the frozen profession card (`professionContext`), not a live embedding search. `sources` carries that profession id. Recommendation `evidence_refs` belong to the separate generation pipeline and were not changed.
+
+Verdict of this pass: the workshop works partially and is not ready for full acceptance until cases 6, 11, 12 and 13 pass a new live matrix.

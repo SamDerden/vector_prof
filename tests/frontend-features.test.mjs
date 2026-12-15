@@ -157,6 +157,12 @@ test("FE-06: контракт мастерской — валидация воп
   assert.equal(anonymous.needsAccount, true);
   assert.match(workshopError(429, undefined, { authenticated: true, retryAfterMs: 86_400_000 }).message, /или за сутки/);
   assert.equal(workshopError(502).retry, true);
+  assert.equal(workshopError(502, "assistant_provider_auth_failed").retry, true);
+  assert.equal(workshopError(502, "assistant_provider_network").retry, true);
+  const rejected = workshopError(422, "assistant_answer_rejected");
+  assert.equal(rejected.retry, true);
+  assert.match(rejected.message, /не подтверждён каталогом/);
+  assert.match(workshopError(422).message, /500 символов/);
   assert.match(workshopError(503).message, /временно недоступна/);
   assert.equal(workshopError(503).retry, true);
   assert.match(workshopError(409, "request_id_conflict").message, /Попробуй снова/);
