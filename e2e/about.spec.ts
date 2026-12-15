@@ -12,8 +12,8 @@ test("the project page is linked on mobile and supports direct anchors and keybo
   await expect(page.getByRole("heading", { name: "О проекте «Вектор»", level: 1 })).toBeVisible();
 
   const contents = page.getByRole("navigation", { name: "Разделы страницы" });
-  await expect(contents.getByRole("link")).toHaveCount(9);
-  for (const id of ["purpose", "user-journey", "architecture", "development", "recommendations", "data", "safety", "testing", "team"]) {
+  await expect(contents.getByRole("link")).toHaveCount(10);
+  for (const id of ["purpose", "history", "user-journey", "architecture", "development", "recommendations", "data", "safety", "next-stage", "team"]) {
     await page.goto(`/about#${id}`);
     await expect(page.locator(`#${id}-title`)).toBeInViewport();
   }
@@ -62,7 +62,7 @@ test("the defense follows the project story, completes a demo and returns to the
   await expect(page).toHaveURL(/\/about#user-journey$/);
   await expect(page.getByRole("heading", { name: "Путь школьника", exact: true })).toBeInViewport();
 
-  for (const id of ["architecture", "development", "recommendations", "data", "safety", "testing", "team"]) {
+  for (const id of ["architecture", "development", "recommendations", "data", "safety", "next-stage", "team"]) {
     await contents.locator(`a[href="#${id}"]`).click();
     await expect(page.locator(`#${id}-title`)).toBeInViewport();
   }
@@ -77,7 +77,10 @@ test("project presentation explains the real architecture, development and age f
     await expect(page.getByRole("heading",{name:"Как мы разрабатывали",exact:true})).toBeAttached();
     await expect(page.getByText("GigaChat-3-Lightning",{exact:true})).toBeAttached();
     await expect(page.getByText("168 векторов",{exact:true})).toBeAttached();
-    await expect(page.getByText("65/65 сценариев",{exact:true})).toBeAttached();
+    await expect(page.getByRole("heading",{name:"Три замечания — три продуктовых изменения",exact:true})).toBeAttached();
+    await expect(page.getByText("✓ Доработка реализована",{exact:true})).toHaveCount(3);
+    await expect(page.locator("#testing")).toHaveCount(0);
+    await expect(page.getByRole("link",{name:"Попробовать демопрофиль",exact:true})).toHaveAttribute("href","/?demo=1&from=about");
     expect(await page.locator("main img").count()).toBeGreaterThanOrEqual(8);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if(width>600)await expect(page.getByRole("img",{name:"Архитектура платформы Вектор"})).toBeVisible();

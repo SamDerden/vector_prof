@@ -6,12 +6,13 @@ import VectorLogo from "../VectorLogo";
 import { demoHref, evidence, questions, sections } from "./content";
 import styles from "./about.module.css";
 import { ArchitectureMap, AiMap, DevelopmentTimeline, Stories } from "./visuals";
+import History, { NextStage } from "./history";
 
 const routeArt = "/assets/vector-stories/build-your-route.webp";
 
 export const metadata = {
   title: "О проекте «Вектор»",
-  description: "Путь школьника, архитектура, каталог и результаты испытаний регионального навигатора «Вектор».",
+  description: "История развития, обратная связь рабочей группы, путь школьника и архитектура регионального навигатора «Вектор».",
 };
 
 function Section({ id, lead, children }: { id: keyof typeof sections; lead: string; children: ReactNode }) {
@@ -71,7 +72,7 @@ export default function AboutPage() {
             <p className={styles.heroLead}>От интересов школьника к пробам, занятиям и собственному образовательному маршруту.</p>
             <div className={styles.actions}>
               <Link className="pill primary" href={demoHref}>Посмотреть пример</Link>
-              <a className={styles.textLink} href="#architecture">К архитектуре <span aria-hidden="true">↓</span></a>
+              <a className={styles.textLink} href="#history">История проекта <span aria-hidden="true">↓</span></a>
             </div>
             <div className={styles.heroMetrics}><span><strong>1–11</strong> классы</span><span><strong>152</strong> профессии</span><span><strong>16</strong> отраслей</span></div>
           </div>
@@ -111,6 +112,10 @@ export default function AboutPage() {
               <Detail title="Что получает заказчик">
                 <p>Региональный каталог работает внутри пользовательского сценария. Школьник открывает связанную пробу или программу прямо из рекомендации, может сохранить её и вернуться к плану позже. Актуальность набора следует уточнять у организатора.</p>
               </Detail>
+            </Section>
+
+            <Section id="history" lead="От первоначальной концепции к региональному навигатору: история решений, встреч и изменений продукта.">
+              <History />
             </Section>
 
             <Section id="user-journey" lead="Можно начать с собственной анкеты, готового профиля или результатов «Билета в будущее».">
@@ -235,7 +240,7 @@ export default function AboutPage() {
                 <div><dt>Организаций</dt><dd>151</dd></div>
                 <div><dt>Утверждённых самостоятельных заданий</dt><dd>42</dd></div>
               </dl>
-              <p className={styles.note}>Срез Data Freeze 1, версия data_freeze_1_json_v1. Состав и связи сверены {evidence.date} в изолированной среде.</p>
+              <p className={styles.note}>Срез Data Freeze 1, версия data_freeze_1_json_v1. Версионированный региональный каталог.</p>
               <Stories items={[["self-guided-project","Практика","Самостоятельное задание","Действие, материалы, безопасность и результат — из опубликованного задания."],["build-your-route","Личный план","Единый маршрут","Сохраняет выбранные возможности и статусы planned / in_progress / done / skipped."]]} />
               <Detail title="Что сохраняется и какие материалы доступны">
                 <ul>
@@ -256,37 +261,14 @@ export default function AboutPage() {
                 ["Ответ или уточнение", "Интерфейс показывает ответ, просит уточнить или возвращает к теме"],
               ]} />
               <p>Правила определяют, какие темы и данные допустимы. OOD помогает распознать вопросы вне темы, а модель формулирует ответ по доступным фактам. Доступ к сохранённым результатам проверяется по владельцу сессии или аккаунта.</p>
-              <Detail title="Какие проверки уже подтверждены">
-                <p>На стенде проверены возрастные ограничения, изоляция тестовых аккаунтов и реакции мастерской на вопросы вне темы. Классификатор OOD прошёл технический прогон в исследовательском режиме. Для применения в качестве обязательного фильтра нужна отдельная приёмка.</p>
-                <p><a href={evidence.safety}>Критерии допуска OOD</a> · <a href={evidence.e2e}>Браузерные проверки</a></p>
+              <Detail title="Как устроены меры безопасности">
+                <p>Возрастные ограничения, разделение данных аккаунтов и правила тематики предназначены для защиты школьников. Экспериментальный классификатор OOD не включается в качестве обязательного фильтра без отдельной приёмки.</p>
+                <p><a href={evidence.safety}>Критерии допуска OOD</a></p>
               </Detail>
             </Section>
 
-            <Section id="testing" lead="Доступен изолированный показ на синтетических профилях. Для пилота и эксплуатации нужна отдельная приёмка рабочей среды.">
-              <p className={styles.note}>Проверенный срез от {evidence.date}, коммит <a href={evidence.commit}>{evidence.sha}</a>.</p>
-              <div className={styles.cards}>
-                <article><h3>65/65 сценариев</h3><p>Playwright на проверенном кандидате. Все 15 демопрофилей, возрастные треки и маршрут.</p></article><article><h3>388/388 тестов</h3><p>Основной набор Backend-тестов на проверенном кандидате, включая новые регрессии.</p></article><article><h3>15/15 профилей</h3><p>Лексический резервный подбор: 13 старших профилей по пять гипотез, два младших — сферы интересов. Не живая генерация.</p></article>
-                <article><h3>20 + 180 задач</h3><p>Исторический стенд: 20 выполняемых и до 180 ожидающих. Это не подтверждённая конфигурация текущего production.</p></article>
-                <article><h3>500 клиентов чтения</h3><p>Исторический замер от 13 декабря: 2 000 запросов чтения на стенде, HTTP 200, p95 2,64 с.</p></article>
-              </div>
-              <p className={styles.callout}>У 500 клиентов чтения было до одного HTTP-запроса за раз на клиента. Фактическую квоту рабочего AI Gateway и 500 полных пользовательских сессий ещё предстоит проверить.</p>
-              <dl className={styles.release}>
-                <div><dt>Демонстрация</dt><dd>Можно показать изолированную сборку с синтетическими профилями.</dd></div>
-                <div><dt>Школьный пилот</dt><dd>Нужны доступная рабочая площадка и сквозные проверки данных, ИИ, почты и мер защиты.</dd></div>
-                <div><dt>Эксплуатация</dt><dd>Дополнительно нужно подтвердить восстановление рабочей базы и нагрузку на полном сценарии.</dd></div>
-              </dl>
-              <Detail title="Результаты стенда и рабочей площадки">
-                <p>На объединённом кандидате от 15 декабря завершились 12 workflow GitHub Actions. Workflow мастерской подтвердил офлайн-контракт, публичная живая проверка в нём была пропущена. Изолированные проверки включали PostgreSQL, восстановление синтетических данных и браузерные сценарии. Это не приёмка текущего deployment. Живые GigaChat, EmbeddingsGigaR, мастерская и почтовая доставка требуют подтверждения на финальной рабочей версии.</p><p><a href={evidence.backend}>Backend: журнал тестов и матрица профилей</a> · <a href={evidence.e2e}>Playwright: 65 сценариев</a></p>
-                <ul className={styles.evidenceLinks}>
-                  <li><a href={evidence.review}>Все проверки кандидата</a></li>
-                  <li><a href={evidence.postgres}>PostgreSQL и очередь</a></li>
-                  <li><a href={evidence.portability}>Сборка и восстановление</a></li>
-                  <li><a href={evidence.publicCheck}>Архив публичной проверки 13 декабря</a></li>
-                  <li><a href={evidence.latestReview}>Последний отчёт приёмки</a></li>
-                  <li><a href={evidence.capacity}>Критерии нагрузки</a></li>
-                  <li><a href={evidence.report}>Отчёт со стендовыми замерами</a></li>
-                </ul>
-              </Detail>
+            <Section id="next-stage" lead="Следующий этап развития — обратная связь самих школьников.">
+              <NextStage />
             </Section>
 
             <Section id="team" lead="«Вектор» объединяет продуктовую и методологическую работу, подготовку региональных данных и разработку сервиса.">
