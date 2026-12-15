@@ -248,12 +248,24 @@ export async function resumeStoredGeneration(
   const stored = readGenerationRequest(scope, storage);
   if (savedResult && (!stored || stored.state === "settled")) return savedResult;
   if (stored) {
-    const jobResponse = await fetchImpl(`${API_BASE}/api/recommendations/jobs/${stored.requestId}`, {
-      cache: "no-store",
-      headers,
-      signal: options.signal,
-    });
-    const jobRaw = await jobResponse.text();
+    let jobResponse: Response;
+    let jobRaw: string;
+    try {
+      jobResponse = await fetchImpl(`${API_BASE}/api/recommendations/jobs/${stored.requestId}`, {
+        cache: "no-store",
+        headers,
+        signal: options.signal,
+      });
+      jobRaw = await jobResponse.text();
+    } catch (error) {
+      if (options.signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) return null;
+      // The session already returned a saved recommendation. A transient
+      // failure reading the job must not send the pupil back to the start.
+      const previous = previousAfterFailure();
+      if (previous) return previous;
+      throw error;
+    }
+    if (options.signal?.aborted) return null;
     const job = readPayload(jobRaw);
     if (jobResponse.status === 410) {
       if (!options.signal?.aborted) rotateSessionId(scope, storage);

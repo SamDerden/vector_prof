@@ -451,3 +451,26 @@ test("failed refresh does not rotate session or submit diagnosis",async()=>{
   assert.ok(String(url).endsWith("/api/recommendations/generate"));return Response.json({details:{jobStatus:"failed"}},{status:502});
  }}));assert.equal(store.getItem("X-Session-ID"),OWN);assert.equal(readGenerationRequest({mode:"own"},store)?.state,"settled");
 });
+
+test("network failure while checking an interrupted refresh preserves the saved recommendation", async () => {
+  const scope = { mode: "own" } as const;
+  const store = storage([["X-Session-ID", OWN], [requestStorageKey(scope), JSON.stringify({ requestId: DEMO, state: "open" })]]);
+  const calls: string[] = [];
+  const restored = await resumeStoredGeneration(scope, { storage: store, fetchImpl: async (url, init) => {
+    calls.push(String(url));
+    assert.equal(init?.method ?? "GET", "GET");
+    if (String(url).endsWith("/api/session")) return Response.json({
+      profile: { schoolGrade: 9 },
+      recommendation: { recommendationId: DIAGNOSTIC, summary: "Сохранённый профиль", generation: { mode: "retrieval_only" } },
+    });
+    throw new TypeError("Network connection lost");
+  } });
+  assert.ok(restored && "result" in restored);
+  assert.equal(restored.result.recommendationId, DIAGNOSTIC);
+  assert.equal(restored.schoolGrade, 9);
+  assert.match(restored.notice ?? "", /Предыдущий результат сохранён/);
+  assert.match(restored.notice ?? "", /ответ модели сейчас не использован/);
+  assert.equal(readGenerationRequest(scope, store)?.state, "open");
+  assert.equal(store.getItem("X-Session-ID"), OWN);
+  assert.deepEqual(calls.map(url => new URL(url, "http://localhost").pathname), ["/api/session", `/api/recommendations/jobs/${DEMO}`]);
+});
