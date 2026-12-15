@@ -268,3 +268,39 @@ test("persistent empty senior model result falls back to actual evidence-backed 
   assert.equal(result.generation?.diagnostics?.fallbackReason, "validation");
   assert.deepEqual(result.hypotheses, expected.hypotheses);
 });
+
+
+test("partially grounded hypotheses cannot borrow evidence from another profession", async () => {
+  const ctx = { ...context, answerRefs: new Set(["A1", "A2"]) };
+  const full = { ...payload, path_note: "", industries: [], hypotheses: [{
+    ...payload.hypotheses[0], activity_links: [], trial_ids: [], program_ids: [], evidence_refs: ["A1", "A2"],
+  }] };
+  await assert.rejects(generateValidatedResponse({async chat() {
+    return {text:JSON.stringify(full),latencyMs:1};
+  }}, [], ctx, Date.now()+10000), /evidence_refs не подтверждают выбранную профессию/);
+});
+
+test("persistent short senior model output yields the stronger catalog fallback without mislabeling AI", async () => {
+  const prepared = prepareSofiInput({
+    profile: { schoolGrade: 9, municipality: "Екатеринбург" },
+    diagnosticAnswers: [
+      { questionId: "future_direction", answer: "Хочу проектировать механизмы, ремонтировать станки и разбираться в оборудовании" },
+      { questionId: "tasks", answer: "Хочу попробовать реальную задачу и обсудить, что получилось" },
+    ],
+  });
+  const expected = await runSofiPipeline({prepared, professions: []}, {retrievalOnly:true});
+  assert.ok(expected.hypotheses && expected.hypotheses.length > 1, "fixture must have multiple supported options");
+  const h = expected.hypotheses[0];
+  const short = {...payload, path_note:"", industries:[], hypotheses:[{
+    ...payload.hypotheses[0], profession_id:h.profession_id, industry_id:h.industry_id,
+    evidence_refs:h.evidence_refs, activity_links:[], trial_ids:[], program_ids:[],
+  }]};
+  let calls=0;
+  const result=await runSofiPipeline({prepared, professions:[]},{client:{async chat(){
+    calls++;return {text:JSON.stringify(short),latencyMs:1};
+  }}});
+  assert.equal(calls,2);
+  assert.equal(result.generation?.mode,"retrieval_only");
+  assert.equal(result.generation?.diagnostics?.fallbackReason,"validation");
+  assert.deepEqual(result.hypotheses,expected.hypotheses);
+});

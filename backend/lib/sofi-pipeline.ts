@@ -412,18 +412,20 @@ export async function runSofiPipeline(
     }
   }
 
-  // A structurally valid but empty LLM result is not a successful recommendation
-  // if the evidence-backed retrieval path can supply actual catalog hypotheses.
-  // Never invent IDs to meet a target count; a genuine no_match stays explicit.
-  if (tier !== "1-4" && mode === "llm" && (result.hypotheses?.length ?? 0) === 0) {
+  // Compare incomplete model output with the evidence-backed catalogue path
+  // after its bounded correction attempt. Never merge generated and fallback
+  // hypotheses under an LLM label or invent IDs to satisfy a numerical target.
+  const finalCount = result.hypotheses?.length ?? 0;
+  const targetCount = agePolicy.tiers.find(policy => policy.id === tier)?.max_items ?? 5;
+  if (tier !== "1-4" && mode === "llm" && finalCount < targetCount) {
     const fallback = await buildFallbackResponse({ dossier, retrieval, ctx: postprocessContext, catalogVersion });
-    if (fallback.hypotheses.length > 0 || fallback.status === "fallback") {
+    if (fallback.hypotheses.length > finalCount || (finalCount === 0 && fallback.status === "fallback")) {
       result = fallback;
       mode = "retrieval_only";
       fallbackReason = "validation";
-      audit?.onGeneration?.({ status: "fallback", reason: "empty_professional_result" });
-      console.warn("[AI] empty professional result; evidence-backed fallback", { tier, hypotheses: fallback.hypotheses.length });
-    } else {
+      audit?.onGeneration?.({ status: "fallback", reason: finalCount === 0 ? "empty_professional_result" : "short_professional_result" });
+      console.warn("[AI] incomplete professional result; evidence-backed fallback", { tier, previousHypotheses: finalCount, hypotheses: fallback.hypotheses.length });
+    } else if (finalCount === 0) {
       result = { ...result, status: fallback.status, summary: fallback.summary, next_step: fallback.next_step };
     }
   }
