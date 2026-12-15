@@ -77,3 +77,26 @@ test("saved trials outside the current school age remain removable without expos
  assert.deepEqual(older.sources,items[0].sources);
  assert.ok(removeUnifiedItemSchema.safeParse({key:older.key,sources:older.sources}).success);
 });
+
+
+test("saved approved steps retain age-specific actionable instructions after regeneration",()=>{
+ const items=projectUnifiedRoute([row("prof_005",["step_001","step_999"])]);
+ const junior=decorateUnifiedRoute(items,7),senior=decorateUnifiedRoute(items,10);
+ assert.ok(junior[0].instructions?.task);
+ assert.ok(senior[0].instructions?.task);
+ assert.ok(senior[0].instructions?.safety);
+ assert.equal(senior[1].instructions,null);
+ assert.equal(decorateUnifiedRoute(items,5)[0].instructions,null);
+ assert.equal(decorateUnifiedRoute(items,null)[0].sourceUrl,null);
+});
+
+test("saved trials expose only age-eligible catalog web links",async()=>{
+ const {loadRuntimeCatalog}=await import("../lib/runtime-catalog.ts");
+ const original=loadRuntimeCatalog().catalog;
+ const trials=original.trials.map(t=>t.trial_id==="trial_102"?{...t,source_url:"javascript:alert(1)"}:t);
+ const items=projectUnifiedRoute([row("none",["trial_102"])]);
+ assert.equal(decorateUnifiedRoute(items,2,{...original,trials})[0].sourceUrl,null);
+ const valid=original.trials.map(t=>t.trial_id==="trial_102"?{...t,source_url:"https://example.org/activity"}:t);
+ assert.equal(decorateUnifiedRoute(items,2,{...original,trials:valid})[0].sourceUrl,"https://example.org/activity");
+ assert.equal(decorateUnifiedRoute(items,10,{...original,trials:valid})[0].sourceUrl,null);
+});

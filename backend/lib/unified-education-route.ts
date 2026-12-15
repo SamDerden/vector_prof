@@ -71,33 +71,48 @@ export async function readUnifiedRoute(query: RouteQuery, sessionId: string, acc
 /** Titles come from the approved catalog, not the current recommendation snapshot.
  * Unknown, unpublished and age-restricted records remain removable without exposing content.
  */
+function approvedRouteUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
 export function decorateUnifiedRoute(items: UnifiedRouteItem[], grade: number | null, catalog = loadRuntimeCatalog().catalog) {
   return items.map(item => {
     let title: string | null = null;
-    if (grade !== null && Number.isInteger(grade) && grade >= 1 && grade <= 5 && item.kind === "trial" &&
-        item.sources.some(source => source.professionKey === "none")) {
+    let sourceUrl: string | null = null;
+    let instructions: {task:string;materials:string;safety:string;result:string} | null = null;
+    const validGrade = grade !== null && Number.isInteger(grade) && grade >= 1 && grade <= 11;
+    if (validGrade && grade !== null && item.kind === "trial" &&
+        (grade >= 6 || item.sources.some(source => source.professionKey === "none"))) {
       const trial = catalog.trials.find(record => record.trial_id === item.id);
       const age = grade + 6;
       if (trial && trial.availability_status !== "прошло" &&
           (trial.age_min == null || age >= trial.age_min) && (trial.age_max == null || age <= trial.age_max)) {
-        return {...item, title: trial.title, sourceUrl: trial.source_url};
+        title = trial.title;
+        sourceUrl = approvedRouteUrl(trial.source_url);
       }
-    }
-    if (grade !== null && Number.isInteger(grade) && grade >= 6 && grade <= 11) {
+    } else if (validGrade && grade !== null && grade >= 6) {
       if (item.kind === "program") {
         const program = catalog.education_programs.find(p => p.program_id === item.id);
-        if (program && (grade >= 9 || program.level === "дополнительное образование")) title = program.name;
-      } else if (item.kind === "trial") {
-        const trial = catalog.trials.find(t => t.trial_id === item.id);
-        const age = grade + 6;
-        if (trial && trial.availability_status !== "прошло" &&
-            (trial.age_min == null || age >= trial.age_min) &&
-            (trial.age_max == null || age <= trial.age_max)) title = trial.title;
+        if (program && (grade >= 9 || program.level === "дополнительное образование")) {
+          title = program.name;
+          // Organization website is a source, not a verified enrollment link.
+          sourceUrl = approvedRouteUrl(program.organization?.website);
+        }
       } else if (item.kind === "step") {
-        title = findSelfGuidedStep(item.id)?.title ?? null;
+        const step = findSelfGuidedStep(item.id);
+        if (step) {
+          title = step.title;
+          sourceUrl = approvedRouteUrl(step.verified_educational_resource_url);
+          instructions = {task:grade <= 8 ? step.grade_5_8_task : step.grade_9_11_task,
+            materials:step.materials,safety:step.safety_rule,result:step.result_artifact};
+        }
       }
     }
-    return {...item,title};
+    return {...item,title,sourceUrl,instructions};
   });
 }
 
