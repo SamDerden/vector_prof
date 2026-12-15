@@ -187,6 +187,41 @@ export function compareProfessionRank(left: string, right: string, ctx: Pick<Pos
     left.localeCompare(right);
 }
 
+// Keep the strongest three primary results. Among near-equivalent, already
+// evidenced candidates, prefer alternatives with a different occupation profile.
+// RIASEC describes occupations, not the pupil. Missing profiles are not evidence
+// of diversity; never replace a clearly stronger result just to fill a sector.
+function selectAlternatives(ranked: CleanHypothesis[], limit: number, ctx: PostprocessContext): CleanHypothesis[] {
+  const selected = ranked.slice(0, Math.min(3, limit));
+  const remaining = ranked.slice(selected.length);
+  const knownProfile = (id: string) => Object.values(ctx.candidatesMap[id]?.riasec_profile ?? {})
+    .some(value => typeof value === "number" && Number.isFinite(value) && value > 0);
+  const score = (id: string) => ctx.retrievalScores?.[id] ?? 0;
+  while (selected.length < limit && remaining.length) {
+    const best = remaining[0];
+    const similarity = (item: CleanHypothesis) => {
+      if (!knownProfile(item.profession_id) || selected.some(other => !knownProfile(other.profession_id))) return null;
+      return Math.max(...selected.map(other => riasecSimilarity(ctx.candidatesMap[item.profession_id], ctx.candidatesMap[other.profession_id])));
+    };
+    const bestSimilarity = similarity(best);
+    let chosen = 0;
+    let chosenSimilarity = bestSimilarity;
+    if (bestSimilarity !== null && bestSimilarity > 0.95 && score(best.profession_id) > 0) {
+      for (let i = 1; i < remaining.length; i++) {
+        const item = remaining[i];
+        if (score(item.profession_id) < score(best.profession_id) * 0.8) continue;
+        const value = similarity(item);
+        if (value !== null && value <= 0.95 && chosenSimilarity !== null && value < chosenSimilarity) {
+          chosen = i;
+          chosenSimilarity = value;
+        }
+      }
+    }
+    selected.push(remaining.splice(chosen, 1)[0]);
+  }
+  return selected;
+}
+
 export async function postprocess(
   rawHypotheses: RawHypothesis[],
   ctx: PostprocessContext
@@ -334,7 +369,9 @@ export async function postprocess(
           .filter((prior) => prior.industry_id === hypothesis.industry_id)
           .length <= maxPerIndustry
       );
-  const hypotheses = ranked.slice(0, tierConfig.max_items);
+  const hypotheses = ctx.auditDiversification || ctx.diversify === false
+    ? ranked.slice(0, tierConfig.max_items)
+    : selectAlternatives(ranked, tierConfig.max_items, ctx);
   hypotheses.forEach((hypothesis, index) => {
     hypothesis.rank = index + 1;
   });
